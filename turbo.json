@@ -15,6 +15,9 @@
         "$TURBO_ROOT$/apps/backend/src/neuroctivity/transport/forwarded_path.py"
       ]
     },
+    "build-storybook": {
+      "outputs": ["storybook-static/**"]
+    },
     "api:generate": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.claude/backend/openapi.json"],
       "outputs": ["src/shared/api/generated/**"]
@@ -32,6 +35,10 @@
       "cache": false
     },
     "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "storybook": {
       "cache": false,
       "persistent": true
     }
