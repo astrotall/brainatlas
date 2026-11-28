@@ -95,6 +95,46 @@ BREAKING CHANGE: the site and the API must update together.
 BRA-6
 ```
 
+### Clean history
+
+A branch is read commit by commit — in review, in `git log`, in `git bisect`. Shape it before
+you push:
+
+1. **One logical change per commit.** A refactor, a new feature and a config change are three
+   commits, even when they happened in one sitting. If the subject needs "and" to join two
+   unrelated things, split it.
+2. **Every commit works on its own.** Types, lint and tests pass at each commit, not only at the
+   tip, so any commit can be reverted, cherry-picked or bisected.
+3. **Order by dependency.** What later commits build on comes first: tooling, then shared code,
+   then features, then screens. A commit never imports something a later commit adds.
+4. **What belongs together ships together.** `package.json` with `pnpm-lock.yaml`; a component with
+   its test and story; an API change with its schema and generated types (see "What must ship in
+   one commit" below).
+5. **No fix-up commits in a pushed branch.** "fix typo", "wip", "address review" do not reach
+   `main`. Before pushing, fold a fix into the commit it belongs to:
+
+   ```bash
+   git commit --fixup <sha>
+   git rebase --autosquash origin/main
+   ```
+
+   After a review, add new commits rather than rewriting what the reviewer has already read; squash
+   them before merging if they only patch earlier ones.
+
+6. **The body says why.** The subject says what changed; the body explains a choice that is not
+   obvious from the diff — a constraint, a rejected alternative, a bug it avoids.
+7. **Check every commit before you push.** The `pre-commit` hook checks the working tree, not the
+   commit, so a commit can pass the hook and still be broken on its own. Replay the branch:
+
+   ```bash
+   git rebase --exec "pnpm run ci" origin/main
+   ```
+
+   It stops at the first commit that fails. A clean run leaves the history unchanged.
+
+Docs may land in one closing commit when their edits for several commits are interleaved in the
+same files; the branch as a whole still ships them with the change.
+
 ## Jira (project BRA)
 
 The key is `BRA-<number>`, always uppercase: `BRA-6`, not `bra-6` or `Bra6`. Jira does not

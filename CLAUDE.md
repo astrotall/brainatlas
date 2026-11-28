@@ -173,7 +173,9 @@ These override any default behaviour.
    a new one.
 10. **Never run git commands that write.** No commits, pushes, branches or PRs, and no
     `git add`, `git mv` or `git rm`: use plain `mv` and `rm`, rename detection works at commit
-    time.
+    time. When the user explicitly asks for commits, follow `CONTRIBUTING.md` → "Clean
+    history": one logical change per commit, ordered by dependency, each one passing on its own
+    (check with `git rebase --exec`) before anything is pushed.
 11. **Docs ship with the change.** A change that alters a decision, a pattern, a tool, a command or
     the layout updates the doc that describes it in the same change — never as a follow-up. See
     "Keeping the docs current".
