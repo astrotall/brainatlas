@@ -2,9 +2,23 @@ import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_TEST } from 'ne
 import { unstable_getResponseFromNextConfig } from 'next/experimental/testing/server';
 import { describe, expect, it } from 'vitest';
 import nextConfig from '../../../next.config';
-import { ALL_PATHS } from './security-headers';
+import { PUBLIC_FILES, toPublicPath } from './public-files';
+import { LEGACY_REWRITES, ROUTE } from './routes';
+import { ALL_PATHS, TURNSTILE_ROUTES } from './security-headers';
 
 const BASE_URL = 'http://localhost';
+
+const CSP = 'Content-Security-Policy';
+
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
+const TURNSTILE_DIRECTIVES: readonly string[] = ['script-src', 'frame-src'];
+
+const BASE_POLICY =
+  "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+
+const TURNSTILE_POLICY =
+  "default-src 'none'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 
 const REQUIRED_HEADERS: readonly string[] = [
   'Content-Security-Policy',
@@ -77,6 +91,39 @@ const REQUEST_URLS: readonly string[] = [
   '/a%20b?x=%3Cscript%3E',
 ];
 
+const WIDGET_URLS: readonly string[] = [
+  '/',
+  '/?lang=en',
+  '/index',
+  '/index?lang=en',
+  '/index.html',
+  '/index.html?utm_source=a#resources',
+];
+
+const PLAIN_URLS: readonly string[] = [
+  ...new Set([
+    ...REQUEST_URLS.filter((url) => !WIDGET_URLS.includes(url)),
+    ...PUBLIC_FILES.map(toPublicPath).filter((path) => !TURNSTILE_ROUTES.includes(path)),
+    ...LEGACY_REWRITES.map(({ source }) => source).filter(
+      (source) => !TURNSTILE_ROUTES.includes(source),
+    ),
+    '/index.htm',
+    '/index.htmlx',
+    '/indexXhtml',
+    '/index_html',
+    '/index%2Ehtml',
+    '/index.html/extra',
+    '/index/extra',
+    '/nested/index',
+    '/nested/index.html',
+    '/api/index',
+    '/api/index.html',
+    '/api/reviews',
+    '/_next/static/chunks/index.js',
+    '/missing?from=/index',
+  ]),
+];
+
 const loadHeaderRules = async (phase: string) => (await nextConfig(phase).headers?.()) ?? [];
 
 const loadSecurityHeaders = async (phase: string): Promise<ReadonlyMap<string, string>> => {
@@ -86,15 +133,31 @@ const loadSecurityHeaders = async (phase: string): Promise<ReadonlyMap<string, s
   return new Map(catchAll.flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])));
 };
 
-const directiveEntries = async (phase: string): Promise<[string, string[]][]> => {
-  const policy = (await loadSecurityHeaders(phase)).get('Content-Security-Policy') ?? '';
-
-  return policy.split(';').map((directive) => {
+const parsePolicy = (policy: string): [string, string[]][] =>
+  policy.split(';').map((directive) => {
     const [name = '', ...sources] = directive.trim().split(/\s+/);
 
     return [name, sources];
   });
+
+const directiveEntries = async (phase: string): Promise<[string, string[]][]> =>
+  parsePolicy((await loadSecurityHeaders(phase)).get(CSP) ?? '');
+
+const responseHeadersOf = async (url: string): Promise<Headers> => {
+  const response = await unstable_getResponseFromNextConfig({
+    url: `${BASE_URL}${url}`,
+    nextConfig,
+  });
+
+  return response.headers;
 };
+
+const loadRoutePolicies = async (phase: string): Promise<[string, string][]> =>
+  (await loadHeaderRules(phase)).flatMap((rule) =>
+    rule.headers
+      .filter(({ key }) => key.toLowerCase() === CSP.toLowerCase())
+      .map(({ value }): [string, string] => [rule.source, value]),
+  );
 
 const loadDirectives = async (phase: string): Promise<ReadonlyMap<string, string[]>> =>
   new Map(await directiveEntries(phase));
@@ -126,14 +189,18 @@ describe('security headers', () => {
     expect(REQUIRED_HEADERS.filter((header) => !response.headers.has(header))).toEqual([]);
   });
 
-  it('defines each security header only in the catch-all rule, so no later rule weakens it', async () => {
+  it('lets a narrower rule override only the CSP, and only on the widget routes', async () => {
     const rules = await loadHeaderRules(PHASE_PRODUCTION_BUILD);
-    const narrowKeys = rules
-      .filter((rule) => rule.source !== ALL_PATHS)
-      .flatMap((rule) => rule.headers.map(({ key }) => key.toLowerCase()));
     const requiredKeys = REQUIRED_HEADERS.map((header) => header.toLowerCase());
+    const overrides = rules
+      .filter((rule) => rule.source !== ALL_PATHS)
+      .flatMap((rule) =>
+        rule.headers
+          .filter(({ key }) => requiredKeys.includes(key.toLowerCase()))
+          .map(({ key }) => [rule.source, key]),
+      );
 
-    expect(narrowKeys.filter((key) => requiredKeys.includes(key))).toEqual([]);
+    expect(overrides).toEqual(TURNSTILE_ROUTES.map((route) => [route, CSP]));
     expect(rules.filter((rule) => rule.source === ALL_PATHS)).toHaveLength(1);
   });
 
@@ -229,5 +296,76 @@ describe('content security policy', () => {
         name === 'script-src' ? [...sources, "'unsafe-eval'"] : sources,
       ]),
     );
+  });
+});
+
+describe('turnstile content security policy', () => {
+  it('is limited to the three URLs of the page that hosts the review form', () => {
+    expect(TURNSTILE_ROUTES).toEqual(['/', '/index', '/index.html']);
+  });
+
+  it('covers every URL that serves the home page', () => {
+    const homePath = LEGACY_REWRITES.find(({ source }) => source === ROUTE.HOME)?.destination;
+    const homeSources = LEGACY_REWRITES.filter(({ destination }) => destination === homePath).map(
+      ({ source }) => source,
+    );
+
+    expect([...TURNSTILE_ROUTES].sort()).toEqual([...homeSources, homePath].sort());
+  });
+
+  it.each(WIDGET_URLS)('sends %s the extended policy', async (url) => {
+    expect((await responseHeadersOf(url)).get(CSP)).toBe(TURNSTILE_POLICY);
+  });
+
+  it.each(PLAIN_URLS)('sends %s the unchanged policy', async (url) => {
+    expect((await responseHeadersOf(url)).get(CSP)).toBe(BASE_POLICY);
+  });
+
+  it.each(TURNSTILE_ROUTES)('changes no other security header on %s', async (route) => {
+    const widget = await responseHeadersOf(route);
+    const plain = await responseHeadersOf(ROUTE.WORKBOOK);
+    const others = REQUIRED_HEADERS.filter((header) => header !== CSP);
+
+    expect(others.map((header) => widget.get(header))).toEqual(
+      others.map((header) => plain.get(header)),
+    );
+  });
+
+  it.each([PHASE_PRODUCTION_BUILD, PHASE_DEVELOPMENT_SERVER])(
+    'adds the Turnstile origin to script-src and frame-src, and nothing else, in %s',
+    async (phase) => {
+      const base = await directiveEntries(phase);
+      const expected = base.map(([name, sources]) => [
+        name,
+        TURNSTILE_DIRECTIVES.includes(name) ? [...sources, TURNSTILE_ORIGIN] : sources,
+      ]);
+      const overrides = (await loadRoutePolicies(phase)).filter(([source]) => source !== ALL_PATHS);
+
+      expect(overrides.map(([source, policy]) => [source, parsePolicy(policy)])).toEqual(
+        TURNSTILE_ROUTES.map((route) => [route, expected]),
+      );
+    },
+  );
+
+  it.each([PHASE_PRODUCTION_BUILD, PHASE_DEVELOPMENT_SERVER])(
+    'never adds a wildcard or an http: source to any policy in %s',
+    async (phase) => {
+      const policies = await loadRoutePolicies(phase);
+      const sources = policies.flatMap(([, policy]) =>
+        parsePolicy(policy).flatMap(([, values]) => values),
+      );
+
+      expect(policies).toHaveLength(TURNSTILE_ROUTES.length + 1);
+      expect(
+        sources.filter((source) => ![...ALLOWED_SOURCES, TURNSTILE_ORIGIN].includes(source)),
+      ).toEqual([]);
+      expect(sources.join(' ')).not.toMatch(/\*|http:|wss?:|blob:/);
+    },
+  );
+
+  it("never allows 'unsafe-eval' in any production policy", async () => {
+    for (const [, policy] of await loadRoutePolicies(PHASE_PRODUCTION_BUILD)) {
+      expect(policy).not.toContain("'unsafe-eval'");
+    }
   });
 });
