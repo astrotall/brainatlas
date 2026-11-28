@@ -72,7 +72,7 @@ class SubmitReview:
 
     async def _notify(self, review: StoredReview) -> None:
         try:
-            await self._effects.notifier.review_submitted(review.id, review.lang)
+            await self._effects.notifier.review_submitted(review)
         except NotificationFailedError:
             logger.warning("moderation_notify_failed", extra={"review_id": str(review.id)})
 

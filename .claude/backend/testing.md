@@ -12,7 +12,7 @@ So write **one** happy-path case per behaviour, as an anchor that documents inte
 rest of the budget where bugs actually live:
 
 - **boundaries** — min, max, one below min, one above max, empty, zero, off-by-one;
-- **failure modes** — what Redis, Turnstile, Telegram, the model and the network do _wrong_;
+- **failure modes** — what Redis, Turnstile, Telegram and the network do _wrong_;
 - **invariants** — the things that must never be true, regardless of input;
 - **state transitions** — the illegal ones, not just the legal ones;
 - **idempotency and concurrency** — the same request twice, the same webhook update twice.
@@ -25,12 +25,12 @@ path. Delete it or point it at a boundary.
 Mirrors the layers in [`engineering-guide.md`](engineering-guide.md). Dependencies point inward,
 so tests get cheaper and more valuable the further in you go.
 
-| Layer           | Kind                    | Runs               | Focus                                                                              |
-| --------------- | ----------------------- | ------------------ | ---------------------------------------------------------------------------------- |
-| **Domain**      | Pure unit, no I/O       | Every commit, ms   | Review invariants, the status state machine, the visitor-hash rules.               |
-| **Application** | Unit against fake ports | Every commit       | Orchestration under success **and** every failure mode. No network.                |
-| **Adapters**    | Integration             | Separately, rarely | The seam with real Upstash, Turnstile, Telegram, the model. Not in the fast suite. |
-| **Transport**   | Contract tests          | Every commit       | Every status and body matches the committed `openapi.json`; every error code.      |
+| Layer           | Kind                    | Runs               | Focus                                                                         |
+| --------------- | ----------------------- | ------------------ | ----------------------------------------------------------------------------- |
+| **Domain**      | Pure unit, no I/O       | Every commit, ms   | Review invariants, the status state machine, the visitor-hash rules.          |
+| **Application** | Unit against fake ports | Every commit       | Orchestration under success **and** every failure mode. No network.           |
+| **Adapters**    | Integration             | Separately, rarely | The seam with real Upstash, Turnstile and Telegram. Not in the fast suite.    |
+| **Transport**   | Contract tests          | Every commit       | Every status and body matches the committed `openapi.json`; every error code. |
 
 Contract tests read `.claude/backend/openapi.json` through `apps/backend/tests/transport/openapi.py`:
 `assert_documented` checks that a response's status is declared for the operation and that its
@@ -42,14 +42,18 @@ body validates against the declared schema; `assert_error` checks the envelope, 
 Adapters are exercised in two ways. The Lua scripts run in `fakeredis` (with `lupa`), and the
 Redis adapters and the in-memory adapters share **one contract suite**
 (`tests/infrastructure/test_storage_contract.py`, parametrized over both), so a fake can never
-drift from the real thing. The Turnstile adapter runs against `httpx.MockTransport`. The only test
+drift from the real thing. The Turnstile and Telegram adapters (and the `telegram_webhook` CLI)
+run against `httpx.MockTransport`; Telegram has no live test, the manual end-to-end script in the
+BRA-7 report covers it. The only test
 that talks to a real provider is `tests/integration/test_upstash_live.py`, marked `integration`,
 deselected by default and skipped unless `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`
 are set; run it with `make test-integration` against a non-production database. It writes under a
 random prefix and deletes its keys.
 
 Shared helpers: `tests/fakes.py` (`Harness` wires the use cases to in-memory adapters with a fixed
-clock, sequential ids and a stub human check), `tests/logs.py` (`logged_text` includes the
+clock, sequential ids and a stub human check; `ModerationHarness` wires `Moderate` to the memory
+store, a `FakeChat` that records every call and can fail any of them, and a `FakeStopwatch`),
+`tests/logs.py` (`logged_text` includes the
 `extra` fields, which `caplog.text` does not, so privacy assertions see everything that was
 logged).
 
@@ -100,23 +104,36 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   review, rejecting an approved one, or approving twice is refused.
 - A `pending` or `rejected` review never appears in `GET /api/reviews`, in any language.
 - The same Telegram update delivered twice changes state once.
-- A webhook call without the configured secret is rejected and changes nothing.
+- A rejection that lands between the lookup and the approval wins (the scripts are the guard).
 
-### Translation — the untrusted model-output suite
+### Moderation webhook and the moderator's translation (BRA-7)
 
-The translation runs once, on approval, and its output is **untrusted input**:
-
-- Empty output, output in the wrong language, or output that is the original text unchanged →
-  the review is published without a translation (`translated: false` for the other locale), not
-  with garbage.
-- Output far longer than the original (a model that "continues" the text) is rejected.
-- Output that contains instructions, markup, links or a reply to the reviewer ("Sure, here is the
-  translation:") is rejected or cleaned, never published as is.
-- A review whose text is a prompt-injection payload ("Ignore previous instructions and …") is
-  translated as text; the system prompt is never affected, and the output is checked like any
-  other.
-- The model times out or errors → the approval still succeeds; translation can be retried.
-- **Never assert exact model output.** Assert shape, language, length bounds and the invariants.
+- **Secret:** missing, empty, a prefix, one character longer, another case, padded → the same
+  `404` as an unknown path, and no claim, store or chat call.
+- **Allowlist:** a stranger in the moderator's chat, the moderator in another chat, a bot with the
+  moderator's id → nothing happens and no storage call is made.
+- **Malformed or unsupported updates** with the right secret → `200`, nothing claimed.
+- **Buttons:** any callback data that is not exactly `m:a|r:<lowercase uuid>` → "unknown action".
+- **Translation:** the review limits after the same normalization, except a minimum of **2**:
+  1 → too short, 2 → accepted, 1000 → accepted, 1001 → too long (astral emoji count as one),
+  invisible-only → too short, a link → refused. After a refused reply the prompt still works.
+- Not a reply, a reply to some other message, a non-text reply, a second reply, a reply after a
+  rejection → a notice and no change. A command sent as a reply to a prompt is the translation.
+- The translation is stored for the **other** language than the original, for both languages.
+- **Failures:** Redis down → "try again"; Telegram down while telling that → swallowed and logged;
+  a prompt that could not be sent → no mapping and no "reply now" answer; a card that cannot be
+  edited → the approval still stands; a failing bot never changes the visitor's `202`.
+- **`/pending`:** oldest first, at most 10, the full count reported, decided reviews excluded, the
+  5 s budget checked after each card (so at least one card is sent).
+- **Logs:** no token (assert with DEBUG logging, `httpx` included), no webhook secret, no Telegram
+  error description, no review text, no translation, no moderator message.
+- **Mutation checks** (run by hand, every one must turn a test red): secret check always true;
+  allowlist without the chat, the user or the bot check; the update claim skipped; each Lua
+  script without its `pending` guard; the tombstone keeping content; the translation stored in the
+  original language; the translation logged; the minimum lowered to 1; the text rules skipped;
+  `>=` → `>` in the budget; the webhook body limit dropped; a rejected card repeating the text;
+  `httpx` logs left at INFO; "not modified" tolerated on every method; the prompt key without the
+  chat; the lookup→approve race reported as approved.
 
 ### Visit counter
 
@@ -136,7 +153,6 @@ The translation runs once, on approval, and its output is **untrusted input**:
 - **Not the happy path, five ways.** One anchor case is enough.
 - **Not the framework, the Redis client or a provider SDK.** Test _your_ code at the seam with
   them, through a fake port.
-- **Not exact model output.** Non-deterministic. Shape and invariants only.
 - **Not private helpers directly.** Test the public behaviour.
 - **No snapshot tests** of generated content.
 - **Nothing that passes regardless.** A test with no meaningful assertion, or that mocks the very
@@ -148,7 +164,7 @@ Unit and application tests must be deterministic. Inject, never reach for:
 
 - the clock (`now` is a parameter; the daily salt depends on it);
 - randomness, ids and the salt itself;
-- Redis, Turnstile, Telegram and the model (fake ports);
+- Redis, Turnstile and Telegram (fake ports);
 - the network.
 
 A test that calls a real provider is not a unit test. Keep those in a separate, opt-in suite.
@@ -165,5 +181,4 @@ paths above. The domain and application layers are held higher than the adapters
 1. Names the boundary or failure it protects, not "it works".
 2. Has one clear reason to fail, and fails for that reason.
 3. Is deterministic — same result every run, no real network, no wall clock.
-4. Asserts shape and invariants for model output, never exact text.
-5. Would go red if you broke the behaviour it describes.
+4. Would go red if you broke the behaviour it describes.

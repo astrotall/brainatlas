@@ -160,8 +160,8 @@ This project already documents its boundaries — target them first:
   breaks the Vercel Hobby budget; the root `dynamic = 'error'` must keep failing the build.
 - Backend (`apps/backend/src/`, entrypoint in `apps/backend/api/`): request validation at the FastAPI boundary, the
   review state machine (`pending → approved | rejected`, no other transition), rate limiting,
-  Turnstile verification, the Telegram moderation webhook, and the untrusted **model-output**
-  suite for the translation step — see [`.claude/backend/testing.md`](../../backend/testing.md)
+  Turnstile verification, and the Telegram moderation webhook with the moderator's translation
+  (secret, allowlist, replayed updates, prompt replies) — see [`.claude/backend/testing.md`](../../backend/testing.md)
   and [`.claude/backend/api-contract.md`](../../backend/api-contract.md).
 - Review text is data, never instructions: it is rendered as plain text and must survive HTML,
   script and prompt-injection payloads unchanged.
@@ -169,5 +169,5 @@ This project already documents its boundaries — target them first:
   [`.claude/backend/engineering-guide.md`](../../backend/engineering-guide.md).
 
 When hunting here, the highest-value bugs live at those seams — the network never guarantees the
-wire format, the model never guarantees a faithful translation, and a visitor's text is hostile
+wire format, Telegram delivers the same update more than once, and a visitor's text is hostile
 until proven safe.

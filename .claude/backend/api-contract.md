@@ -26,15 +26,15 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 
 ## Endpoints
 
-| Method | Path                | Status      | Ticket | Success                                    | Errors                  |
-| ------ | ------------------- | ----------- | ------ | ------------------------------------------ | ----------------------- |
-| `GET`  | `/api/health`       | implemented | BRA-1  | `200 {"status": "ok"}`                     | 405, 500                |
-| `GET`  | `/api/reviews`      | implemented | BRA-6  | `200 ReviewList`                           | 422, 503, 500           |
-| `POST` | `/api/reviews`      | implemented | BRA-6  | `202 {"status": "pending"}`                | 403, 422, 429, 503, 500 |
-| `POST` | `/api/visit`        | planned     | BRA-8  | `204`, no body                             | 429, 501, 503, 500      |
-| `GET`  | `/api/stats`        | planned     | BRA-8  | `200 {"today": n, "total": n}`             | 501, 503, 500           |
-| `GET`  | `/api/openapi.json` | implemented | BRA-6  | the schema                                 | 405                     |
-| `POST` | (webhook)           | planned     | BRA-7  | Telegram moderation; not in the schema yet | —                       |
+| Method | Path                    | Status                          | Ticket | Success                        | Errors                  |
+| ------ | ----------------------- | ------------------------------- | ------ | ------------------------------ | ----------------------- |
+| `GET`  | `/api/health`           | implemented                     | BRA-1  | `200 {"status": "ok"}`         | 405, 500                |
+| `GET`  | `/api/reviews`          | implemented                     | BRA-6  | `200 ReviewList`               | 422, 503, 500           |
+| `POST` | `/api/reviews`          | implemented                     | BRA-6  | `202 {"status": "pending"}`    | 403, 422, 429, 503, 500 |
+| `POST` | `/api/visit`            | planned                         | BRA-8  | `204`, no body                 | 429, 501, 503, 500      |
+| `GET`  | `/api/stats`            | planned                         | BRA-8  | `200 {"today": n, "total": n}` | 501, 503, 500           |
+| `GET`  | `/api/openapi.json`     | implemented                     | BRA-6  | the schema                     | 405                     |
+| `POST` | `/api/telegram/webhook` | implemented (not in the schema) | BRA-7  | empty `200`                    | 404, 405, 422, 503      |
 
 Every `GET` also answers `HEAD` with the same status and headers and an empty body. Any other
 path under `/api` is `404 not_found`; a known path with the wrong method is
@@ -120,7 +120,8 @@ cache.
   `т.е.`, `e.g.`, `Node.js`, `г.Москва` and `3.5` are fine. Moderation remains the real gate;
   `example . com` with spaces is not caught.
 - Success is `202 {"status": "pending"}`. The review is not visible until a moderator approves it
-  (BRA-7).
+  in Telegram and supplies the translation (see "Moderation webhook"). The moderator is notified
+  after the review is stored; a Telegram failure never changes this answer.
 - The checks run cheapest first: size and content type, schema and text rules, client address,
   Turnstile, the single-use token claim, then the rate limit, then the write. Invalid input never
   reaches Cloudflare or Redis, and a failed human check never spends the rate budget.
@@ -164,8 +165,34 @@ One school network shares one IPv4 address and therefore one budget.
   (fail closed). A failure after the rate limit was taken leaves that attempt counted.
 - Missing configuration: the endpoints that need it are `503`, `/api/health` and
   `/api/openapi.json` keep working, and the missing variable names are logged at startup.
+  Missing Telegram configuration does **not** affect `POST /api/reviews`: the review is stored as
+  pending and only the webhook is `503`.
 - **No check uses the `Origin` header.** The site sends `Referrer-Policy: no-referrer`, so a
   same-origin `POST` carries `Origin: null`.
+
+## Moderation webhook (BRA-7)
+
+`POST /api/telegram/webhook` is called by Telegram only. It is **not part of the public
+contract**: excluded from `openapi.json` and from the generated frontend types, and the site never
+calls it. It is listed here so its answers are documented.
+
+| Request                                                    | Answer                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------ |
+| any, while a `TELEGRAM_*` variable or the store is missing | `503 service_unavailable`                                    |
+| `X-Telegram-Bot-Api-Secret-Token` missing or wrong         | `404 not_found`, identical to an unknown path; no Redis call |
+| body over 64 KiB                                           | `422 validation_failed` (`body`, `too_long`), before parsing |
+| right secret: any update, handled, ignored or failed       | `200`, empty body                                            |
+| `GET` / `HEAD`                                             | `405`, `Allow: POST`                                         |
+
+- It is exempt from Turnstile and the rate limit; the secret and the moderator allowlist
+  authenticate it (decision BRA-7, recorded in `CLAUDE.md`).
+- Approval stores the moderator's translation into the other language and publishes the review:
+  `GET /api/reviews?lang=<original>` returns the original with `translated: false`, the other
+  language returns the translation with `translated: true`. The public shapes do not change.
+- A rejected review is never listed; its content is deleted (a status-only tombstone stays for
+  30 days).
+- The flow, the allowlist and the idempotency rules are in
+  [`engineering-guide.md`](engineering-guide.md) → "Moderation through Telegram".
 
 ## Visit counter (BRA-8)
 

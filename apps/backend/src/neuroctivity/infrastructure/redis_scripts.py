@@ -54,3 +54,60 @@ if redis.call('SET', KEYS[1], '1', 'NX', 'EX', ARGV[1]) then return 1 end
 return 0
 """,
 )
+
+READ_HASH = Script(
+    "read_hash",
+    """
+return redis.call('HGETALL', KEYS[1])
+""",
+)
+
+APPROVE_REVIEW = Script(
+    "approve_review",
+    """
+local status = redis.call('HGET', KEYS[1], 'status')
+if not status then return '' end
+if status ~= ARGV[2] then return status end
+local created = redis.call('HGET', KEYS[1], 'created_at')
+redis.call('HSET', KEYS[1], 'status', ARGV[3], ARGV[4], ARGV[5])
+redis.call('ZREM', KEYS[2], ARGV[1])
+redis.call('ZADD', KEYS[3], created, ARGV[1])
+return status
+""",
+)
+
+REJECT_REVIEW = Script(
+    "reject_review",
+    """
+local status = redis.call('HGET', KEYS[1], 'status')
+if not status then return '' end
+if status ~= ARGV[2] then return status end
+for i = 5, #ARGV do redis.call('HDEL', KEYS[1], ARGV[i]) end
+redis.call('HSET', KEYS[1], 'status', ARGV[3])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+redis.call('ZREM', KEYS[2], ARGV[1])
+return status
+""",
+)
+
+LIST_PENDING = Script(
+    "list_pending",
+    """
+local ids = redis.call('ZRANGE', KEYS[1], 0, tonumber(ARGV[1]) - 1)
+local out = {redis.call('ZCARD', KEYS[1])}
+for _, id in ipairs(ids) do
+  table.insert(out, id)
+  table.insert(out, redis.call('HGETALL', ARGV[2] .. id))
+end
+return out
+""",
+)
+
+REMEMBER_PROMPT = Script(
+    "remember_prompt",
+    """
+redis.call('HSET', KEYS[1], 'review', ARGV[1], 'card_chat', ARGV[2], 'card_message', ARGV[3])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+return 1
+""",
+)

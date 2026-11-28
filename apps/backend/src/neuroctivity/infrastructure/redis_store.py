@@ -6,6 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
+from neuroctivity.application.ports import MessageRef, PendingReviews, PromptEntry
 from neuroctivity.domain.rate_limit import RateWindow, window_index, window_subject
 from neuroctivity.domain.review import (
     MAX_RATING,
@@ -17,14 +18,21 @@ from neuroctivity.domain.review import (
 )
 from neuroctivity.infrastructure.redis_scripts import (
     ACQUIRE_WINDOWS,
+    APPROVE_REVIEW,
     CLAIM_TOKEN,
     CREATE_REVIEW,
     LIST_APPROVED,
+    LIST_PENDING,
+    READ_HASH,
+    REJECT_REVIEW,
+    REMEMBER_PROMPT,
     Script,
 )
 
 MILLISECONDS = 1000
 TRANSLATION_FIELD_PREFIX = "translation_"
+STATUS_FIELD = "status"
+CONTENT_FIELDS = ("rating", "text", "lang", *(f"{TRANSLATION_FIELD_PREFIX}{lang.value}" for lang in Language))
 
 logger = logging.getLogger(__name__)
 
@@ -145,11 +153,70 @@ class RedisKeys:
     def token(self, token: str) -> str:
         return f"{self._prefix}:turnstile:{hashlib.sha256(token.encode()).hexdigest()}"
 
+    def update(self, update_id: int) -> str:
+        return f"{self._prefix}:tg:update:{update_id}"
+
+    def prompt(self, prompt: MessageRef) -> str:
+        return f"{self._prefix}:tg:prompt:{prompt.chat_id}:{prompt.message_id}"
+
+
+def parse_status(answer: object) -> ReviewStatus | None:
+    try:
+        text = as_text(answer)
+        return ReviewStatus(text) if text else None
+    except (MalformedRecordError, ValueError) as error:
+        raise DependencyUnavailableError(Dependency.STORE) from error
+
+
+def parse_lookup(review_id: UUID, answer: object) -> StoredReview | ReviewStatus | None:
+    try:
+        fields = as_fields(answer)
+        if not fields:
+            return None
+        status = ReviewStatus(fields[STATUS_FIELD])
+        if status is not ReviewStatus.PENDING:
+            return status
+        return parse_review(str(review_id), fields)
+    except (MalformedRecordError, KeyError, ValueError) as error:
+        logger.warning("review_record_malformed", extra={"review_id": str(review_id)})
+        raise DependencyUnavailableError(Dependency.STORE) from error
+
+
+def parse_pending(answer: object) -> PendingReviews:
+    try:
+        items = as_list(answer)
+        total = as_int(items[0]) if items else -1
+    except MalformedRecordError as error:
+        raise DependencyUnavailableError(Dependency.STORE) from error
+    if total < 0:
+        raise DependencyUnavailableError(Dependency.STORE)
+    reviews = [review for review in parse_listing(items[1:]) if review.status is ReviewStatus.PENDING]
+    return PendingReviews(reviews=reviews, total=total)
+
+
+def parse_prompt(answer: object) -> PromptEntry | None:
+    try:
+        fields = as_fields(answer)
+        if not fields:
+            return None
+        card = MessageRef(chat_id=as_int(fields["card_chat"]), message_id=as_int(fields["card_message"]))
+        return PromptEntry(review_id=UUID(fields["review"]), card=card)
+    except (MalformedRecordError, KeyError, ValueError) as error:
+        raise DependencyUnavailableError(Dependency.STORE) from error
+
+
+async def claim_once(runner: ScriptRunner, key: str, ttl_seconds: int) -> bool:
+    answer = await runner.run(CLAIM_TOKEN, [key], [str(ttl_seconds)])
+    if type(answer) is not int or answer not in {0, 1}:
+        raise DependencyUnavailableError(Dependency.STORE)
+    return answer == 1
+
 
 class RedisReviewStore:
-    def __init__(self, runner: ScriptRunner, keys: RedisKeys) -> None:
+    def __init__(self, runner: ScriptRunner, keys: RedisKeys, tombstone_seconds: int) -> None:
         self._runner = runner
         self._keys = keys
+        self._tombstone_seconds = tombstone_seconds
 
     async def add_pending(self, review: StoredReview) -> None:
         keys = [self._keys.review(review.id), self._keys.index(review.status)]
@@ -174,6 +241,41 @@ class RedisReviewStore:
         except MalformedRecordError as error:
             logger.warning("review_listing_malformed", extra={"error": str(error)[:32]})
             raise DependencyUnavailableError(Dependency.STORE) from error
+
+    async def lookup(self, review_id: UUID) -> StoredReview | ReviewStatus | None:
+        answer = await self._runner.run(READ_HASH, [self._keys.review(review_id)], [])
+        return parse_lookup(review_id, answer)
+
+    async def approve(self, review_id: UUID, lang: Language, translation: str) -> ReviewStatus | None:
+        keys = [
+            self._keys.review(review_id),
+            self._keys.index(ReviewStatus.PENDING),
+            self._keys.index(ReviewStatus.APPROVED),
+        ]
+        args = [
+            str(review_id),
+            ReviewStatus.PENDING.value,
+            ReviewStatus.APPROVED.value,
+            f"{TRANSLATION_FIELD_PREFIX}{lang.value}",
+            translation,
+        ]
+        return parse_status(await self._runner.run(APPROVE_REVIEW, keys, args))
+
+    async def reject(self, review_id: UUID) -> ReviewStatus | None:
+        keys = [self._keys.review(review_id), self._keys.index(ReviewStatus.PENDING)]
+        args = [
+            str(review_id),
+            ReviewStatus.PENDING.value,
+            ReviewStatus.REJECTED.value,
+            str(self._tombstone_seconds),
+            *CONTENT_FIELDS,
+        ]
+        return parse_status(await self._runner.run(REJECT_REVIEW, keys, args))
+
+    async def list_pending(self, limit: int) -> PendingReviews:
+        keys = [self._keys.index(ReviewStatus.PENDING)]
+        answer = await self._runner.run(LIST_PENDING, keys, [str(limit), self._keys.review()])
+        return parse_pending(answer)
 
 
 class RedisRateLimiter:
@@ -203,7 +305,35 @@ class RedisReplayGuard:
         self._ttl_seconds = ttl_seconds
 
     async def claim(self, token: str) -> bool:
-        answer = await self._runner.run(CLAIM_TOKEN, [self._keys.token(token)], [str(self._ttl_seconds)])
-        if type(answer) is not int or answer not in {0, 1}:
+        return await claim_once(self._runner, self._keys.token(token), self._ttl_seconds)
+
+
+class RedisPromptBook:
+    def __init__(self, runner: ScriptRunner, keys: RedisKeys, ttl_seconds: int) -> None:
+        self._runner = runner
+        self._keys = keys
+        self._ttl_seconds = ttl_seconds
+
+    async def remember(self, prompt: MessageRef, entry: PromptEntry) -> None:
+        args = [
+            str(entry.review_id),
+            str(entry.card.chat_id),
+            str(entry.card.message_id),
+            str(self._ttl_seconds),
+        ]
+        answer = await self._runner.run(REMEMBER_PROMPT, [self._keys.prompt(prompt)], args)
+        if type(answer) is not int or answer != 1:
             raise DependencyUnavailableError(Dependency.STORE)
-        return answer == 1
+
+    async def find(self, prompt: MessageRef) -> PromptEntry | None:
+        return parse_prompt(await self._runner.run(READ_HASH, [self._keys.prompt(prompt)], []))
+
+
+class RedisUpdateLedger:
+    def __init__(self, runner: ScriptRunner, keys: RedisKeys, ttl_seconds: int) -> None:
+        self._runner = runner
+        self._keys = keys
+        self._ttl_seconds = ttl_seconds
+
+    async def claim(self, update_id: int) -> bool:
+        return await claim_once(self._runner, self._keys.update(update_id), self._ttl_seconds)

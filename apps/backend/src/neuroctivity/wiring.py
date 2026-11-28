@@ -4,26 +4,56 @@ from dataclasses import dataclass
 
 import httpx
 
-from neuroctivity.application.ports import RateLimiter, ReplayGuard, ReviewStore
+from neuroctivity.application.moderation import (
+    Moderate,
+    ModerationPolicy,
+    ModerationPorts,
+    ModeratorAccess,
+)
+from neuroctivity.application.ports import (
+    ModerationNotifier,
+    ModerationStore,
+    PromptBook,
+    RateLimiter,
+    ReplayGuard,
+    ReviewStore,
+    UpdateLedger,
+)
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
 from neuroctivity.config import ClientIpSource, Settings, StorageBackend
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.infrastructure.memory import MemoryRateLimiter, MemoryReplayGuard, MemoryReviewStore
-from neuroctivity.infrastructure.notifier import NoopModerationNotifier
+from neuroctivity.infrastructure.memory import (
+    MemoryPromptBook,
+    MemoryRateLimiter,
+    MemoryReplayGuard,
+    MemoryReviewStore,
+    MemoryUpdateLedger,
+)
+from neuroctivity.infrastructure.notifier import UnconfiguredModerationNotifier
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
+    RedisPromptBook,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
+    RedisUpdateLedger,
 )
-from neuroctivity.infrastructure.system import new_review_id, utc_now
+from neuroctivity.infrastructure.system import monotonic_seconds, new_review_id, utc_now
+from neuroctivity.infrastructure.telegram import TelegramBotApi, TelegramModeratorChat, quiet_http_client_logs
 from neuroctivity.infrastructure.turnstile import TEST_SECRET_KEYS, TurnstileVerifier
 from neuroctivity.infrastructure.upstash import BoundedScriptRunner, upstash_evaluate
 from neuroctivity.transport.reviews import ReviewEndpoints, peer_client_address, vercel_client_address
+from neuroctivity.transport.telegram import TelegramEndpoints
 
 REDIS_TIMEOUT_SECONDS = 2.0
 TURNSTILE_TIMEOUT_SECONDS = 3.0
+TELEGRAM_TIMEOUT_SECONDS = 3.0
 TOKEN_TTL_SECONDS = 300
+UPDATE_TTL_SECONDS = 24 * 60 * 60
+PROMPT_TTL_SECONDS = 7 * 24 * 60 * 60
+TOMBSTONE_TTL_SECONDS = 30 * 24 * 60 * 60
+PENDING_RESEND_LIMIT = 10
+PENDING_BUDGET_SECONDS = 5.0
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +61,17 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class Storage:
     store: ReviewStore
+    moderation: ModerationStore
     rate_limiter: RateLimiter
     replay_guard: ReplayGuard
+    prompts: PromptBook
+    updates: UpdateLedger
+
+
+@dataclass(frozen=True, slots=True)
+class Endpoints:
+    reviews: ReviewEndpoints
+    telegram: TelegramEndpoints
 
 
 def report_missing(variables: Sequence[str]) -> None:
@@ -64,10 +103,26 @@ def missing_submission_settings(settings: Settings) -> list[str]:
     return missing
 
 
+def missing_telegram_settings(settings: Settings) -> list[str]:
+    required = {
+        "TELEGRAM_BOT_TOKEN": settings.telegram_bot_token,
+        "TELEGRAM_WEBHOOK_SECRET": settings.telegram_webhook_secret,
+        "TELEGRAM_MODERATION_CHAT_ID": settings.telegram_moderation_chat_id,
+        "TELEGRAM_MODERATOR_IDS": settings.telegram_moderator_ids or None,
+    }
+    return [name for name, value in required.items() if value is None]
+
+
 def build_storage(settings: Settings) -> Storage:
     if settings.storage_backend is StorageBackend.MEMORY:
+        store = MemoryReviewStore()
         return Storage(
-            MemoryReviewStore(), MemoryRateLimiter(), MemoryReplayGuard(utc_now, TOKEN_TTL_SECONDS)
+            store=store,
+            moderation=store,
+            rate_limiter=MemoryRateLimiter(),
+            replay_guard=MemoryReplayGuard(utc_now, TOKEN_TTL_SECONDS),
+            prompts=MemoryPromptBook(),
+            updates=MemoryUpdateLedger(),
         )
     url, token, prefix = (
         settings.upstash_redis_rest_url,
@@ -78,14 +133,27 @@ def build_storage(settings: Settings) -> Storage:
         raise ValueError(", ".join(missing_storage_settings(settings)))
     runner = BoundedScriptRunner(upstash_evaluate(url, token.get_secret_value()), REDIS_TIMEOUT_SECONDS)
     keys = RedisKeys(prefix)
+    redis_store = RedisReviewStore(runner, keys, TOMBSTONE_TTL_SECONDS)
     return Storage(
-        RedisReviewStore(runner, keys),
-        RedisRateLimiter(runner, keys),
-        RedisReplayGuard(runner, keys, TOKEN_TTL_SECONDS),
+        store=redis_store,
+        moderation=redis_store,
+        rate_limiter=RedisRateLimiter(runner, keys),
+        replay_guard=RedisReplayGuard(runner, keys, TOKEN_TTL_SECONDS),
+        prompts=RedisPromptBook(runner, keys, PROMPT_TTL_SECONDS),
+        updates=RedisUpdateLedger(runner, keys, UPDATE_TTL_SECONDS),
     )
 
 
-def build_submit(settings: Settings, storage: Storage) -> SubmitReview:
+def build_moderator_chat(settings: Settings) -> TelegramModeratorChat | None:
+    token, chat_id = settings.telegram_bot_token, settings.telegram_moderation_chat_id
+    if missing_telegram_settings(settings) or token is None or chat_id is None:
+        return None
+    quiet_http_client_logs()
+    api = TelegramBotApi(httpx.AsyncClient(timeout=TELEGRAM_TIMEOUT_SECONDS), token.get_secret_value())
+    return TelegramModeratorChat(api, chat_id)
+
+
+def build_submit(settings: Settings, storage: Storage, notifier: ModerationNotifier) -> SubmitReview:
     secret, hash_secret = settings.turnstile_secret_key, settings.client_hash_secret
     if secret is None or hash_secret is None:
         raise ValueError(", ".join(missing_submission_settings(settings)))
@@ -106,25 +174,55 @@ def build_submit(settings: Settings, storage: Storage) -> SubmitReview:
         limits=limits,
         client_secret=hash_secret.get_secret_value().encode(),
     )
-    effects = SubmissionEffects(
-        store=storage.store, notifier=NoopModerationNotifier(), clock=utc_now, new_id=new_review_id
-    )
+    effects = SubmissionEffects(store=storage.store, notifier=notifier, clock=utc_now, new_id=new_review_id)
     return SubmitReview(guards, effects)
 
 
-def build_review_endpoints(settings: Settings) -> ReviewEndpoints:
+def build_telegram(settings: Settings, storage: Storage, chat: TelegramModeratorChat) -> TelegramEndpoints:
+    secret, chat_id = settings.telegram_webhook_secret, settings.telegram_moderation_chat_id
+    if secret is None or chat_id is None:
+        raise ValueError(", ".join(missing_telegram_settings(settings)))
+    ports = ModerationPorts(
+        store=storage.moderation,
+        prompts=storage.prompts,
+        updates=storage.updates,
+        chat=chat,
+        stopwatch=monotonic_seconds,
+    )
+    policy = ModerationPolicy(
+        access=ModeratorAccess(chat_id=chat_id, user_ids=frozenset(settings.telegram_moderator_ids)),
+        pending_limit=PENDING_RESEND_LIMIT,
+        pending_budget_seconds=PENDING_BUDGET_SECONDS,
+    )
+    return TelegramEndpoints(moderate=Moderate(ports, policy), secret=secret.get_secret_value().encode())
+
+
+def disabled_review_endpoints(settings: Settings) -> ReviewEndpoints:
     reader = (
         peer_client_address if settings.client_ip_source is ClientIpSource.PEER else vercel_client_address
     )
+    return ReviewEndpoints(listing=None, submit=None, read_client_address=reader)
+
+
+def build_endpoints(settings: Settings) -> Endpoints:
+    disabled = disabled_review_endpoints(settings)
+    missing_telegram = missing_telegram_settings(settings)
+    if missing_telegram:
+        logger.warning("moderation_notifier_unconfigured", extra={"variables": sorted(missing_telegram)})
     missing_storage = missing_storage_settings(settings)
     if missing_storage:
         report_missing([*missing_storage, *missing_submission_settings(settings)])
-        return ReviewEndpoints(listing=None, submit=None, read_client_address=reader)
+        return Endpoints(reviews=disabled, telegram=TelegramEndpoints(moderate=None))
     storage = build_storage(settings)
+    chat = build_moderator_chat(settings)
+    telegram = TelegramEndpoints(moderate=None) if chat is None else build_telegram(settings, storage, chat)
     missing_submission = missing_submission_settings(settings)
     if missing_submission:
         report_missing(missing_submission)
         submit = None
     else:
-        submit = build_submit(settings, storage)
-    return ReviewEndpoints(listing=ListReviews(storage.store), submit=submit, read_client_address=reader)
+        submit = build_submit(settings, storage, chat or UnconfiguredModerationNotifier())
+    reviews = ReviewEndpoints(
+        listing=ListReviews(storage.store), submit=submit, read_client_address=disabled.read_client_address
+    )
+    return Endpoints(reviews=reviews, telegram=telegram)

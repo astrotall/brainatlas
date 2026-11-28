@@ -1,7 +1,8 @@
+import re
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import Field, SecretStr
+from pydantic import AfterValidator, Field, SecretStr
 from pydantic.functional_validators import BeforeValidator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -11,6 +12,8 @@ KEY_PREFIX_PATTERN = r"^[a-z0-9][a-z0-9:_\-]{0,39}$"
 DEFAULT_REVIEWS_PER_HOUR = 3
 DEFAULT_REVIEWS_PER_DAY = 10
 DEFAULT_GLOBAL_REVIEWS_PER_DAY = 200
+BOT_TOKEN_PATTERN = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{30,100}")
+WEBHOOK_SECRET_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,256}")
 
 
 class StorageBackend(StrEnum):
@@ -29,8 +32,20 @@ def comma_separated(value: object) -> object:
     return value
 
 
+def secret_matching(pattern: re.Pattern[str]) -> AfterValidator:
+    def check(value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not pattern.fullmatch(value.get_secret_value()):
+            message = "does not have the expected format"
+            raise ValueError(message)
+        return value
+
+    return AfterValidator(check)
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_ignore_empty=True, extra="ignore", frozen=True)
+    model_config = SettingsConfigDict(
+        env_ignore_empty=True, extra="ignore", frozen=True, hide_input_in_errors=True
+    )
 
     api_docs_enabled: bool = False
     vercel: str = ""
@@ -53,6 +68,13 @@ class Settings(BaseSettings):
     review_limit_per_hour: Annotated[int, Field(ge=1)] = DEFAULT_REVIEWS_PER_HOUR
     review_limit_per_day: Annotated[int, Field(ge=1)] = DEFAULT_REVIEWS_PER_DAY
     review_global_limit_per_day: Annotated[int, Field(ge=1)] = DEFAULT_GLOBAL_REVIEWS_PER_DAY
+
+    telegram_bot_token: Annotated[SecretStr | None, secret_matching(BOT_TOKEN_PATTERN)] = None
+    telegram_webhook_secret: Annotated[SecretStr | None, secret_matching(WEBHOOK_SECRET_PATTERN)] = None
+    telegram_moderation_chat_id: int | None = None
+    telegram_moderator_ids: Annotated[
+        list[Annotated[int, Field(gt=0)]], NoDecode, BeforeValidator(comma_separated)
+    ] = Field(default_factory=list)
 
     @property
     def serves_api_docs(self) -> bool:

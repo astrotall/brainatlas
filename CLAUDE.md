@@ -17,23 +17,23 @@ is done (BRA-3, BRA-4), the legacy pages are served unchanged from `public/`.
 
 Do not revisit these without an explicit instruction from the user.
 
-| Decision      | Choice                                                                                               | Consequence                                                                                                         |
-| ------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Hosting       | Vercel Hobby                                                                                         | Usage limits: **no per-request SSR.** Every page is statically generated; the root layout sets `dynamic = 'error'`. |
-| Frontend      | Next.js App Router, static                                                                           | Default `next build` output (not `output: 'export'`): rewrites and the Python functions need the Vercel runtime.    |
-| Monorepo      | pnpm workspace + Turborepo: `apps/web` (Next.js) and `apps/backend` (FastAPI)                        | Each app owns its config and tooling. Vercel deployment for this layout is not decided yet (see "Deployment").      |
-| Backend       | FastAPI in `apps/backend` (Python Vercel Function in `apps/backend/api/`), same origin               | No CORS, no second domain. One function, `api/index.py`; `next.config.ts` rewrites all of `/api/*` to it.           |
-| API contract  | OpenAPI generated from the Pydantic models, committed as `.claude/backend/openapi.json`              | `make openapi` + `pnpm api:generate` after any API change; CI fails on drift. One error envelope for every error.   |
-| API docs      | `/api/docs` only locally (`make run`), never on Vercel                                               | Swagger UI needs a CDN the CSP blocks; the CSP is not loosened. `/api/openapi.json` is served everywhere.           |
-| Storage       | Upstash Redis is the single store                                                                    | No second database. Anything that needs persistence goes through a Redis port.                                      |
-| Visit counter | HyperLogLog of a hash of IP + User-Agent + a daily salt                                              | The raw IP is never stored or logged. No cookies, ever.                                                             |
-| Abuse control | Cloudflare Turnstile + rate limit on every write                                                     | A write without a verified Turnstile token is rejected before any other work.                                       |
-| Moderation    | Telegram webhook                                                                                     | A review is `pending` until a moderator approves or rejects it; nothing unmoderated is shown.                       |
-| Translation   | On approval only                                                                                     | One model call per approved review, never per view. Model output is untrusted input.                                |
-| Review text   | Data, never instructions                                                                             | Rendered as plain text, never as HTML or Markdown, and never interpolated into a prompt as an instruction.          |
-| Storage keys  | `conn_lang`, `neuroctivity-theme`, `neuroctivity-workbook-v1` stay as they are                       | Plain strings, no JSON wrapping, so existing visitors keep their language, theme and notes.                         |
-| Atlas         | `public/mozg-3d-atlas-2.html` internals and the licence notices are untouched except as BRA-5 allows | Its SHA-256 is pinned in `src/shared/config`; a change must update the pin consciously.                             |
-| Attribution   | FreeSurfer attribution and the `LICENSE-*.txt` links stay visible in the footer                      | A redesign that drops them is a licence violation, not a style choice.                                              |
+| Decision      | Choice                                                                                               | Consequence                                                                                                                                                                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosting       | Vercel Hobby                                                                                         | Usage limits: **no per-request SSR.** Every page is statically generated; the root layout sets `dynamic = 'error'`.                                                                                                                         |
+| Frontend      | Next.js App Router, static                                                                           | Default `next build` output (not `output: 'export'`): rewrites and the Python functions need the Vercel runtime.                                                                                                                            |
+| Monorepo      | pnpm workspace + Turborepo: `apps/web` (Next.js) and `apps/backend` (FastAPI)                        | Each app owns its config and tooling. Vercel deployment for this layout is not decided yet (see "Deployment").                                                                                                                              |
+| Backend       | FastAPI in `apps/backend` (Python Vercel Function in `apps/backend/api/`), same origin               | No CORS, no second domain. One function, `api/index.py`; `next.config.ts` rewrites all of `/api/*` to it.                                                                                                                                   |
+| API contract  | OpenAPI generated from the Pydantic models, committed as `.claude/backend/openapi.json`              | `make openapi` + `pnpm api:generate` after any API change; CI fails on drift. One error envelope for every error.                                                                                                                           |
+| API docs      | `/api/docs` only locally (`make run`), never on Vercel                                               | Swagger UI needs a CDN the CSP blocks; the CSP is not loosened. `/api/openapi.json` is served everywhere.                                                                                                                                   |
+| Storage       | Upstash Redis is the single store                                                                    | No second database. Anything that needs persistence goes through a Redis port.                                                                                                                                                              |
+| Visit counter | HyperLogLog of a hash of IP + User-Agent + a daily salt                                              | The raw IP is never stored or logged. No cookies, ever.                                                                                                                                                                                     |
+| Abuse control | Cloudflare Turnstile + rate limit on every visitor write                                             | A visitor write without a verified Turnstile token is rejected before any other work. The Telegram webhook is exempt: it is authenticated by its secret header and the moderator allowlist, and a wrong secret costs no Redis call (BRA-7). |
+| Moderation    | Telegram webhook                                                                                     | A review is `pending` until a moderator approves or rejects it; nothing unmoderated is shown.                                                                                                                                               |
+| Translation   | Manual, by the moderator, on approval (BRA-7); no model                                              | The moderator replies with the translation in Telegram; it is validated with the review text rules and stored once, never per view.                                                                                                         |
+| Review text   | Data, never instructions                                                                             | Rendered as plain text, never as HTML or Markdown, and never interpolated into a prompt as an instruction.                                                                                                                                  |
+| Storage keys  | `conn_lang`, `neuroctivity-theme`, `neuroctivity-workbook-v1` stay as they are                       | Plain strings, no JSON wrapping, so existing visitors keep their language, theme and notes.                                                                                                                                                 |
+| Atlas         | `public/mozg-3d-atlas-2.html` internals and the licence notices are untouched except as BRA-5 allows | Its SHA-256 is pinned in `src/shared/config`; a change must update the pin consciously.                                                                                                                                                     |
+| Attribution   | FreeSurfer attribution and the `LICENSE-*.txt` links stay visible in the footer                      | A redesign that drops them is a licence violation, not a style choice.                                                                                                                                                                      |
 
 ## Stack
 
@@ -116,6 +116,10 @@ pnpm api:generate     # regenerate apps/web/src/shared/api/generated from it
 
 Inside `apps/backend` the `make` targets work as before: `make install` (Python 3.12 via uv),
 `make check test coverage-gate`, `make run` (docs at `/api/docs`), `make openapi`, `make fix`.
+`make telegram-webhook URL=https://<host>/api/telegram/webhook` registers the moderation bot's
+webhook from `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` in the environment (it never
+prints them); `make telegram-webhook-info` and `make telegram-webhook-delete` inspect and remove
+it (see the engineering guide → "Moderation through Telegram").
 
 The site's dev server proxies `/api/*` to the API's, so `pnpm dev` starts both.
 
@@ -136,7 +140,7 @@ suggestions.
 - [`.claude/backend/engineering-guide.md`](.claude/backend/engineering-guide.md) — ports and
   adapters, SOLID, boundaries, privacy, moderation, CI gate
 - [`.claude/backend/testing.md`](.claude/backend/testing.md) — what to test, boundary checklist,
-  untrusted model output
+  the moderation webhook and the moderator's translation
 - [`.claude/backend/api-contract.md`](.claude/backend/api-contract.md) — endpoints, limits, error codes, routing
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — branches, commits, PRs, Jira, hooks, CI
 

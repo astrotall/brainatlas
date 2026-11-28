@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 
 from fastapi import FastAPI
 from starlette.datastructures import MutableHeaders
@@ -6,6 +7,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_response, field_error
 from neuroctivity.transport.forwarded_path import RestoreForwardedPath
+from neuroctivity.transport.telegram import WEBHOOK_MAX_BODY_BYTES, WEBHOOK_URL
 
 MAX_BODY_BYTES = 16 * 1024
 BODY_FIELD = "body"
@@ -78,14 +80,16 @@ class ContainUnhandledErrors:
 
 
 class LimitBodySize:
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, path_limits: Mapping[str, int] | None = None) -> None:
         self._app = app
         self._max_bytes = max_bytes
+        self._path_limits = dict(path_limits or {})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
+        max_bytes = self._path_limits.get(scope["path"], self._max_bytes)
         body = bytearray()
         more_body = True
         while more_body:
@@ -93,7 +97,7 @@ class LimitBodySize:
             if message["type"] != "http.request":
                 return
             body.extend(message.get("body", b""))
-            if len(body) > self._max_bytes:
+            if len(body) > max_bytes:
                 too_long = field_error(BODY_FIELD, FieldReason.TOO_LONG)
                 await error_response(ErrorCode.VALIDATION_FAILED, [too_long])(scope, receive, send)
                 return
@@ -111,7 +115,9 @@ class LimitBodySize:
 
 
 def register_middleware(app: FastAPI) -> None:
-    app.add_middleware(LimitBodySize, max_bytes=MAX_BODY_BYTES)
+    app.add_middleware(
+        LimitBodySize, max_bytes=MAX_BODY_BYTES, path_limits={WEBHOOK_URL: WEBHOOK_MAX_BODY_BYTES}
+    )
     app.add_middleware(RestoreForwardedPath)
     app.add_middleware(ContainUnhandledErrors)
     app.add_middleware(AnswerHeadAsGet)

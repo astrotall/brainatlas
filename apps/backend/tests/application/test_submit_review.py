@@ -34,7 +34,7 @@ def test_stores_a_valid_review_as_pending_and_notifies_the_moderator() -> None:
     [review] = harness.store.reviews.values()
     assert review.status is ReviewStatus.PENDING
     assert review.created_at == T0
-    assert harness.notifier.calls == [(review.id, Language.EN)]
+    assert harness.notifier.calls == [review]
 
 
 @pytest.mark.parametrize(

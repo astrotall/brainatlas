@@ -3,7 +3,15 @@ import logging
 import pytest
 
 from neuroctivity.config import Settings
-from neuroctivity.wiring import build_review_endpoints, missing_storage_settings, missing_submission_settings
+from neuroctivity.transport.reviews import ReviewEndpoints
+from neuroctivity.wiring import (
+    build_endpoints,
+    build_moderator_chat,
+    build_storage,
+    build_telegram,
+    missing_storage_settings,
+    missing_submission_settings,
+)
 
 UPSTASH = {
     "upstash_redis_rest_url": "https://example.invalid",
@@ -16,6 +24,10 @@ TEST_SECRET = "1x0000000000000000000000000000000AA"
 
 def settings(**values: object) -> Settings:
     return Settings.model_validate(values)
+
+
+def build_review_endpoints(configured: Settings) -> ReviewEndpoints:
+    return build_endpoints(configured).reviews
 
 
 def test_a_complete_upstash_configuration_wires_both_endpoints() -> None:
@@ -147,3 +159,111 @@ def test_a_missing_configuration_is_logged_once_at_startup(caplog: pytest.LogCap
         build_review_endpoints(Settings())
 
     assert [record.getMessage() for record in caplog.records].count("review_configuration_missing") == 1
+
+
+BOT_TOKEN = "4242424:" + "x" * 40
+WEBHOOK_SECRET = "s" * 40
+TELEGRAM = {
+    "telegram_bot_token": BOT_TOKEN,
+    "telegram_webhook_secret": WEBHOOK_SECRET,
+    "telegram_moderation_chat_id": 4242,
+    "telegram_moderator_ids": "4242",
+}
+
+
+def test_a_complete_telegram_configuration_enables_the_webhook_with_its_secret(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    endpoints = build_endpoints(settings(**UPSTASH, **SUBMISSION, **TELEGRAM))
+
+    assert endpoints.telegram.moderate is not None
+    assert endpoints.telegram.secret == WEBHOOK_SECRET.encode()
+    assert endpoints.reviews.submit is not None
+    assert "moderation_notifier_unconfigured" not in caplog.text
+    assert BOT_TOKEN not in repr(endpoints)
+    assert WEBHOOK_SECRET not in repr(endpoints)
+
+
+@pytest.mark.parametrize("missing", sorted(TELEGRAM))
+def test_a_missing_telegram_variable_disables_only_the_webhook_and_names_it(
+    missing: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    values = {key: value for key, value in TELEGRAM.items() if key != missing}
+
+    endpoints = build_endpoints(settings(**UPSTASH, **SUBMISSION, **values))
+
+    assert endpoints.telegram.moderate is None
+    assert endpoints.reviews.submit is not None
+    assert endpoints.reviews.listing is not None
+    record = next(
+        record for record in caplog.records if record.getMessage() == "moderation_notifier_unconfigured"
+    )
+    assert record.__dict__["variables"] == [missing.upper()]
+    for secret in (BOT_TOKEN, WEBHOOK_SECRET):
+        assert secret not in str(record.__dict__)
+
+
+def test_telegram_without_storage_leaves_the_webhook_disabled() -> None:
+    endpoints = build_endpoints(settings(**SUBMISSION, **TELEGRAM))
+
+    assert endpoints.telegram.moderate is None
+
+
+def test_the_memory_backend_wires_the_webhook_locally() -> None:
+    endpoints = build_endpoints(settings(storage_backend="memory", **SUBMISSION, **TELEGRAM))
+
+    assert endpoints.telegram.moderate is not None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"telegram_bot_token": "not-a-token"},
+        {"telegram_bot_token": "123:short"},
+        {"telegram_bot_token": f"{BOT_TOKEN}\n"},
+        {"telegram_webhook_secret": "s" * 31},
+        {"telegram_webhook_secret": "s" * 257},
+        {"telegram_webhook_secret": "s" * 39 + "!"},
+        {"telegram_moderator_ids": "abc"},
+        {"telegram_moderator_ids": "0"},
+        {"telegram_moderator_ids": "4242,-5"},
+        {"telegram_moderation_chat_id": "me"},
+    ],
+)
+def test_a_malformed_telegram_value_fails_at_startup(values: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="validation error"):
+        settings(**values)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"telegram_bot_token": "123:leaked-but-malformed"},
+        {"telegram_webhook_secret": "leaked-but-short"},
+        {"client_hash_secret": "leaked-short"},
+    ],
+)
+def test_a_malformed_secret_is_never_echoed_in_the_startup_error(values: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="validation error") as caught:
+        settings(**values)
+
+    assert "leaked" not in str(caught.value)
+
+
+def test_telegram_ids_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TELEGRAM_MODERATOR_IDS", " 4242 , 4343 ,")
+    monkeypatch.setenv("TELEGRAM_MODERATION_CHAT_ID", "-1001234")
+
+    loaded = Settings()
+
+    assert loaded.telegram_moderator_ids == [4242, 4343]
+    assert loaded.telegram_moderation_chat_id == -1001234
+
+
+def test_building_the_webhook_from_an_incomplete_configuration_is_a_programming_error() -> None:
+    complete = settings(storage_backend="memory", **TELEGRAM)
+    chat = build_moderator_chat(complete)
+    assert chat is not None
+
+    with pytest.raises(ValueError, match="TELEGRAM_WEBHOOK_SECRET"):
+        build_telegram(settings(storage_backend="memory"), build_storage(complete), chat)

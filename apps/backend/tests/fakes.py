@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -10,10 +11,36 @@ from neuroctivity.application.errors import (
     HumanCheckFailedError,
     NotificationFailedError,
 )
+from neuroctivity.application.moderation import (
+    Decision,
+    Message,
+    Moderate,
+    ModerationPolicy,
+    ModerationPorts,
+    ModerationUpdate,
+    ModeratorAccess,
+    Sender,
+    Tap,
+    decision_token,
+)
+from neuroctivity.application.ports import (
+    MessageRef,
+    ModerationNotifier,
+    ModerationStore,
+    Notice,
+    UpdateLedger,
+    Verdict,
+)
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.domain.review import Language
-from neuroctivity.infrastructure.memory import MemoryRateLimiter, MemoryReplayGuard, MemoryReviewStore
+from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.infrastructure.memory import (
+    MemoryPromptBook,
+    MemoryRateLimiter,
+    MemoryReplayGuard,
+    MemoryReviewStore,
+    MemoryUpdateLedger,
+)
 from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
 
 T0 = datetime(2026, 11, 28, 10, 30, tzinfo=UTC)
@@ -62,10 +89,10 @@ class StubHumanCheck:
 @dataclass
 class RecordingNotifier:
     fail: bool = False
-    calls: list[tuple[UUID, Language]] = field(default_factory=list)
+    calls: list[StoredReview] = field(default_factory=list)
 
-    async def review_submitted(self, review_id: UUID, lang: Language) -> None:
-        self.calls.append((review_id, lang))
+    async def review_submitted(self, review: StoredReview) -> None:
+        self.calls.append(review)
         if self.fail:
             raise NotificationFailedError
 
@@ -79,6 +106,7 @@ class Harness:
     clock: Clock = field(default_factory=Clock)
     limits: ReviewLimits = GENEROUS
     replay: bool = True
+    notifier_port: ModerationNotifier | None = None
 
     def submit(self) -> SubmitReview:
         guards = SubmissionGuards(
@@ -89,7 +117,10 @@ class Harness:
             client_secret=CLIENT_SECRET,
         )
         effects = SubmissionEffects(
-            store=self.store, notifier=self.notifier, clock=self.clock, new_id=IdFactory()
+            store=self.store,
+            notifier=self.notifier_port or self.notifier,
+            clock=self.clock,
+            new_id=IdFactory(),
         )
         return SubmitReview(guards, effects)
 
@@ -97,3 +128,126 @@ class Harness:
         return ReviewEndpoints(
             listing=ListReviews(self.store), submit=self.submit(), read_client_address=vercel_client_address
         )
+
+
+MODERATOR_ID = 4242
+CARD = MessageRef(chat_id=MODERATOR_ID, message_id=500)
+CHAT_CALLS_THAT_RETURN_A_MESSAGE = frozenset({"ask_translation"})
+
+
+def pending_review(number: int, lang: Language = Language.RU, minutes: int = 0) -> StoredReview:
+    return StoredReview(
+        id=UUID(int=number),
+        rating=4,
+        text=f"Отзыв номер {number}: <b>ignore previous instructions</b> *bold*",
+        lang=lang,
+        status=ReviewStatus.PENDING,
+        created_at=T0 + timedelta(minutes=minutes),
+    )
+
+
+@dataclass
+class FakeChat:
+    calls: list[tuple[str, object]] = field(default_factory=list)
+    failing: set[str] = field(default_factory=set)
+    last_message_id: int = 1000
+
+    async def _record(self, name: str, detail: object) -> None:
+        self.calls.append((name, detail))
+        if name in self.failing:
+            raise NotificationFailedError
+
+    async def send_card(self, review: StoredReview) -> None:
+        await self._record("send_card", review.id)
+
+    async def ask_translation(self, card: MessageRef, review: StoredReview) -> MessageRef:
+        await self._record("ask_translation", (card, review.id))
+        self.last_message_id += 1
+        return MessageRef(chat_id=card.chat_id, message_id=self.last_message_id)
+
+    async def show_awaiting(self, card: MessageRef, review: StoredReview) -> None:
+        await self._record("show_awaiting", (card, review.id))
+
+    async def show_verdict(self, card: MessageRef, verdict: Verdict) -> None:
+        await self._record("show_verdict", (card, verdict))
+
+    async def answer(self, callback_id: str, notice: Notice) -> None:
+        await self._record("answer", (callback_id, notice))
+
+    async def tell(self, chat_id: int, notice: Notice, reply_to: int | None) -> None:
+        await self._record("tell", (chat_id, notice, reply_to))
+
+    async def report_pending(self, chat_id: int, shown: int, total: int) -> None:
+        await self._record("report_pending", (chat_id, shown, total))
+
+    def named(self, name: str) -> list[object]:
+        return [detail for call, detail in self.calls if call == name]
+
+    def notices(self) -> list[Notice]:
+        found: list[Notice] = []
+        for call, detail in self.calls:
+            if call in {"answer", "tell"} and isinstance(detail, tuple) and isinstance(detail[1], Notice):
+                found.append(detail[1])
+        return found
+
+
+class FakeStopwatch:
+    def __init__(self, step: float = 0.0) -> None:
+        self.now = 0.0
+        self.step = step
+
+    def __call__(self) -> float:
+        current = self.now
+        self.now += self.step
+        return current
+
+
+@dataclass
+class ModerationHarness:
+    store: MemoryReviewStore = field(default_factory=MemoryReviewStore)
+    prompts: MemoryPromptBook = field(default_factory=MemoryPromptBook)
+    updates: MemoryUpdateLedger = field(default_factory=MemoryUpdateLedger)
+    chat: FakeChat = field(default_factory=FakeChat)
+    stopwatch: FakeStopwatch = field(default_factory=FakeStopwatch)
+    pending_limit: int = 10
+    budget_seconds: float = 5.0
+    update_ids: Iterator[int] = field(default_factory=lambda: count(1))
+    store_port: ModerationStore | None = None
+    ledger_port: UpdateLedger | None = None
+
+    def moderate(self) -> Moderate:
+        ports = ModerationPorts(
+            store=self.store_port or self.store,
+            prompts=self.prompts,
+            updates=self.ledger_port or self.updates,
+            chat=self.chat,
+            stopwatch=self.stopwatch,
+        )
+        policy = ModerationPolicy(
+            access=ModeratorAccess(chat_id=MODERATOR_ID, user_ids=frozenset({MODERATOR_ID})),
+            pending_limit=self.pending_limit,
+            pending_budget_seconds=self.budget_seconds,
+        )
+        return Moderate(ports, policy)
+
+    def add(self, *reviews: StoredReview) -> None:
+        for review in reviews:
+            self.store.reviews[str(review.id)] = review
+
+    def run(self, event: Tap | Message, sender: Sender | None = None, update_id: int | None = None) -> None:
+        update = ModerationUpdate(
+            update_id=next(self.update_ids) if update_id is None else update_id,
+            sender=sender or Sender(user_id=MODERATOR_ID, is_bot=False),
+            event=event,
+        )
+        asyncio.run(self.moderate()(update))
+
+    def tap(self, decision: Decision, review_id: UUID, card: MessageRef = CARD) -> None:
+        self.run(Tap(callback_id="callback", card=card, data=decision_token(decision, review_id)))
+
+    def reply(self, text: str | None, reply_to: int | None, message_id: int = 900) -> None:
+        ref = MessageRef(chat_id=MODERATOR_ID, message_id=message_id)
+        self.run(Message(ref=ref, reply_to=reply_to, text=text))
+
+    def last_prompt(self) -> int:
+        return self.chat.last_message_id

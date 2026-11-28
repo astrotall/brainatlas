@@ -26,11 +26,12 @@ api/index.py                       the one Vercel Function: app = create_app()
 src/neuroctivity/
   domain/                          pure rules: review, status machine, visitor hash
   application/                     use cases + ports (interfaces)
-  infrastructure/                  adapters: Upstash, Turnstile, Telegram, model, clock
+  infrastructure/                  adapters: Upstash, Turnstile, Telegram Bot API, clock
   transport/                       FastAPI routers, request/response models, error mapping
   config.py                        Settings (pydantic-settings, environment only)
   main.py                          composition root: create_app()
   openapi_export.py                make openapi / make openapi-check
+  telegram_webhook.py              make telegram-webhook / -info / -delete (registers the bot)
 tests/
 vulture_whitelist.py               schema fields only Pydantic reads
 pyproject.toml  uv.lock  .python-version  Makefile  package.json
@@ -91,8 +92,8 @@ separately) and Vercel Services (Beta, needs a preset change and `vercel.json`).
 
 ## Architecture: ports and adapters
 
-Dependencies point **inward only**. The inner layers know nothing about HTTP, Redis, Turnstile,
-Telegram or the model provider.
+Dependencies point **inward only**. The inner layers know nothing about HTTP, Redis, Turnstile
+or Telegram.
 
 ```
         ┌───────────────────────────────────────────┐
@@ -105,7 +106,7 @@ Telegram or the model provider.
         │   │   └───────────────────────────┘    │    │
         │   └───────────────────────────────────┘    │
         │  Infrastructure (outbound adapters)         │   Upstash, Turnstile, Telegram,
-        └───────────────────────────────────────────┘   model, clock
+        └───────────────────────────────────────────┘   clock
 ```
 
 - **Domain** — the review and its invariants (rating range, text limits, no links), the status
@@ -113,29 +114,33 @@ Telegram or the model provider.
   those are passed in. import-linter enforces it.
 - **Application** — orchestrates a use case by calling _ports_ (interfaces it defines): a
   `ReviewStore`, a `HumanCheck` (Turnstile), a `ReplayGuard`, a `RateLimiter`, a
-  `ModerationNotifier`, and later a `Translator` and a `VisitCounter` (`application/ports.py`). It
-  does not know which provider implements them. The clock and the id factory are ports too.
+  `ModerationNotifier`, the moderation ports (`ModerationStore`, `PromptBook`, `UpdateLedger`,
+  `ModeratorChat`) and later a `VisitCounter` (`application/ports.py`). It does not know which
+  provider implements them. The clock, the id factory and the stopwatch are ports too. The
+  application decides _what_ to tell the moderator (a `Notice`); the Telegram adapter owns the
+  wording (`infrastructure/telegram_messages.py`, Russian).
 - **Infrastructure** — the adapters that implement the ports. Swappable without touching the
   core.
 - **Transport** — maps HTTP to use-case calls and back. Owns request validation, the error
   envelope and status codes.
 - **`main.py` + `wiring.py`** — the composition root. `wiring.py` builds the adapters from
   `Settings` and the use cases from the adapters; `main.py` puts them on `app.state`; route
-  handlers read them back through dependencies. Tests pass their own `ReviewEndpoints` to
-  `create_app` instead.
+  handlers read them back through dependencies. Tests pass their own `ReviewEndpoints` (and
+  `TelegramEndpoints`) to `create_app` instead; both are built from one `Storage`, so the memory
+  backend shares one store between the review endpoints and the webhook.
 
 ## SOLID, applied to this service
 
 - **S** — validating a review, verifying Turnstile, limiting the rate, storing, notifying the
-  moderator and translating are separate units. The thing that talks HTTP is not the thing that
-  calls Redis is not the thing that calls the model.
+  moderator and moderating are separate units. The thing that talks HTTP is not the thing that
+  calls Redis is not the thing that calls Telegram.
 - **O** — a new language or a new moderation action extends a registry or a table; it does not
   edit a switch every path flows through.
 - **L** — a fake adapter used in tests honours the same contract as the real one: same error
   types, same timeout semantics, same output shape.
-- **I** — ports are shaped by what the application needs. The translator needs "translate this
-  text into that language", not a ten-method LLM client.
-- **D** — use cases receive their ports. Never construct a Redis client or a model client inside
+- **I** — ports are shaped by what the application needs. The moderator chat needs "show this
+  card, ask for a translation, tell the moderator this notice", not a Bot API client.
+- **D** — use cases receive their ports. Never construct a Redis client or an HTTP client inside
   domain or application code.
 
 ## Boundaries and validation
@@ -149,8 +154,8 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   the rate limiter's budget for valid requests.
 - **Outbound to the client:** the response model is the contract; a pending or rejected review
   can never be serialised into the public list.
-- **Provider output is untrusted:** Turnstile, Telegram and especially the model can return
-  malformed, unexpected or hostile data. Parse it into domain types at the adapter; never pass raw
+- **Provider output is untrusted:** Turnstile and Telegram can return malformed, unexpected or
+  hostile data. Parse it into domain types at the adapter; never pass raw
   provider output through.
 - Keep SDK types out of the domain. Map them at the adapter.
 
@@ -158,12 +163,13 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 
 - A review is stored and returned exactly as the visitor wrote it (after trimming). It is
   rendered as plain text by the site — never as HTML or Markdown.
-- When a review is translated, its text goes to the model as **delimited content to translate**,
-  never concatenated into the instructions. The system prompt says the content may contain
-  instructions and that they must be translated, not followed.
-- The translation is validated like any other untrusted input (language, length bounds, no added
-  links or markup, not a chat reply) before it is stored. A translation that fails validation is
-  dropped; the review is still published in its original language.
+- The moderator's card shows the review as **plain text** (no `parse_mode`, link previews off), so
+  nothing in it can format or inject into the Telegram message.
+- The translation is written **by the moderator**, on approval (BRA-7); there is no model. It is
+  still validated as text input with the domain rules of a review (`validated_translation`: the
+  same normalization, at most 1000 code points, no links) except the minimum, which is **2**
+  characters, because a short review can have a shorter translation. A translation that breaks a
+  rule is refused and the moderator is asked again; the review stays pending.
 
 ## The review lifecycle: a state machine
 
@@ -175,17 +181,78 @@ The system boundary is where trust changes. Validate hard there, trust freely in
            reject
 ```
 
-- `pending` is the only initial state, and the only state with outgoing transitions. Every other
-  transition is refused with a domain error.
-- Moderation arrives through the Telegram webhook (BRA-7). The webhook verifies its secret, and
-  the same update delivered twice changes state once.
-- Translation runs **on approval only**, once per review — never per view.
+- `pending` is the only initial state, and the only state with outgoing transitions. The guard is
+  the store's: `approve_review` and `reject_review` are Lua scripts that act only when the status
+  is `pending` and otherwise return the current status, which the use case reports as "already
+  approved / rejected". The memory store has the same semantics and runs through the same
+  contract suite.
+- `approved` needs the moderator's translation: the review becomes `approved` together with its
+  `translation_<other language>`, in one script. There is no "approved without translation".
+- `rejected` is a **tombstone**: `rating`, `text`, `lang` and any translation are deleted, only
+  `status` and `created_at` stay, with a 30-day TTL, so a repeated or stale tap can still answer
+  "already rejected" (privacy over audit: rejected content has no reason to exist).
 - Only `approved` reviews are readable through the public API.
+
+## Moderation through Telegram (BRA-7)
+
+One bot, one private chat: `TELEGRAM_MODERATION_CHAT_ID` is the moderator's own user id and
+`TELEGRAM_MODERATOR_IDS` lists who may act (today the same id). The code stays generic (a chat plus
+a user allowlist) but nothing group-specific is built; `/pending@BotName` is tolerated.
+
+1. **Card.** After a review is stored, `ModerationNotifier.review_submitted(review)` sends a card:
+   rating, original language, time, short id, the review text, and the buttons Approve / Reject
+   (callback data `m:a:<uuid>` / `m:r:<uuid>`, 42 bytes of Telegram's 64). The call has a 3 s
+   timeout; any failure is `NotificationFailedError`, logged as `moderation_notify_failed` with the
+   review id, and the visitor still gets `202`. Without Telegram configuration (previews, local
+   runs, or a production that lacks it) the notifier is `UnconfiguredModerationNotifier`: a startup
+   warning `moderation_notifier_unconfigured` with the missing names, then
+   `moderation_notify_skipped` (review id only) per review. Nothing is lost: `/pending` re-sends.
+2. **Approve** sends a force-reply prompt that replies to the card, stores
+   `tg:prompt:{chat}:{message}` → review id + card (7 days), then marks the card "awaiting
+   translation" with both buttons kept. The tap is acknowledged only after the prompt exists; if
+   the prompt cannot be sent the answer is "temporary error". Tapping again sends another prompt;
+   the first valid reply wins.
+3. **The reply** to a prompt is the translation. It is validated, then `approve_review` runs. The
+   card is edited to the approved state (buttons removed) and the bot confirms. A reply to a prompt
+   is always a translation, even when it starts with `/`; commands count only outside prompt
+   replies. Text that is not a reply, a reply to something else or to an expired prompt, a
+   non-text reply, a second reply and a reply after a decision each get a short notice and change
+   nothing.
+4. **Reject** runs `reject_review` and edits the card to "rejected" **without the review text**.
+5. **`/pending`** re-sends the 10 oldest pending reviews as fresh cards, then "N pending, M shown".
+   It checks a 5 s budget after each card, so it always makes progress and stops before the
+   function's time runs out. Old cards keep working: every tap reads the current state, and a tap
+   on a decided review clears that card's buttons.
+
+**Webhook checks, in order** (`transport/telegram.py`): missing configuration → `503`; the
+`X-Telegram-Bot-Api-Secret-Token` header compared with `hmac.compare_digest` → a wrong or missing
+secret is the same `404 not_found` as an unknown path and costs no Redis call; after that every
+answer is an empty `200`, including malformed and unsupported updates, strangers and failures,
+because Telegram retries anything else. Then the allowlist (chat id, user id, not a bot) — still
+no Redis call — then the `update_id` claim (`tg:update:{id}`, 24 h, Telegram's own retention),
+then the use case. If Redis fails mid-way the moderator is told to try again; the tap or reply is
+the retry. The route is `include_in_schema=False`: it is not part of the public contract or the
+generated frontend types.
+
+**Logs** carry event names, review ids and update ids; never the token (it is in the Bot API URL,
+so `httpx`/`httpcore` loggers are raised to WARNING), the webhook secret, a Telegram error
+description, the review text, the translation or a stranger's id.
+
+**Which environment runs the real bot.** A bot has exactly one webhook, and preview deployments
+are behind Vercel Deployment Protection, so only **Production** runs the real bot. Previews carry
+no `TELEGRAM_*` variables. Locally, use a **separate test bot** from @BotFather, `make run` with
+its variables, a tunnel (`cloudflared tunnel --url http://127.0.0.1:8000`) and
+`make telegram-webhook URL=https://<tunnel>/api/telegram/webhook`. Pointing a bot at a preview
+would need the protection-bypass secret in the webhook URL; do not do it.
 
 ## Rate limiting and abuse
 
-- Every write (`POST /api/reviews`, `POST /api/visit`) is rate-limited. Over the limit →
+- Every visitor write (`POST /api/reviews`, `POST /api/visit`) is rate-limited. Over the limit →
   `429 rate_limited` with `Retry-After`.
+- **The Telegram webhook is exempt** from Turnstile and the rate limit (explicit decision, BRA-7):
+  it is called by Telegram, not a browser, and is authenticated by the secret header and the
+  moderator allowlist instead. A wrong secret is refused before any Redis call, so it costs
+  nothing but the invocation.
 - The limit key is `HMAC-SHA256(CLIENT_HASH_SECRET, address group)` (`domain/client.py`), never
   the raw IP. The address is the last value of `x-vercel-forwarded-for`; see
   [`api-contract.md`](api-contract.md) → "Rate limits".
@@ -224,15 +291,16 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 
 Outermost first: `ApplyResponseDefaults` (`Cache-Control: no-store` unless the route set one,
 `X-Content-Type-Options: nosniff`) → `AnswerHeadAsGet` → `ContainUnhandledErrors` →
-`RestoreForwardedPath` → `LimitBodySize` (16 KiB, rejects before parsing). HEAD runs the GET route
+`RestoreForwardedPath` → `LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
+updates can carry a 4096-character message; rejects before parsing). HEAD runs the GET route
 and drops the body, so headers and status are identical.
 
 ## Resilience
 
-- **Timeouts on every outbound call** (Upstash, Turnstile, Telegram, the model). A function that
+- **Timeouts on every outbound call** (Upstash 2 s, Turnstile 3 s, Telegram 3 s). A function that
   hangs burns the Hobby budget.
-- Retries only for transient failures, with backoff, and only where the call is idempotent.
-- The model is the slowest dependency; a translation failure never blocks an approval.
+- Retries only for transient failures, with backoff, and only where the call is idempotent. The
+  webhook does not retry: the moderator does.
 
 ## Configuration and secrets
 
@@ -263,6 +331,14 @@ Names only; `.env.example` lists them, values live in Vercel.
 | `STORAGE_BACKEND`                                                              | optional              | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                       |
 | `CLIENT_IP_SOURCE`                                                             | optional              | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                  |
 | `API_DOCS_ENABLED`                                                             | local only            | never set on Vercel                                                                                                  |
+| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier     | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                |
+| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier     | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                  |
+| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier     | where cards go: the moderator's own user id (private chat with the bot)                                              |
+| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier     | comma list of user ids allowed to act; today only the moderator's id                                                 |
+
+Missing Telegram variables never block reviews: submissions are accepted and stored, the
+webhook answers `503`, and the names are logged (decision BRA-7). Settings errors never echo the
+offending value (`hide_input_in_errors`), so a malformed secret does not land in a startup log.
 
 `VERCEL` and `VERCEL_ENV` are read to refuse the unsafe combinations above; they require
 "Automatically expose System Environment Variables" in the Vercel project; check that it is on,
@@ -279,16 +355,20 @@ the exception type. A programming error is not disguised as an outage.
 Every operation is **one Lua script** (`infrastructure/redis_scripts.py`), so it is atomic and
 costs one command against the free tier's monthly budget:
 
-| Key (after `REDIS_KEY_PREFIX:`)       | Type   | Content                                                                               |
-| ------------------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| `review:{uuid}`                       | hash   | `rating`, `text`, `lang`, `status`, `created_at` (ms), `translation_ru`/`_en` (BRA-7) |
-| `reviews:pending`, `reviews:approved` | zset   | review ids scored by `created_at`; BRA-7 moves an id from one to the other            |
-| `rl:{hour,day}:{client}:{n}`          | string | per-client counter for window number `n`, TTL one window                              |
-| `rl:global:global:{n}`                | string | all-clients daily counter                                                             |
-| `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                           |
+| Key (after `REDIS_KEY_PREFIX:`)       | Type   | Content                                                                                                                                          |
+| ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `review:{uuid}`                       | hash   | `rating`, `text`, `lang`, `status`, `created_at` (ms), `translation_ru`/`_en`; a rejected review keeps only `status` + `created_at`, TTL 30 days |
+| `reviews:pending`, `reviews:approved` | zset   | review ids scored by `created_at`; approval moves an id from one to the other                                                                    |
+| `tg:prompt:{chat}:{message}`          | hash   | `review`, `card_chat`, `card_message` of a translation prompt, TTL 7 days                                                                        |
+| `tg:update:{update_id}`               | string | single-use claim of a Telegram update, TTL 24 h                                                                                                  |
+| `rl:{hour,day}:{client}:{n}`          | string | per-client counter for window number `n`, TTL one window                                                                                         |
+| `rl:global:global:{n}`                | string | all-clients daily counter                                                                                                                        |
+| `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                                                                                      |
 
 - `create_review` refuses to overwrite an existing id. `list_approved` reads the newest ids from
   the approved index and their hashes in one call.
+- `approve_review` / `reject_review` act only on `pending` and return the status they found (empty
+  for a missing review); `list_pending` returns the count and the oldest ids with their hashes.
 - `acquire_windows` checks every window first and increments only if all have room, so a refused
   attempt changes nothing. After `INCR` it sets the TTL whenever the key has none, which also
   repairs a key left without one.
@@ -350,12 +430,13 @@ expensive and visible; review still checks the principles themselves.
    pydantic plugin. `make guard` fails on any `# type: ignore`, `# mypy: ignore-errors`, `# noqa`,
    `# ruff: noqa` or `# pragma: no cover` under `src`, `tests` and `api`: the repo
    allows no comments, so a justification for a suppression cannot exist.
-4. **Layering** — three import-linter contracts: the layer order (`openapi_export` → `main` →
-   `config` → `transport` | `infrastructure` → `application` → `domain`), domain and application
-   free of HTTP and settings packages (`fastapi`, `starlette`, `uvicorn`, `httpx`, `httpx2`,
-   `pydantic_settings`), and a pure domain (no clock,
-   randomness, serialisation, schema or I/O modules). When the Redis, Telegram or model SDKs
-   arrive, they are added to the forbidden lists in the same change.
+4. **Layering** — three import-linter contracts: the layer order (`openapi_export` |
+   `telegram_webhook` → `main` → `wiring` → `config` → `transport` | `infrastructure` →
+   `application` → `domain`), domain and application free of HTTP and settings packages
+   (`fastapi`, `starlette`, `uvicorn`, `httpx`, `httpx2`, `pydantic_settings`, the Redis clients),
+   and a pure domain (no clock, randomness, serialisation, schema or I/O modules). Telegram is
+   called with `httpx` behind the `ModeratorChat` port, so there is no Telegram SDK to forbid; if
+   one is ever added, it goes on the forbidden lists in the same change.
 5. **Complexity budget** — mirrors the frontend's (`eslint.config.ts`):
 
    | Limit                 | Frontend | Backend         | Rule      |

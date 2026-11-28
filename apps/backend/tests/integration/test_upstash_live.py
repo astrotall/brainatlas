@@ -42,7 +42,7 @@ def test_the_scripts_behave_the_same_on_real_upstash() -> None:
     windows = ReviewLimits(per_hour=1, per_day=5, global_per_day=5).windows()
 
     async def scenario() -> tuple[list[StoredReview], object, object, bool, bool]:
-        store = RedisReviewStore(runner, keys)
+        store = RedisReviewStore(runner, keys, 60)
         await store.add_pending(review)
         listed = await store.list_approved(10)
         limiter = RedisRateLimiter(runner, keys)

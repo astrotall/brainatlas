@@ -1,5 +1,3 @@
-import asyncio
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -7,17 +5,15 @@ from fastapi.testclient import TestClient
 from neuroctivity.application.reviews import SubmitReview
 from neuroctivity.config import Settings
 from neuroctivity.domain.review import (
-    Language,
     ReviewField,
     ReviewRuleError,
     ReviewSubmission,
     RuleViolation,
     StoredReview,
 )
-from neuroctivity.infrastructure.notifier import NoopModerationNotifier
-from neuroctivity.infrastructure.system import new_review_id, utc_now
+from neuroctivity.infrastructure.system import monotonic_seconds, new_review_id, utc_now
 from neuroctivity.main import create_app
-from neuroctivity.transport import reviews
+from neuroctivity.transport import reviews, telegram
 from tests.fakes import CLIENT_ADDRESS, Harness
 from tests.transport.openapi import field_reasons
 
@@ -61,10 +57,20 @@ def test_an_unwired_review_endpoint_fails_loudly() -> None:
         TestClient(app).get("/api/reviews?lang=ru")
 
 
-def test_the_noop_notifier_accepts_every_review() -> None:
-    asyncio.run(NoopModerationNotifier().review_submitted(new_review_id(), Language.RU))
-
-
 def test_the_system_clock_is_utc_and_ids_are_unique() -> None:
     assert utc_now().utcoffset() is not None
     assert new_review_id() != new_review_id()
+
+
+def test_an_unwired_telegram_webhook_fails_loudly() -> None:
+    app = FastAPI()
+    app.include_router(telegram.router, prefix="/api")
+
+    with pytest.raises(TypeError, match=telegram.TELEGRAM_ENDPOINTS_STATE):
+        TestClient(app).post("/api/telegram/webhook")
+
+
+def test_the_stopwatch_never_runs_backwards() -> None:
+    first = monotonic_seconds()
+
+    assert monotonic_seconds() >= first

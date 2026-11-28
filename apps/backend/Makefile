@@ -1,4 +1,5 @@
-.PHONY: install check guard openapi openapi-check fix test test-integration coverage-gate audit run
+.PHONY: install check guard openapi openapi-check fix test test-integration coverage-gate audit run \
+	telegram-webhook telegram-webhook-info telegram-webhook-delete
 
 PYTHON_PATHS = src tests api
 OPENAPI_SCHEMA = ../../.claude/backend/openapi.json
@@ -54,3 +55,14 @@ run:
 	TURNSTILE_REPLAY_GUARD=$${TURNSTILE_REPLAY_GUARD:-false} \
 	CLIENT_HASH_SECRET=$${CLIENT_HASH_SECRET:-$$(uv run python -c 'import secrets; print(secrets.token_hex(32))')} \
 	uv run uvicorn neuroctivity.main:create_app --factory --reload
+
+telegram-webhook:
+	@if [ -z "$(URL)" ]; then \
+		echo 'usage: make telegram-webhook URL=https://<host>/api/telegram/webhook [DROP_PENDING=1]'; exit 2; fi
+	@uv run python -m neuroctivity.telegram_webhook set "$(URL)" $(if $(DROP_PENDING),--drop-pending)
+
+telegram-webhook-info:
+	@uv run python -m neuroctivity.telegram_webhook info
+
+telegram-webhook-delete:
+	@uv run python -m neuroctivity.telegram_webhook delete $(if $(DROP_PENDING),--drop-pending)
