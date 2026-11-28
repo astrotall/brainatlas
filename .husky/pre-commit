@@ -1,5 +1,17 @@
+staged=$(git diff --cached --name-only)
+
+config_pattern='(^|/)package\.json$|^turbo\.json$|^pnpm-workspace\.yaml$|^commitlint\.config\.ts$|^\.husky/|^\.github/workflows/|^apps/web/(eslint|steiger|next|vitest)\.config\.ts$|^apps/web/tsconfig\.json$|^apps/backend/(pyproject\.toml|Makefile)$'
+docs_pattern='^(CLAUDE|CONTRIBUTING|README)\.md$|^\.claude/.*\.md$'
+
+if echo "$staged" | grep -qE "$config_pattern" && ! echo "$staged" | grep -qE "$docs_pattern"; then
+  echo "husky - warning: config changed, but no doc is staged:"
+  echo "$staged" | grep -E "$config_pattern" | sed 's/^/  /'
+  echo "  If it changes a tool, command, pattern or layout, update the doc it maps to:"
+  echo "  CLAUDE.md -> \"Keeping the docs current\". Otherwise ignore this."
+fi
+
 pnpm run ci
 
-if git diff --cached --name-only | grep -qE '^(api/|backend/|pyproject\.toml$|uv\.lock$|\.python-version$|Makefile$|\.claude/backend/openapi\.json$)'; then
-  make check test coverage-gate
+if echo "$staged" | grep -qE '^(apps/backend/|\.claude/backend/openapi\.json$)'; then
+  make -C apps/backend check test coverage-gate
 fi

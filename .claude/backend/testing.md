@@ -32,7 +32,7 @@ so tests get cheaper and more valuable the further in you go.
 | **Adapters**    | Integration             | Separately, rarely | The seam with real Upstash, Turnstile, Telegram, the model. Not in the fast suite. |
 | **Transport**   | Contract tests          | Every commit       | Every status and body matches the committed `openapi.json`; every error code.      |
 
-Contract tests read `.claude/backend/openapi.json` through `backend/tests/transport/openapi.py`:
+Contract tests read `.claude/backend/openapi.json` through `apps/backend/tests/transport/openapi.py`:
 `assert_documented` checks that a response's status is declared for the operation and that its
 body validates against the declared schema; `assert_error` checks the envelope, `no-store` and
 `nosniff`; `field_reasons` returns the `(field, reason)` pairs of a `422`. Assert on `code` and

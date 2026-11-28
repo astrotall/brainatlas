@@ -8,7 +8,7 @@ answer `501 not_implemented` until their ticket lands. They carry the `planned` 
 ## Source of truth
 
 The OpenAPI 3.1 schema that FastAPI generates from the Pydantic models in
-`backend/src/neuroctivity/transport`. It is committed as
+`apps/backend/src/neuroctivity/transport`. It is committed as
 [`openapi.json`](openapi.json) and served at `/api/openapi.json`. This file is the human summary;
 when they disagree, the code wins and this file is fixed in the same change.
 
@@ -230,7 +230,7 @@ the API.
 
 ## Routing
 
-All of `/api/*` reaches one Python function, `api/index.py`, through two rewrites in
+All of `/api/*` reaches one Python function, `apps/backend/api/index.py`, through two rewrites in
 `next.config.ts` (`src/shared/config/routes.ts` → `API_REWRITES`):
 
 | Request             | Rewritten to                     |

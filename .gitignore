@@ -6,6 +6,7 @@ coverage/
 
 .next/
 out/
+.turbo/
 next-env.d.ts
 
 .venv/

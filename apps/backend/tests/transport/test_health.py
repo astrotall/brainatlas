@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from neuroctivity.transport import health
 
 HEALTH_URL = "/api/health"
-ENTRYPOINT = Path(__file__).resolve().parents[3] / "api" / "index.py"
+ENTRYPOINT = Path(__file__).resolve().parents[2] / "api" / "index.py"
 
 
 def test_health_answers_ok_with_exactly_the_documented_body(client: TestClient) -> None:
