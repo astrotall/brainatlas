@@ -1,0 +1,292 @@
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from dataclasses import replace
+from uuid import UUID
+
+import httpx
+import pytest
+
+from neuroctivity.application.errors import NotificationFailedError
+from neuroctivity.application.moderation import Decision, parse_decision_token
+from neuroctivity.application.ports import MessageRef, Notice, Verdict
+from neuroctivity.domain.review import Language, ReviewStatus
+from neuroctivity.infrastructure.notifier import UnconfiguredModerationNotifier
+from neuroctivity.infrastructure.telegram import (
+    TelegramBotApi,
+    TelegramModeratorChat,
+    quiet_http_client_logs,
+)
+from neuroctivity.infrastructure.telegram_messages import NOTICES, card_text
+from tests.fakes import pending_review
+from tests.logs import logged_text
+
+TOKEN = "4242424:" + "q" * 40
+CHAT_ID = 4242
+CARD = MessageRef(chat_id=CHAT_ID, message_id=500)
+REVIEW = pending_review(1)
+CALLBACK_DATA_LIMIT = 64
+ANSWER_TEXT_LIMIT = 200
+MESSAGE_LIMIT_UTF16 = 4096
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+class Recorder:
+    def __init__(self, answer: Handler | None = None) -> None:
+        self.requests: list[httpx.Request] = []
+        self._answer = answer or ok_with_message
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return self._answer(request)
+
+    def payloads(self) -> list[dict[str, object]]:
+        decoded: list[dict[str, object]] = [json.loads(request.content) for request in self.requests]
+        return decoded
+
+    def methods(self) -> list[str]:
+        return [request.url.path.rsplit("/", 1)[-1] for request in self.requests]
+
+
+def ok_with_message(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"ok": True, "result": {"message_id": 777, "chat": {"id": CHAT_ID}}})
+
+
+def chat_with(recorder: Recorder) -> TelegramModeratorChat:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(recorder))
+    return TelegramModeratorChat(TelegramBotApi(client, TOKEN), CHAT_ID)
+
+
+def utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def test_a_card_is_plain_text_with_two_decision_buttons_and_no_link_preview() -> None:
+    recorder = Recorder()
+
+    asyncio.run(chat_with(recorder).review_submitted(REVIEW))
+
+    [payload] = recorder.payloads()
+    assert recorder.methods() == ["sendMessage"]
+    assert str(recorder.requests[0].url).startswith(f"https://api.telegram.org/bot{TOKEN}/")
+    assert payload["chat_id"] == CHAT_ID
+    assert "parse_mode" not in payload
+    assert payload["link_preview_options"] == {"is_disabled": True}
+    text = payload["text"]
+    assert isinstance(text, str)
+    assert text.endswith(f"\n\n{REVIEW.text}")
+    assert "4/5" in text
+    assert "русский" in text
+    markup = payload["reply_markup"]
+    assert isinstance(markup, dict)
+    [[approve, reject]] = markup["inline_keyboard"]
+    for button, decision in ((approve, Decision.APPROVE), (reject, Decision.REJECT)):
+        data = button["callback_data"]
+        assert len(data.encode()) <= CALLBACK_DATA_LIMIT
+        assert parse_decision_token(data) == (decision, REVIEW.id)
+
+
+def test_the_longest_review_fits_one_telegram_message() -> None:
+    longest = replace(pending_review(2), text="🧠" * 1000)
+
+    assert utf16_length(card_text(longest)) + 200 <= MESSAGE_LIMIT_UTF16
+
+
+def test_the_prompt_forces_a_reply_to_the_card_and_returns_its_own_message() -> None:
+    recorder = Recorder()
+
+    prompt = asyncio.run(chat_with(recorder).ask_translation(CARD, REVIEW))
+
+    [payload] = recorder.payloads()
+    assert prompt == MessageRef(chat_id=CHAT_ID, message_id=777)
+    assert payload["reply_parameters"] == {"message_id": CARD.message_id, "allow_sending_without_reply": True}
+    markup = payload["reply_markup"]
+    assert isinstance(markup, dict)
+    assert markup["force_reply"] is True
+    assert 1 <= len(str(markup["input_field_placeholder"])) <= 64
+    assert "английский" in str(payload["text"])
+
+
+@pytest.mark.parametrize(
+    "result",
+    [None, {"message_id": "777", "chat": {"id": CHAT_ID}}, {"chat": {"id": CHAT_ID}}, True],
+)
+def test_a_prompt_answer_without_a_usable_message_is_a_failure(result: object) -> None:
+    recorder = Recorder(lambda _request: httpx.Response(200, json={"ok": True, "result": result}))
+
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat_with(recorder).ask_translation(CARD, REVIEW))
+
+
+def test_awaiting_keeps_the_buttons_and_a_verdict_removes_them() -> None:
+    recorder = Recorder()
+    chat = chat_with(recorder)
+
+    asyncio.run(chat.show_awaiting(CARD, REVIEW))
+    asyncio.run(chat.show_verdict(CARD, Verdict(REVIEW.id, ReviewStatus.APPROVED, REVIEW)))
+
+    awaiting, verdict = recorder.payloads()
+    assert recorder.methods() == ["editMessageText", "editMessageText"]
+    assert (awaiting["chat_id"], awaiting["message_id"]) == (CARD.chat_id, CARD.message_id)
+    assert "reply_markup" in awaiting
+    assert "reply_markup" not in verdict
+    assert REVIEW.text in str(verdict["text"])
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        Verdict(REVIEW.id, ReviewStatus.REJECTED),
+        Verdict(REVIEW.id, ReviewStatus.REJECTED, REVIEW),
+        Verdict(REVIEW.id, ReviewStatus.APPROVED),
+        Verdict(REVIEW.id, None),
+    ],
+)
+def test_a_verdict_without_the_published_review_never_repeats_its_text(verdict: Verdict) -> None:
+    recorder = Recorder()
+
+    asyncio.run(chat_with(recorder).show_verdict(CARD, verdict))
+
+    [payload] = recorder.payloads()
+    assert REVIEW.text not in str(payload["text"])
+    assert str(REVIEW.id)[:8] in str(payload["text"])
+
+
+def test_answers_tells_and_reports_reach_the_right_methods() -> None:
+    recorder = Recorder()
+    chat = chat_with(recorder)
+
+    asyncio.run(chat.answer("callback-1", Notice.REJECTED))
+    asyncio.run(chat.tell(CHAT_ID, Notice.HELP, None))
+    asyncio.run(chat.tell(CHAT_ID, Notice.APPROVED, 900))
+    asyncio.run(chat.report_pending(CHAT_ID, 0, 0))
+    asyncio.run(chat.report_pending(CHAT_ID, 10, 12))
+
+    answer, help_text, approved, empty, report = recorder.payloads()
+    assert recorder.methods()[0] == "answerCallbackQuery"
+    assert answer == {"callback_query_id": "callback-1", "text": NOTICES[Notice.REJECTED]}
+    assert "reply_parameters" not in help_text
+    assert approved["reply_parameters"] == {"message_id": 900, "allow_sending_without_reply": True}
+    assert empty["text"] != report["text"]
+    assert "12" in str(report["text"])
+    assert "10" in str(report["text"])
+
+
+TAP_NOTICES = (
+    Notice.SEND_TRANSLATION,
+    Notice.REJECTED,
+    Notice.ALREADY_APPROVED,
+    Notice.ALREADY_REJECTED,
+    Notice.NOT_FOUND,
+    Notice.UNKNOWN_ACTION,
+    Notice.TEMPORARY_ERROR,
+)
+
+
+def test_every_notice_has_wording_and_button_answers_fit_their_limit() -> None:
+    assert set(NOTICES) == set(Notice)
+    assert all(0 < utf16_length(text) <= MESSAGE_LIMIT_UTF16 for text in NOTICES.values())
+    assert all(utf16_length(NOTICES[notice]) <= ANSWER_TEXT_LIMIT for notice in TAP_NOTICES)
+
+
+@pytest.mark.parametrize("lang", list(Language))
+def test_the_card_names_the_original_language_and_the_prompt_the_other(lang: Language) -> None:
+    recorder = Recorder()
+    review = pending_review(5, lang=lang)
+
+    asyncio.run(chat_with(recorder).ask_translation(CARD, review))
+
+    original, other = ("русский", "английский") if lang is Language.RU else ("английский", "русский")
+    assert f"Язык: {original}" in card_text(review)
+    assert other in str(recorder.payloads()[0]["text"])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda _request: httpx.Response(500, json={"ok": False, "error_code": 500, "description": "boom"}),
+        lambda _request: httpx.Response(200, json={"ok": False, "error_code": 400, "description": "Bad"}),
+        lambda _request: httpx.Response(429, json={"ok": False, "error_code": 429}),
+        lambda _request: httpx.Response(200, content=b"<html>gateway</html>"),
+        lambda _request: httpx.Response(200, json={"ok": "true"}),
+        lambda _request: httpx.Response(200, json=[]),
+    ],
+)
+def test_any_unsuccessful_answer_is_a_notification_failure(answer: Handler) -> None:
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat_with(Recorder(answer)).send_card(REVIEW))
+
+
+@pytest.mark.parametrize("error", [httpx.ConnectError("down"), httpx.ReadTimeout("slow")])
+def test_a_network_failure_or_timeout_is_a_notification_failure(error: httpx.HTTPError) -> None:
+    def broken(_request: httpx.Request) -> httpx.Response:
+        raise error
+
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat_with(Recorder(broken)).send_card(REVIEW))
+
+
+def test_editing_a_card_into_the_text_it_already_shows_is_not_a_failure() -> None:
+    not_modified = {
+        "ok": False,
+        "error_code": 400,
+        "description": "Bad Request: message is not modified: specified new message content is the same",
+    }
+    recorder = Recorder(lambda _request: httpx.Response(400, json=not_modified))
+    chat = chat_with(recorder)
+
+    asyncio.run(chat.show_verdict(CARD, Verdict(REVIEW.id, ReviewStatus.APPROVED)))
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat.send_card(REVIEW))
+
+
+def test_failures_are_logged_by_method_and_code_without_the_token_text_or_description(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    quiet_http_client_logs()
+    caplog.set_level(logging.DEBUG)
+    leaky = {"ok": False, "error_code": 400, "description": f"Bad Request: {REVIEW.text}"}
+    failing = Recorder(lambda _request: httpx.Response(400, json=leaky))
+
+    asyncio.run(chat_with(Recorder()).send_card(REVIEW))
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat_with(failing).send_card(REVIEW))
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat_with(Recorder(raise_connect_error)).send_card(REVIEW))
+
+    logged = logged_text(caplog)
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert "telegram_call_failed" in logged
+    assert "sendMessage" in logged
+    assert "ConnectError" in logged
+    for secret in (TOKEN, TOKEN.split(":")[1], REVIEW.text, "Bad Request"):
+        assert secret not in logged
+
+
+def raise_connect_error(request: httpx.Request) -> httpx.Response:
+    message = f"cannot reach {request.url}"
+    raise httpx.ConnectError(message)
+
+
+def test_the_unconfigured_notifier_logs_the_review_id_only(caplog: pytest.LogCaptureFixture) -> None:
+    asyncio.run(UnconfiguredModerationNotifier().review_submitted(REVIEW))
+
+    logged = logged_text(caplog)
+    assert "moderation_notify_skipped" in logged
+    assert str(REVIEW.id) in logged
+    assert REVIEW.text not in logged
+
+
+def test_a_review_id_survives_the_round_trip_through_a_button() -> None:
+    review_id = UUID("0b6f7c1e-4a3d-4f2e-9c8b-7a6d5e4f3a21")
+    recorder = Recorder()
+
+    asyncio.run(chat_with(recorder).send_card(pending_review(review_id.int)))
+
+    markup = recorder.payloads()[0]["reply_markup"]
+    assert isinstance(markup, dict)
+    assert parse_decision_token(markup["inline_keyboard"][0][0]["callback_data"]) == (
+        Decision.APPROVE,
+        review_id,
+    )

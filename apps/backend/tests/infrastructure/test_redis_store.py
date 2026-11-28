@@ -6,21 +6,26 @@ from uuid import UUID
 import pytest
 
 from neuroctivity.application.errors import DependencyUnavailableError
+from neuroctivity.application.ports import MessageRef, PromptEntry
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.infrastructure.redis_scripts import Script
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
+    RedisPromptBook,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
+    RedisUpdateLedger,
     as_text,
     parse_listing,
+    to_milliseconds,
 )
 from tests.fakes import T0
 from tests.redis_runner import FakeRedisRunner
 
 KEYS = RedisKeys("prod")
+TOMBSTONE_SECONDS = 30 * 24 * 60 * 60
 WINDOWS = ReviewLimits(per_hour=3, per_day=10, global_per_day=200).windows()
 REVIEW = StoredReview(
     id=UUID(int=1),
@@ -70,7 +75,7 @@ def test_two_prefixes_never_share_a_key() -> None:
 def test_a_new_review_is_written_as_a_hash_and_indexed_as_pending() -> None:
     runner = FakeRedisRunner()
 
-    asyncio.run(RedisReviewStore(runner, KEYS).add_pending(REVIEW))
+    asyncio.run(RedisReviewStore(runner, KEYS, TOMBSTONE_SECONDS).add_pending(REVIEW))
 
     stored = runner.redis.hgetall(KEYS.review(REVIEW.id))
     assert {as_text(key): as_text(value) for key, value in stored.items()} == {
@@ -86,7 +91,7 @@ def test_a_new_review_is_written_as_a_hash_and_indexed_as_pending() -> None:
 
 def test_an_existing_id_is_never_overwritten() -> None:
     runner = FakeRedisRunner()
-    store = RedisReviewStore(runner, KEYS)
+    store = RedisReviewStore(runner, KEYS, TOMBSTONE_SECONDS)
     asyncio.run(store.add_pending(REVIEW))
 
     with pytest.raises(DependencyUnavailableError):
@@ -149,7 +154,7 @@ def test_a_string_limiter_answer_is_read_as_the_window_number(answer: object, wi
 
 @pytest.mark.parametrize("answer", [None, "x", 1, {"a": 1}])
 def test_a_listing_that_is_not_a_list_fails_closed(answer: object) -> None:
-    store = RedisReviewStore(CannedRunner(answer), KEYS)
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
 
     with pytest.raises(DependencyUnavailableError):
         asyncio.run(store.list_approved(10))
@@ -208,7 +213,141 @@ def test_an_empty_translation_slot_is_no_translation() -> None:
 
 @pytest.mark.parametrize("answer", [0, None, True, "1", [1]])
 def test_a_create_that_is_not_confirmed_fails_closed(answer: object) -> None:
-    store = RedisReviewStore(CannedRunner(answer), KEYS)
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
 
     with pytest.raises(DependencyUnavailableError):
         asyncio.run(store.add_pending(REVIEW))
+
+
+PROMPT = MessageRef(chat_id=4242, message_id=77)
+ENTRY = PromptEntry(review_id=REVIEW.id, card=MessageRef(chat_id=4242, message_id=70))
+
+
+def stored(runner: FakeRedisRunner) -> RedisReviewStore:
+    store = RedisReviewStore(runner, KEYS, TOMBSTONE_SECONDS)
+    asyncio.run(store.add_pending(replace(REVIEW, translations={})))
+    return store
+
+
+def test_a_rejected_review_keeps_only_its_status_and_time_and_expires() -> None:
+    runner = FakeRedisRunner()
+    store = stored(runner)
+
+    asyncio.run(store.reject(REVIEW.id))
+
+    key = KEYS.review(REVIEW.id)
+    assert set(runner.redis.hgetall(key)) == {b"status", b"created_at"}
+    assert runner.redis.hget(key, "status") == b"rejected"
+    assert 0 < runner.redis.ttl(key) <= TOMBSTONE_SECONDS
+    assert runner.redis.zcard(KEYS.index(ReviewStatus.PENDING)) == 0
+    assert runner.redis.zcard(KEYS.index(ReviewStatus.APPROVED)) == 0
+
+
+def test_an_approved_review_moves_to_the_approved_index_at_its_creation_time_and_never_expires() -> None:
+    runner = FakeRedisRunner()
+    store = stored(runner)
+
+    asyncio.run(store.approve(REVIEW.id, Language.EN, "Good course."))
+
+    key = KEYS.review(REVIEW.id)
+    assert runner.redis.hget(key, "translation_en") == b"Good course."
+    assert runner.redis.hget(key, "translation_ru") is None
+    assert runner.redis.ttl(key) == -1
+    assert runner.redis.zscore(KEYS.index(ReviewStatus.APPROVED), str(REVIEW.id)) == to_milliseconds(T0)
+    assert runner.redis.zscore(KEYS.index(ReviewStatus.PENDING), str(REVIEW.id)) is None
+
+
+def test_prompts_and_update_claims_carry_the_prefix_and_expire() -> None:
+    runner = FakeRedisRunner()
+    asyncio.run(RedisPromptBook(runner, KEYS, 3600).remember(PROMPT, ENTRY))
+    asyncio.run(RedisUpdateLedger(runner, KEYS, 86400).claim(5))
+
+    assert KEYS.prompt(PROMPT) == "prod:tg:prompt:4242:77"
+    assert KEYS.update(5) == "prod:tg:update:5"
+    assert 0 < runner.redis.ttl(KEYS.prompt(PROMPT)) <= 3600
+    assert 0 < runner.redis.ttl(KEYS.update(5)) <= 86400
+
+
+@pytest.mark.parametrize("answer", ["archived", 1, None, b"\xff", [b"pending"]])
+def test_an_unexpected_transition_answer_fails_closed(answer: object) -> None:
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
+
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(store.approve(REVIEW.id, Language.EN, "Text."))
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(store.reject(REVIEW.id))
+
+
+@pytest.mark.parametrize("answer", ["", b""])
+def test_an_empty_transition_answer_means_the_review_does_not_exist(answer: object) -> None:
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
+
+    assert asyncio.run(store.reject(REVIEW.id)) is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "not a list",
+        ["status"],
+        ["status", "archived"],
+        ["rating", "5"],
+        ["status", "pending", "rating", "5"],
+        [*GOOD_FIELDS[:-4], "status", "pending", "created_at", "soon"],
+        [1, 2],
+    ],
+)
+def test_a_lookup_of_a_damaged_record_fails_closed_without_logging_its_content(
+    answer: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
+
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(store.lookup(REVIEW.id))
+
+    assert "Хороший" not in caplog.text
+
+
+@pytest.mark.parametrize("answer", ["x", [], ["-1"], ["many"], [None]])
+def test_an_unexpected_pending_listing_fails_closed(answer: object) -> None:
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
+
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(store.list_pending(10))
+
+
+def test_a_pending_listing_skips_records_that_are_not_pending_or_are_damaged() -> None:
+    pending_fields = [field if field != "approved" else "pending" for field in GOOD_FIELDS]
+    answer = [3, str(UUID(int=1)), pending_fields, str(UUID(int=2)), GOOD_FIELDS, "bad-id", pending_fields]
+    store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
+
+    page = asyncio.run(store.list_pending(10))
+
+    assert [review.id for review in page.reviews] == [UUID(int=1)]
+    assert page.total == 3
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "x",
+        ["review", "not-a-uuid", "card_chat", "1", "card_message", "2"],
+        ["review", str(UUID(int=1)), "card_chat", "one", "card_message", "2"],
+        ["review", str(UUID(int=1))],
+    ],
+)
+def test_a_damaged_prompt_fails_closed(answer: object) -> None:
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(RedisPromptBook(CannedRunner(answer), KEYS, 3600).find(PROMPT))
+
+
+@pytest.mark.parametrize("answer", [0, "1", None, True])
+def test_a_prompt_write_that_is_not_confirmed_fails_closed(answer: object) -> None:
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(RedisPromptBook(CannedRunner(answer), KEYS, 3600).remember(PROMPT, ENTRY))
+
+
+@pytest.mark.parametrize("answer", [2, "1", None])
+def test_an_unexpected_update_claim_fails_closed(answer: object) -> None:
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(RedisUpdateLedger(CannedRunner(answer), KEYS, 60).claim(1))

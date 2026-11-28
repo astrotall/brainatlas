@@ -99,7 +99,7 @@ include_external_packages = true
 name = "Dependencies point inward: entrypoint -> transport | infrastructure -> application -> domain"
 type = "layers"
 layers = [
-    "neuroctivity.openapi_export",
+    "neuroctivity.openapi_export | neuroctivity.telegram_webhook",
     "neuroctivity.main",
     "neuroctivity.wiring",
     "neuroctivity.config",

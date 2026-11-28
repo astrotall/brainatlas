@@ -14,9 +14,11 @@ from neuroctivity.domain.review import (
     StoredReview,
     new_pending_review,
     normalize_review_text,
+    other_language,
     publish,
     validated_rating,
     validated_text,
+    validated_translation,
 )
 
 NO_BREAK_SPACE = chr(0x00A0)
@@ -181,3 +183,50 @@ def test_ignores_a_translation_into_the_original_language() -> None:
 
     assert published is not None
     assert (published.text, published.translated) == ("Отличный курс.", False)
+
+
+@pytest.mark.parametrize("lang", list(Language))
+def test_every_language_has_a_distinct_counterpart_that_leads_back(lang: Language) -> None:
+    assert other_language(lang) is not lang
+    assert other_language(other_language(lang)) is lang
+
+
+@pytest.mark.parametrize(
+    ("raw", "stored"),
+    [
+        ("ok", "ok"),
+        (" ok \r\n", "ok"),
+        ("🧠🧠", "🧠🧠"),
+        (f"{ZERO_WIDTH_SPACE}ok{ZERO_WIDTH_SPACE}", "ok"),
+        ("x" * 1000, "x" * 1000),
+        ("👩\u200d🔬!", "👩\u200d🔬!"),
+    ],
+)
+def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw: str, stored: str) -> None:
+    assert validated_translation(raw) == stored
+
+
+@pytest.mark.parametrize(
+    ("raw", "violation"),
+    [
+        ("", RuleViolation.TOO_SHORT),
+        ("a", RuleViolation.TOO_SHORT),
+        (f" a{ZERO_WIDTH_SPACE}{BYTE_ORDER_MARK} ", RuleViolation.TOO_SHORT),
+        ("🧠", RuleViolation.TOO_SHORT),
+        ("x" * 1001, RuleViolation.TOO_LONG),
+        ("go to example.com", RuleViolation.LINKS_NOT_ALLOWED),
+        ("https://x", RuleViolation.LINKS_NOT_ALLOWED),
+    ],
+)
+def test_a_translation_follows_the_review_text_rules_except_the_minimum(
+    raw: str, violation: RuleViolation
+) -> None:
+    with pytest.raises(ReviewRuleError) as caught:
+        validated_translation(raw)
+
+    assert (caught.value.field, caught.value.violation) == (ReviewField.TEXT, violation)
+
+
+def test_the_review_minimum_still_applies_to_review_text() -> None:
+    with pytest.raises(ReviewRuleError):
+        validated_text("ok")

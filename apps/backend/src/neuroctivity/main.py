@@ -3,13 +3,14 @@ from fastapi.routing import APIRoute
 
 from neuroctivity.application.health import CheckHealth
 from neuroctivity.config import Settings
-from neuroctivity.transport import health, reviews, visits
+from neuroctivity.transport import health, reviews, telegram, visits
 from neuroctivity.transport.error_handlers import register_error_handlers
 from neuroctivity.transport.forwarded_path import API_PREFIX
 from neuroctivity.transport.health import CHECK_HEALTH_STATE
 from neuroctivity.transport.middleware import register_middleware
 from neuroctivity.transport.reviews import REVIEW_ENDPOINTS_STATE, ReviewEndpoints
-from neuroctivity.wiring import build_review_endpoints
+from neuroctivity.transport.telegram import TELEGRAM_ENDPOINTS_STATE, TelegramEndpoints
+from neuroctivity.wiring import build_endpoints
 
 SERVICE_TITLE = "Neuroctivity API"
 SERVICE_VERSION = "0.1.0"
@@ -21,7 +22,11 @@ def operation_id(route: APIRoute) -> str:
     return route.name
 
 
-def create_app(settings: Settings | None = None, review_endpoints: ReviewEndpoints | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    review_endpoints: ReviewEndpoints | None = None,
+    telegram_endpoints: TelegramEndpoints | None = None,
+) -> FastAPI:
     settings = settings or Settings()
     app = FastAPI(
         title=SERVICE_TITLE,
@@ -33,9 +38,13 @@ def create_app(settings: Settings | None = None, review_endpoints: ReviewEndpoin
         redirect_slashes=False,
         generate_unique_id_function=operation_id,
     )
+    if review_endpoints is None:
+        built = build_endpoints(settings)
+        review_endpoints, telegram_endpoints = built.reviews, telegram_endpoints or built.telegram
     setattr(app.state, CHECK_HEALTH_STATE, CheckHealth())
-    setattr(app.state, REVIEW_ENDPOINTS_STATE, review_endpoints or build_review_endpoints(settings))
-    for router in (health.router, reviews.router, visits.router):
+    setattr(app.state, REVIEW_ENDPOINTS_STATE, review_endpoints)
+    setattr(app.state, TELEGRAM_ENDPOINTS_STATE, telegram_endpoints or TelegramEndpoints(moderate=None))
+    for router in (health.router, reviews.router, visits.router, telegram.router):
         app.include_router(router, prefix=API_PREFIX)
     register_error_handlers(app)
     register_middleware(app)

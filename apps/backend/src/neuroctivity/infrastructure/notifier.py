@@ -1,8 +1,10 @@
-from uuid import UUID
+import logging
 
-from neuroctivity.domain.review import Language
+from neuroctivity.domain.review import StoredReview
+
+logger = logging.getLogger(__name__)
 
 
-class NoopModerationNotifier:
-    async def review_submitted(self, review_id: UUID, lang: Language) -> None:
-        del review_id, lang
+class UnconfiguredModerationNotifier:
+    async def review_submitted(self, review: StoredReview) -> None:
+        logger.warning("moderation_notify_skipped", extra={"review_id": str(review.id)})

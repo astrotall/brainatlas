@@ -12,6 +12,7 @@ MIN_RATING = 1
 MAX_RATING = 5
 MIN_TEXT_LENGTH = 10
 MAX_TEXT_LENGTH = 1000
+MIN_TRANSLATION_LENGTH = 2
 
 ZERO_WIDTH_JOINER = chr(0x200D)
 KEPT_CONTROLS = frozenset({"\n"})
@@ -91,8 +92,8 @@ def normalize_review_text(text: str) -> str:
     return BLANK_LINES.sub("\n" * (MAX_BLANK_LINES + 1), joined).strip()
 
 
-def text_violation(text: str) -> RuleViolation | None:
-    if len(text) < MIN_TEXT_LENGTH:
+def text_violation(text: str, min_length: int = MIN_TEXT_LENGTH) -> RuleViolation | None:
+    if len(text) < min_length:
         return RuleViolation.TOO_SHORT
     if len(text) > MAX_TEXT_LENGTH:
         return RuleViolation.TOO_LONG
@@ -101,12 +102,23 @@ def text_violation(text: str) -> RuleViolation | None:
     return None
 
 
-def validated_text(raw: str) -> str:
+def validated_text(raw: str, min_length: int = MIN_TEXT_LENGTH) -> str:
     text = normalize_review_text(raw)
-    violation = text_violation(text)
+    violation = text_violation(text, min_length)
     if violation is not None:
         raise ReviewRuleError(ReviewField.TEXT, violation)
     return text
+
+
+def validated_translation(raw: str) -> str:
+    return validated_text(raw, MIN_TRANSLATION_LENGTH)
+
+
+COUNTERPARTS: Mapping[Language, Language] = {Language.RU: Language.EN, Language.EN: Language.RU}
+
+
+def other_language(lang: Language) -> Language:
+    return COUNTERPARTS[lang]
 
 
 def validated_rating(rating: object) -> int:
