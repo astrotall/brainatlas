@@ -1,0 +1,44 @@
+import { ROUTE, SECTION_ID, toSectionAnchor } from '@/shared/config';
+import type { SectionId } from '@/shared/config';
+
+export const NAV_KEY = {
+  COURSE: 'course',
+  ATLAS: 'atlas',
+  LIBRARY: 'library',
+  REVIEWS: 'reviews',
+} as const;
+
+export type NavKey = (typeof NAV_KEY)[keyof typeof NAV_KEY];
+
+interface NavTarget {
+  key: NavKey;
+  section: SectionId;
+  pageHref: string;
+}
+
+const homeSection = (section: SectionId): string => `${ROUTE.HOME}${toSectionAnchor(section)}`;
+
+const NAV_TARGETS: readonly NavTarget[] = [
+  { key: NAV_KEY.COURSE, section: SECTION_ID.COURSE, pageHref: homeSection(SECTION_ID.COURSE) },
+  { key: NAV_KEY.ATLAS, section: SECTION_ID.ATLAS, pageHref: ROUTE.ATLAS },
+  {
+    key: NAV_KEY.LIBRARY,
+    section: SECTION_ID.RESOURCES,
+    pageHref: homeSection(SECTION_ID.RESOURCES),
+  },
+  { key: NAV_KEY.REVIEWS, section: SECTION_ID.REVIEWS, pageHref: homeSection(SECTION_ID.REVIEWS) },
+];
+
+export interface NavItem {
+  key: NavKey;
+  href: string;
+}
+
+export const buildNavItems = (isHome: boolean): NavItem[] =>
+  NAV_TARGETS.map(({ key, section, pageHref }) => ({
+    key,
+    href: isHome ? toSectionAnchor(section) : pageHref,
+  }));
+
+export const homeHref = (isHome: boolean): string =>
+  isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT;
