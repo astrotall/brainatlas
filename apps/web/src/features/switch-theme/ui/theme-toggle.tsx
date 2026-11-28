@@ -1,0 +1,29 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { THEME } from '@/shared/config';
+import { classNames } from '@/shared/lib';
+import { Button, BUTTON_SIZE, BUTTON_VARIANT } from '@/shared/ui';
+import { useThemeStore } from '../model/theme-store';
+
+export const ThemeToggle = (): ReactNode => {
+  const { t } = useTranslation('common');
+  const theme = useThemeStore((state) => state.theme);
+  const hasHydrated = useThemeStore((state) => state.hasHydrated);
+  const toggleTheme = useThemeStore((state) => state.toggleTheme);
+
+  const isDark = theme === THEME.DARK;
+
+  return (
+    <Button
+      variant={BUTTON_VARIANT.OUTLINE}
+      size={BUTTON_SIZE.SMALL}
+      aria-label={isDark ? t('theme.toLight') : t('theme.toDark')}
+      onClick={toggleTheme}
+      className={classNames(!hasHydrated && 'invisible')}
+    >
+      {isDark ? t('theme.light') : t('theme.dark')}
+    </Button>
+  );
+};
