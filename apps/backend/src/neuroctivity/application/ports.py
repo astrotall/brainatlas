@@ -7,6 +7,7 @@ from uuid import UUID
 
 from neuroctivity.domain.rate_limit import RateWindow
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.visit import VisitLimits
 
 Clock = Callable[[], datetime]
 IdFactory = Callable[[], UUID]
@@ -114,3 +115,31 @@ class RateLimiter(Protocol):
 
 class ModerationNotifier(Protocol):
     async def review_submitted(self, review: StoredReview) -> None: ...
+
+
+class VisitOutcome(StrEnum):
+    COUNTED = "counted"
+    REPEATED = "repeated"
+    REQUESTS_EXCEEDED = "requests_exceeded"
+    VISITORS_EXCEEDED = "visitors_exceeded"
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedVisit:
+    day: str
+    visitor: str
+    client: str
+    now: datetime
+    limits: VisitLimits
+
+
+@dataclass(frozen=True, slots=True)
+class VisitCounts:
+    today: int
+    total: int
+
+
+class VisitCounter(Protocol):
+    async def record(self, visit: RecordedVisit) -> VisitOutcome: ...
+
+    async def counts(self, day: str) -> VisitCounts: ...

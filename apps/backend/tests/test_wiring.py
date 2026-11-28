@@ -267,3 +267,75 @@ def test_building_the_webhook_from_an_incomplete_configuration_is_a_programming_
 
     with pytest.raises(ValueError, match="TELEGRAM_WEBHOOK_SECRET"):
         build_telegram(settings(storage_backend="memory"), build_storage(complete), chat)
+
+
+def visit_variables(caplog: pytest.LogCaptureFixture) -> list[str]:
+    record = next(record for record in caplog.records if record.getMessage() == "visit_configuration_missing")
+    variables: list[str] = record.__dict__["variables"]
+    return variables
+
+
+def test_the_visit_counter_needs_storage_and_the_hash_secret_but_not_turnstile(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    endpoints = build_endpoints(settings(**UPSTASH, client_hash_secret="h" * 32)).visits
+
+    assert endpoints.record is not None
+    assert endpoints.stats is not None
+    assert "visit_configuration_missing" not in caplog.text
+
+
+def test_without_the_hash_secret_only_the_visit_write_is_disabled(caplog: pytest.LogCaptureFixture) -> None:
+    endpoints = build_endpoints(settings(**UPSTASH, turnstile_secret_key="real-secret")).visits
+
+    assert endpoints.record is None
+    assert endpoints.stats is not None
+    assert visit_variables(caplog) == ["CLIENT_HASH_SECRET"]
+
+
+@pytest.mark.parametrize("missing", sorted(UPSTASH))
+def test_without_storage_both_visit_endpoints_are_disabled_and_named(
+    missing: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    values = {key: value for key, value in UPSTASH.items() if key != missing}
+
+    endpoints = build_endpoints(settings(**values, **SUBMISSION)).visits
+
+    assert (endpoints.record, endpoints.stats) == (None, None)
+    assert visit_variables(caplog) == [missing.upper()]
+    assert "h" * 32 not in caplog.text
+
+
+def test_the_memory_backend_wires_the_visit_counter_locally() -> None:
+    endpoints = build_endpoints(settings(storage_backend="memory", client_hash_secret="h" * 32)).visits
+
+    assert endpoints.record is not None
+    assert endpoints.stats is not None
+
+
+def test_the_visit_limits_default_to_900_requests_and_120_visitors_per_hour() -> None:
+    defaults = Settings()
+
+    assert (defaults.visit_request_limit_per_hour, defaults.visit_visitor_limit_per_hour) == (900, 120)
+
+
+def test_the_visit_limits_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VISIT_REQUEST_LIMIT_PER_HOUR", "50")
+    monkeypatch.setenv("VISIT_VISITOR_LIMIT_PER_HOUR", "7")
+
+    loaded = Settings()
+
+    assert (loaded.visit_request_limit_per_hour, loaded.visit_visitor_limit_per_hour) == (50, 7)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"visit_request_limit_per_hour": 0},
+        {"visit_visitor_limit_per_hour": 0},
+        {"visit_visitor_limit_per_hour": "x"},
+    ],
+)
+def test_a_malformed_visit_limit_fails_at_startup(values: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="validation error"):
+        settings(**values)

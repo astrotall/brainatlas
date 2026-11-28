@@ -18,16 +18,20 @@ from neuroctivity.application.ports import (
     ReplayGuard,
     ReviewStore,
     UpdateLedger,
+    VisitCounter,
 )
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
+from neuroctivity.application.visits import ReadVisitStats, RecordVisit, VisitPolicy
 from neuroctivity.config import ClientIpSource, Settings, StorageBackend
 from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
     MemoryRateLimiter,
     MemoryReplayGuard,
     MemoryReviewStore,
     MemoryUpdateLedger,
+    MemoryVisitCounter,
 )
 from neuroctivity.infrastructure.notifier import UnconfiguredModerationNotifier
 from neuroctivity.infrastructure.redis_store import (
@@ -37,13 +41,20 @@ from neuroctivity.infrastructure.redis_store import (
     RedisReplayGuard,
     RedisReviewStore,
     RedisUpdateLedger,
+    RedisVisitCounter,
 )
 from neuroctivity.infrastructure.system import monotonic_seconds, new_review_id, utc_now
 from neuroctivity.infrastructure.telegram import TelegramBotApi, TelegramModeratorChat, quiet_http_client_logs
 from neuroctivity.infrastructure.turnstile import TEST_SECRET_KEYS, TurnstileVerifier
-from neuroctivity.infrastructure.upstash import BoundedScriptRunner, upstash_evaluate
-from neuroctivity.transport.reviews import ReviewEndpoints, peer_client_address, vercel_client_address
+from neuroctivity.infrastructure.upstash import BoundedScriptRunner, UpstashEvaluate
+from neuroctivity.transport.reviews import (
+    ClientAddressReader,
+    ReviewEndpoints,
+    peer_client_address,
+    vercel_client_address,
+)
 from neuroctivity.transport.telegram import TelegramEndpoints
+from neuroctivity.transport.visits import VisitEndpoints
 
 REDIS_TIMEOUT_SECONDS = 2.0
 TURNSTILE_TIMEOUT_SECONDS = 3.0
@@ -66,12 +77,14 @@ class Storage:
     replay_guard: ReplayGuard
     prompts: PromptBook
     updates: UpdateLedger
+    visits: VisitCounter
 
 
 @dataclass(frozen=True, slots=True)
 class Endpoints:
     reviews: ReviewEndpoints
     telegram: TelegramEndpoints
+    visits: VisitEndpoints
 
 
 def report_missing(variables: Sequence[str]) -> None:
@@ -123,6 +136,7 @@ def build_storage(settings: Settings) -> Storage:
             replay_guard=MemoryReplayGuard(utc_now, TOKEN_TTL_SECONDS),
             prompts=MemoryPromptBook(),
             updates=MemoryUpdateLedger(),
+            visits=MemoryVisitCounter(),
         )
     url, token, prefix = (
         settings.upstash_redis_rest_url,
@@ -131,7 +145,7 @@ def build_storage(settings: Settings) -> Storage:
     )
     if url is None or token is None or prefix is None:
         raise ValueError(", ".join(missing_storage_settings(settings)))
-    runner = BoundedScriptRunner(upstash_evaluate(url, token.get_secret_value()), REDIS_TIMEOUT_SECONDS)
+    runner = BoundedScriptRunner(UpstashEvaluate(url, token.get_secret_value()), REDIS_TIMEOUT_SECONDS)
     keys = RedisKeys(prefix)
     redis_store = RedisReviewStore(runner, keys, TOMBSTONE_TTL_SECONDS)
     return Storage(
@@ -141,6 +155,7 @@ def build_storage(settings: Settings) -> Storage:
         replay_guard=RedisReplayGuard(runner, keys, TOKEN_TTL_SECONDS),
         prompts=RedisPromptBook(runner, keys, PROMPT_TTL_SECONDS),
         updates=RedisUpdateLedger(runner, keys, UPDATE_TTL_SECONDS),
+        visits=RedisVisitCounter(runner, keys),
     )
 
 
@@ -197,11 +212,41 @@ def build_telegram(settings: Settings, storage: Storage, chat: TelegramModerator
     return TelegramEndpoints(moderate=Moderate(ports, policy), secret=secret.get_secret_value().encode())
 
 
+def client_address_reader(settings: Settings) -> ClientAddressReader:
+    return peer_client_address if settings.client_ip_source is ClientIpSource.PEER else vercel_client_address
+
+
 def disabled_review_endpoints(settings: Settings) -> ReviewEndpoints:
-    reader = (
-        peer_client_address if settings.client_ip_source is ClientIpSource.PEER else vercel_client_address
+    return ReviewEndpoints(listing=None, submit=None, read_client_address=client_address_reader(settings))
+
+
+def missing_visit_settings(settings: Settings) -> list[str]:
+    return [] if settings.client_hash_secret is not None else ["CLIENT_HASH_SECRET"]
+
+
+def build_visits(settings: Settings, storage: Storage | None) -> VisitEndpoints:
+    reader = client_address_reader(settings)
+    missing = [
+        *(missing_storage_settings(settings) if storage is None else []),
+        *missing_visit_settings(settings),
+    ]
+    if missing:
+        logger.warning("visit_configuration_missing", extra={"variables": sorted(missing)})
+    if storage is None:
+        return VisitEndpoints(record=None, stats=None, read_client_address=reader)
+    secret = settings.client_hash_secret
+    limits = VisitLimits(
+        requests_per_hour=settings.visit_request_limit_per_hour,
+        visitors_per_hour=settings.visit_visitor_limit_per_hour,
     )
-    return ReviewEndpoints(listing=None, submit=None, read_client_address=reader)
+    record = (
+        None
+        if secret is None
+        else RecordVisit(storage.visits, VisitPolicy(limits, secret.get_secret_value().encode()), utc_now)
+    )
+    return VisitEndpoints(
+        record=record, stats=ReadVisitStats(storage.visits, utc_now), read_client_address=reader
+    )
 
 
 def build_endpoints(settings: Settings) -> Endpoints:
@@ -212,7 +257,9 @@ def build_endpoints(settings: Settings) -> Endpoints:
     missing_storage = missing_storage_settings(settings)
     if missing_storage:
         report_missing([*missing_storage, *missing_submission_settings(settings)])
-        return Endpoints(reviews=disabled, telegram=TelegramEndpoints(moderate=None))
+        return Endpoints(
+            reviews=disabled, telegram=TelegramEndpoints(moderate=None), visits=build_visits(settings, None)
+        )
     storage = build_storage(settings)
     chat = build_moderator_chat(settings)
     telegram = TelegramEndpoints(moderate=None) if chat is None else build_telegram(settings, storage, chat)
@@ -225,4 +272,4 @@ def build_endpoints(settings: Settings) -> Endpoints:
     reviews = ReviewEndpoints(
         listing=ListReviews(storage.store), submit=submit, read_client_address=disabled.read_client_address
     )
-    return Endpoints(reviews=reviews, telegram=telegram)
+    return Endpoints(reviews=reviews, telegram=telegram, visits=build_visits(settings, storage))

@@ -8,7 +8,7 @@ from upstash_redis.errors import UpstashError
 
 from neuroctivity.application.errors import DependencyUnavailableError
 from neuroctivity.infrastructure.redis_scripts import CLAIM_TOKEN
-from neuroctivity.infrastructure.upstash import BoundedScriptRunner, Evaluate, upstash_evaluate
+from neuroctivity.infrastructure.upstash import BoundedScriptRunner, Evaluate, UpstashEvaluate
 from tests.logs import logged_text
 
 PROVIDER_MESSAGE = "WRONGPASS invalid password for prod:review:secret"
@@ -88,6 +88,17 @@ def test_a_programming_error_is_not_disguised_as_an_outage() -> None:
 
 
 def test_builds_a_client_without_contacting_upstash() -> None:
-    evaluate = upstash_evaluate("https://example.invalid", "token")
+    evaluate = UpstashEvaluate("https://example.invalid", "token")
 
     assert callable(evaluate)
+
+
+def test_closing_the_client_refuses_later_calls_without_contacting_upstash() -> None:
+    evaluate = UpstashEvaluate("https://example.invalid", "token")
+
+    async def call_after_close() -> object:
+        await evaluate.aclose()
+        return await evaluate(CLAIM_TOKEN.source, ["k"], ["300"])
+
+    with pytest.raises(RuntimeError, match="closed"):
+        asyncio.run(call_after_close())

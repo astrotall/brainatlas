@@ -6,9 +6,10 @@ from uuid import UUID
 import pytest
 
 from neuroctivity.application.errors import DependencyUnavailableError
-from neuroctivity.application.ports import MessageRef, PromptEntry
+from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit, VisitCounts, VisitOutcome
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_scripts import Script
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
@@ -17,6 +18,7 @@ from neuroctivity.infrastructure.redis_store import (
     RedisReplayGuard,
     RedisReviewStore,
     RedisUpdateLedger,
+    RedisVisitCounter,
     as_text,
     parse_listing,
     to_milliseconds,
@@ -351,3 +353,76 @@ def test_a_prompt_write_that_is_not_confirmed_fails_closed(answer: object) -> No
 def test_an_unexpected_update_claim_fails_closed(answer: object) -> None:
     with pytest.raises(DependencyUnavailableError):
         asyncio.run(RedisUpdateLedger(CannedRunner(answer), KEYS, 60).claim(1))
+
+
+VISIT_LIMITS = VisitLimits(requests_per_hour=2, visitors_per_hour=10)
+
+
+def record(counter: RedisVisitCounter, visitor: str, day: str = "2026-11-28") -> VisitOutcome:
+    visit = RecordedVisit(day=day, visitor=visitor, client="client", now=T0, limits=VISIT_LIMITS)
+    return asyncio.run(counter.record(visit))
+
+
+def test_visit_keys_carry_the_prefix_the_client_and_the_hour() -> None:
+    assert KEYS.visit_meta() == "prod:visits:meta"
+    assert KEYS.visit_day("2026-11-28") == "prod:visits:day:2026-11-28"
+    assert KEYS.visit_limit("client", T0) == f"prod:rl:visit:client:{int(T0.timestamp()) // 3600}"
+
+
+def test_the_address_window_expires_with_its_hour_and_the_open_day_never_expires() -> None:
+    runner = FakeRedisRunner()
+
+    record(RedisVisitCounter(runner, KEYS), "a")
+
+    assert 0 < runner.redis.ttl(KEYS.visit_limit("client", T0)) <= 3600
+    assert runner.redis.ttl(KEYS.visit_day("2026-11-28")) == -1
+    assert runner.redis.ttl(KEYS.visit_meta()) == -1
+
+
+def test_a_folded_day_is_deleted_at_once() -> None:
+    runner = FakeRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    record(counter, "a", "2026-11-28")
+
+    record(counter, "b", "2026-11-29")
+
+    assert runner.redis.exists(KEYS.visit_day("2026-11-28")) == 0
+    assert runner.redis.hget(KEYS.visit_meta(), "closed") == b"1"
+    assert runner.redis.hget(KEYS.visit_meta(), "day") == b"2026-11-29"
+
+
+def test_a_request_over_the_cap_touches_nothing_but_its_own_counter() -> None:
+    runner = FakeRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    record(counter, "a", "2026-11-28")
+    record(counter, "b", "2026-11-28")
+    before = {key: runner.redis.dump(key) for key in runner.redis.scan_iter("prod:visits:*")}
+
+    assert record(counter, "c", "2026-11-29") is VisitOutcome.REQUESTS_EXCEEDED
+
+    after = {key: runner.redis.dump(key) for key in runner.redis.scan_iter("prod:visits:*")}
+    assert after == before
+
+
+@pytest.mark.parametrize("answer", [2, -3, "x", True, None, [1]])
+def test_an_unexpected_record_answer_is_unavailable(answer: object) -> None:
+    with pytest.raises(DependencyUnavailableError):
+        record(RedisVisitCounter(CannedRunner(answer), KEYS), "a")
+
+
+@pytest.mark.parametrize("answer", [b"1", "0", -1, -2])
+def test_every_documented_record_answer_is_understood(answer: object) -> None:
+    assert record(RedisVisitCounter(CannedRunner(answer), KEYS), "a") in set(VisitOutcome)
+
+
+@pytest.mark.parametrize("answer", [None, 3, "3", [1], [1, 2, 3], [3, 2], [-1, 0], ["a", "b"], [True, 1]])
+def test_an_unexpected_stats_answer_is_unavailable(answer: object) -> None:
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(RedisVisitCounter(CannedRunner(answer), KEYS).counts("2026-11-28"))
+
+
+def test_stats_read_the_open_day_and_the_closed_sum() -> None:
+    runner = CannedRunner([b"2", b"7"])
+
+    assert asyncio.run(RedisVisitCounter(runner, KEYS).counts("2026-11-28")) == VisitCounts(today=2, total=7)
+    assert runner.calls == [("read_visit_stats", ["prod:visits:meta"], ["2026-11-28", "prod:visits:day:"])]

@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 
 from neuroctivity.config import Settings
 from neuroctivity.main import create_app
+from neuroctivity.transport.errors import RouteNotImplementedError
 from tests.transport.openapi import assert_error
 
 PRIVATE_TEXT = "private-review-text"
@@ -155,3 +156,13 @@ def test_keeps_a_cache_policy_that_a_route_sets_itself(method: str) -> None:
 
     assert response.headers["cache-control"] == CACHED
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_route_that_is_not_implemented_yet_answers_501_in_the_envelope() -> None:
+    app = create_app(Settings())
+
+    @app.get("/api/planned-route")
+    def planned_route() -> None:
+        raise RouteNotImplementedError
+
+    assert_error(TestClient(app).get("/api/planned-route"), HTTPStatus.NOT_IMPLEMENTED, "not_implemented")

@@ -1,9 +1,10 @@
 # API contract
 
-The contract the site (BRA-8 footer counter, BRA-9 review form and list) builds against. Status
-per endpoint is in the table below: **implemented** endpoints behave as described; **planned**
-endpoints are registered with their final request and response models, validate their input, and
-answer `501 not_implemented` until their ticket lands. They carry the `planned` tag in OpenAPI.
+The contract the site (BRA-25 footer counter, BRA-9 review form and list) builds against. Status
+per endpoint is in the table below: **implemented** endpoints behave as described. A **planned**
+endpoint would be registered with its final request and response models, validate its input,
+answer `501 not_implemented` until its ticket lands and carry the `planned` tag in OpenAPI; none is
+planned today.
 
 ## Source of truth
 
@@ -31,8 +32,8 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 | `GET`  | `/api/health`           | implemented                     | BRA-1  | `200 {"status": "ok"}`         | 405, 500                |
 | `GET`  | `/api/reviews`          | implemented                     | BRA-6  | `200 ReviewList`               | 422, 503, 500           |
 | `POST` | `/api/reviews`          | implemented                     | BRA-6  | `202 {"status": "pending"}`    | 403, 422, 429, 503, 500 |
-| `POST` | `/api/visit`            | planned                         | BRA-8  | `204`, no body                 | 429, 501, 503, 500      |
-| `GET`  | `/api/stats`            | planned                         | BRA-8  | `200 {"today": n, "total": n}` | 501, 503, 500           |
+| `POST` | `/api/visit`            | implemented                     | BRA-8  | `204`, no body                 | 422, 429, 503, 500      |
+| `GET`  | `/api/stats`            | implemented                     | BRA-8  | `200 {"today": n, "total": n}` | 422, 503, 500           |
 | `GET`  | `/api/openapi.json`     | implemented                     | BRA-6  | the schema                     | 405                     |
 | `POST` | `/api/telegram/webhook` | implemented (not in the schema) | BRA-7  | empty `200`                    | 404, 405, 422, 503      |
 
@@ -196,10 +197,56 @@ calls it. It is listed here so its answers are documented.
 
 ## Visit counter (BRA-8)
 
-- `POST /api/visit` — no body (any body is ignored), `204` with no body. No cookie is set.
-- `GET /api/stats` — `{"today": n, "total": n}`, non-negative integers. `total` is the **sum of
-  daily unique visitors**: the daily salt rotates and is not kept, so a returning visitor counts
-  again on a new day. Label it accordingly ("visits", not "unique people").
+### `POST /api/visit`
+
+The site calls it once per page load, from JavaScript, and ignores the answer. No body (any body
+up to 16 KiB is ignored), no query, no cookie, no Turnstile: the visit counter is exempt from the
+human check (decision BRA-8, recorded in `CLAUDE.md`). Its protection is the two per-address caps
+below and the filters.
+
+| Request                                                                                    | Answer                     |
+| ------------------------------------------------------------------------------------------ | -------------------------- |
+| counted, or the same visitor already counted today                                         | `204`                      |
+| `User-Agent` missing or blank                                                              | `204`, not counted         |
+| `User-Agent` of a crawler (`…bot/`, `…bot;`, `…bot-`, spider, crawl, headless, lighthouse) | `204`, not counted         |
+| `Sec-Fetch-Site` present and not `same-origin`                                             | `204`, not counted         |
+| over a per-address cap (below)                                                             | `429` + `Retry-After`      |
+| no usable client address, missing configuration, Redis failure                             | `503`                      |
+| body over 16 KiB                                                                           | `422` (`body`, `too_long`) |
+| `GET`, `HEAD`, `OPTIONS`                                                                   | `405`, `Allow: POST`       |
+
+- Every answer is `Cache-Control: no-store`. The frontend never retries and never shows an error.
+- A skipped request never reaches Redis. A missing `Sec-Fetch-Site` (an old browser, curl) is
+  counted; a browser sends it on every `fetch`, so another site cannot make its visitors' browsers
+  count here.
+- The visitor is `HMAC(daily salt, address group ‖ User-Agent)`; the address group is the one the
+  review rate limit uses (IPv6 by /64). Only the first 512 characters of the `User-Agent` count.
+  Identical browsers behind one address (a classroom of managed PCs) are one visitor.
+
+| Cap, per address, per clock hour | Default | Variable                       | Over it                            |
+| -------------------------------- | ------- | ------------------------------ | ---------------------------------- |
+| requests                         | 900     | `VISIT_REQUEST_LIMIT_PER_HOUR` | `429`, checked first, 2 commands   |
+| new visitors added               | 120     | `VISIT_VISITOR_LIMIT_PER_HOUR` | `429`, nothing counted, 3 commands |
+
+Repeats spend the request cap, never the visitor cap. A class of 30 pupils loading 20 pages each
+in one hour is 600 requests and at most 30 visitors: never limited. Over a cap, later page loads of
+that hour are not counted; the page itself is unaffected. `Retry-After` is the seconds until the
+hour ends.
+
+### `GET /api/stats`
+
+`{"today": n, "total": n}`, non-negative integers, `total ≥ today`.
+
+- `today` is the number of unique visitors of the current **UTC** day (it resets at 03:00 Moscow
+  time). `total` is the **sum of daily unique visitors** since the counter started: the daily salt
+  rotates, so a returning visitor counts again on a new day. Label it accordingly ("visits", not
+  "unique people").
+- Both are HyperLogLog estimates, about ±0.8% each day.
+- Cached `public, s-maxage=300, stale-while-revalidate=300`: **the footer numbers can be up to
+  about ten minutes old**, and `today` can still show the previous day's number for that long
+  after midnight UTC. `total` never drops at midnight.
+- Any query parameter is `422 unknown_field`, so a query cannot be used to bust the cache.
+  Missing storage configuration or a Redis failure is `503`, never cached.
 
 ## Errors
 
@@ -227,7 +274,7 @@ whole, or the unknown key itself, truncated to 64 characters).
 | `not_found`           | 404    | no route at this path                                           |
 | `method_not_allowed`  | 405    | the path exists, the method does not; `Allow` lists the methods |
 | `service_unavailable` | 503    | Redis or Cloudflare cannot answer, or configuration is missing  |
-| `not_implemented`     | 501    | a planned endpoint (`/api/visit`, `/api/stats`) before BRA-8    |
+| `not_implemented`     | 501    | a planned endpoint before its ticket lands (none today)         |
 | `internal`            | 500    | anything unexpected                                             |
 
 | Field `reason`      | Meaning                                     |
@@ -246,10 +293,11 @@ whole, or the unknown key itself, truncated to 64 characters).
 
 ## Headers and caching
 
-| Response                     | `Cache-Control`                                   |
-| ---------------------------- | ------------------------------------------------- |
-| `GET /api/reviews` `200`     | `public, s-maxage=60, stale-while-revalidate=300` |
-| everything else, every error | `no-store`                                        |
+| Response                     | `Cache-Control`                                    |
+| ---------------------------- | -------------------------------------------------- |
+| `GET /api/reviews` `200`     | `public, s-maxage=60, stale-while-revalidate=300`  |
+| `GET /api/stats` `200`       | `public, s-maxage=300, stale-while-revalidate=300` |
+| everything else, every error | `no-store`                                         |
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security
 headers from `next.config.ts` apply to `/api/*` like any other path. The CSP is not loosened for

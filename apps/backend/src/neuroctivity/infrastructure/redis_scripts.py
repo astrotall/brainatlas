@@ -103,6 +103,42 @@ return out
 """,
 )
 
+RECORD_VISIT = Script(
+    "record_visit",
+    """
+local requests = redis.call('HINCRBY', KEYS[1], 'requests', 1)
+if requests == 1 then redis.call('EXPIRE', KEYS[1], ARGV[5]) end
+if requests > tonumber(ARGV[3]) then return -1 end
+if tonumber(redis.call('HGET', KEYS[1], 'visitors') or '0') >= tonumber(ARGV[4]) then return -2 end
+local day = ARGV[1]
+local open = redis.call('HGET', KEYS[2], 'day')
+if open and open > day and open <= ARGV[7] then day = open end
+if open ~= day then
+  if open then
+    redis.call('HINCRBY', KEYS[2], 'closed', redis.call('PFCOUNT', ARGV[6] .. open))
+    redis.call('DEL', ARGV[6] .. open)
+  end
+  redis.call('HSET', KEYS[2], 'day', day)
+end
+local added = redis.call('PFADD', ARGV[6] .. day, ARGV[2])
+if added == 1 then redis.call('HINCRBY', KEYS[1], 'visitors', 1) end
+return added
+""",
+)
+
+READ_VISIT_STATS = Script(
+    "read_visit_stats",
+    """
+local meta = redis.call('HMGET', KEYS[1], 'day', 'closed')
+local open = meta[1]
+if not open then return {0, 0} end
+local count = redis.call('PFCOUNT', ARGV[2] .. open)
+local today = 0
+if open >= ARGV[1] then today = count end
+return {today, tonumber(meta[2] or '0') + count}
+""",
+)
+
 REMEMBER_PROMPT = Script(
     "remember_prompt",
     """

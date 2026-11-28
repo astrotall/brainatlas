@@ -48,7 +48,10 @@ BRA-7 report covers it. The only test
 that talks to a real provider is `tests/integration/test_upstash_live.py`, marked `integration`,
 deselected by default and skipped unless `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`
 are set; run it with `make test-integration` against a non-production database. It writes under a
-random prefix and deletes its keys.
+random prefix and deletes its keys in a `finally`. Every Upstash client it opens is closed inside
+the same `asyncio.run` (`UpstashEvaluate.aclose()`, `async with Redis(...)`): an unclosed one
+leaves its socket open, and `filterwarnings = ["error"]` turns that `ResourceWarning` into a
+failed run. Do not filter the warning; close the client.
 
 Shared helpers: `tests/fakes.py` (`Harness` wires the use cases to in-memory adapters with a fixed
 clock, sequential ids and a stub human check; `ModerationHarness` wires `Moderate` to the memory
@@ -135,12 +138,44 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   `httpx` logs left at INFO; "not modified" tolerated on every method; the prompt key without the
   chat; the lookup→approve race reported as approved.
 
-### Visit counter
+### Visit counter (BRA-8)
 
-- The same visitor hash twice in a day counts once; a new day's salt counts again.
-- The raw IP never reaches Redis: assert on what the fake store received.
-- Redis down → `POST /api/visit` fails quietly for the visitor, `GET /api/stats` returns a
-  documented error, and the footer falls back (frontend test).
+The `VisitCounter` cases run in the shared storage contract suite, over the memory adapter and the
+Lua scripts in fakeredis. **fakeredis models a HyperLogLog as an exact set**, so the suite checks
+semantics (repeats, folding, caps), never estimation accuracy; the `integration` test runs the
+scripts on real Upstash.
+
+- **Counting:** the same visitor twice in a day counts once; another browser or another /64 is
+  another visitor; one /64 is one visitor; a new UTC day's salt counts the same person again, and
+  the hash itself differs between days (assert the derivation, not only the count).
+- **Folding:** the first visit of a day folds the previous day into `total` exactly once; a gap of
+  several days folds only the last active day; after midnight and before any visit `today` is 0 and
+  `total` is kept; a request one day behind the open day never reopens it; an open day far in the
+  future is folded by the next honest visit; the folded day's key is deleted; `total ≥ today`.
+- **The UTC day:** 23:59:59.999999 and 00:00:00, a clock in another zone, month, year and leap-day
+  rollovers.
+- **Caps:** the request cap at limit and limit + 1; repeats spend it, never the visitor cap; the
+  visitor cap allows exactly its limit; a new clock hour opens both; caps are per client; a request
+  over the cap leaves every `visits:*` key untouched; a class of 30 pupils × 20 pages is never
+  limited; `Retry-After` is the seconds to the end of the hour.
+- **Filters:** a missing or blank `User-Agent`, a crawler, a `Sec-Fetch-Site` that is present and
+  not `same-origin` → `204` and no counter call; a phone whose name contains "bot" (Cubot) is
+  counted; a missing `Sec-Fetch-Site` is counted; the `User-Agent` is cut at 512 characters.
+- **Failures:** missing, empty or unparsable address → `503` before the counter; missing storage →
+  both endpoints `503`; missing `CLIENT_HASH_SECRET` → only `POST` is `503`; missing Turnstile
+  configuration changes nothing; Redis down or an answer of the wrong shape → `503`, never cached.
+- **Stats:** cached `s-maxage=300`; any query parameter → `422` and never cached; `HEAD` as `GET`.
+- **Privacy:** after visits, a bot and a refusal, neither the stored data nor the DEBUG logs contain
+  the IP, the address group or the `User-Agent`.
+- **Mutation checks** (run by hand, every one must turn a test red): each cap's comparison moved by
+  one or removed; visitors counted on repeats; no `EXPIRE` on the address window; no rewind guard,
+  or an unbounded one; the folded day kept or not deleted; the open day never recorded; the fold
+  adding nothing; `today` only on an exact day match; `closed` ignored; the salt without the date;
+  the hash without the `User-Agent`, on the raw address, or keyed with the secret instead of the
+  salt; the cross-site check removed, or a missing header skipped; the bot filter removed; the
+  `User-Agent` not cut; the day in local time; a limited outcome not raised; the `User-Agent` or
+  the address logged; the stats cache header dropped or set to the reviews' value; query
+  parameters allowed; a missing address passed through; the visit write made to need Turnstile.
 
 ### Privacy and output safety
 

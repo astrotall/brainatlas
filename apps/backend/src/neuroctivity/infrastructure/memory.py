@@ -1,12 +1,21 @@
 import hashlib
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from neuroctivity.application.ports import Clock, MessageRef, PendingReviews, PromptEntry
+from neuroctivity.application.ports import (
+    Clock,
+    MessageRef,
+    PendingReviews,
+    PromptEntry,
+    RecordedVisit,
+    VisitCounts,
+    VisitOutcome,
+)
 from neuroctivity.domain.rate_limit import RateWindow, window_index, window_subject
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.visit import VISIT_WINDOW_SECONDS, next_visit_day
 
 
 class MemoryReviewStore:
@@ -102,3 +111,44 @@ class MemoryReplayGuard:
             return False
         self.claims[digest] = now + self._ttl
         return True
+
+
+@dataclass
+class AddressWindow:
+    requests: int = 0
+    visitors: int = 0
+
+
+class MemoryVisitCounter:
+    def __init__(self) -> None:
+        self.days: dict[str, set[str]] = {}
+        self.open_day: str | None = None
+        self.closed = 0
+        self.windows: dict[tuple[str, int], AddressWindow] = {}
+
+    async def record(self, visit: RecordedVisit) -> VisitOutcome:
+        key = (visit.client, window_index(visit.now, VISIT_WINDOW_SECONDS))
+        window = self.windows.setdefault(key, AddressWindow())
+        window.requests += 1
+        if window.requests > visit.limits.requests_per_hour:
+            return VisitOutcome.REQUESTS_EXCEEDED
+        if window.visitors >= visit.limits.visitors_per_hour:
+            return VisitOutcome.VISITORS_EXCEEDED
+        late = self.open_day is not None and visit.day < self.open_day <= next_visit_day(visit.day)
+        day = self.open_day if late and self.open_day is not None else visit.day
+        if self.open_day != day:
+            if self.open_day is not None:
+                self.closed += len(self.days.pop(self.open_day, set()))
+            self.open_day = day
+        visitors = self.days.setdefault(day, set())
+        if visit.visitor in visitors:
+            return VisitOutcome.REPEATED
+        visitors.add(visit.visitor)
+        window.visitors += 1
+        return VisitOutcome.COUNTED
+
+    async def counts(self, day: str) -> VisitCounts:
+        if self.open_day is None:
+            return VisitCounts(today=0, total=0)
+        count = len(self.days.get(self.open_day, set()))
+        return VisitCounts(today=count if self.open_day >= day else 0, total=self.closed + count)
