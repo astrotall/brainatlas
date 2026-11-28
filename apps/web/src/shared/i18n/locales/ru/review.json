@@ -1,0 +1,32 @@
+{
+  "card": {
+    "original": "{{date}}",
+    "translated": "{{date}} · переведено"
+  },
+  "form": {
+    "label": "Форма отзыва",
+    "rating": "Оценка",
+    "text": "Ваш отзыв",
+    "placeholder": "Что понравилось, чего не хватило",
+    "turnstile": "Проверка Cloudflare Turnstile",
+    "submit": "Отправить на модерацию",
+    "submitting": "Отправляем…"
+  },
+  "errors": {
+    "ratingMissing": "Поставьте оценку от 1 до 5.",
+    "textTooShort_one": "Напишите хотя бы {{count}} символ.",
+    "textTooShort_few": "Напишите хотя бы {{count}} символа.",
+    "textTooShort_many": "Напишите хотя бы {{count}} символов.",
+    "textTooShort_other": "Напишите хотя бы {{count}} символа.",
+    "textTooLong_one": "Отзыв не длиннее {{count}} символа.",
+    "textTooLong_few": "Отзыв не длиннее {{count}} символов.",
+    "textTooLong_many": "Отзыв не длиннее {{count}} символов.",
+    "textTooLong_other": "Отзыв не длиннее {{count}} символа.",
+    "failed": "Не получилось отправить отзыв. Попробуйте ещё раз."
+  },
+  "sent": {
+    "title": "Спасибо за отзыв",
+    "text": "Он уйдёт на проверку модератору и появится на сайте после одобрения. Мы покажем его на русском и английском.",
+    "again": "Написать ещё один"
+  }
+}

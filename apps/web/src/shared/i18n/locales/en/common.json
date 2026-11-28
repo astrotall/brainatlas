@@ -1,0 +1,23 @@
+{
+  "brand": {
+    "name": "Neuroctivity",
+    "tagline": "we are CONNECTED."
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "toLight": "Switch to the light theme",
+    "toDark": "Switch to the dark theme"
+  },
+  "language": {
+    "label": "Language",
+    "ru": "Русский",
+    "en": "English",
+    "ruShort": "RU",
+    "enShort": "EN"
+  },
+  "rating": {
+    "value_one": "{{count}} of 5",
+    "value_other": "{{count}} of 5"
+  }
+}

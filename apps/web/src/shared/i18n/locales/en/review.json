@@ -1,0 +1,28 @@
+{
+  "card": {
+    "original": "{{date}}",
+    "translated": "{{date}} · translated"
+  },
+  "form": {
+    "label": "Review form",
+    "rating": "Rating",
+    "text": "Your review",
+    "placeholder": "What you liked, what was missing",
+    "turnstile": "Cloudflare Turnstile check",
+    "submit": "Send for moderation",
+    "submitting": "Sending…"
+  },
+  "errors": {
+    "ratingMissing": "Give a rating from 1 to 5.",
+    "textTooShort_one": "Write at least {{count}} character.",
+    "textTooShort_other": "Write at least {{count}} characters.",
+    "textTooLong_one": "Keep the review to {{count}} character.",
+    "textTooLong_other": "Keep the review to {{count}} characters.",
+    "failed": "The review could not be sent. Please try again."
+  },
+  "sent": {
+    "title": "Thank you for your review",
+    "text": "It goes to a moderator and appears on the site once approved. We will show it in both Russian and English.",
+    "again": "Write another"
+  }
+}
