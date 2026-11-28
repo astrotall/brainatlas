@@ -1,0 +1,19 @@
+{
+  "line": {
+    "home": "Neuroctivity · Learn the brain through biology and scientific data",
+    "page": "Neuroctivity · Neuroscience through biology and scientific data"
+  },
+  "about": "The 3D atlas is built on FreeSurfer data. License notices are kept inside the atlas.",
+  "licenses": "Licenses",
+  "up": {
+    "home": "Back to top ↑",
+    "page": "Home ↑"
+  },
+  "visits": {
+    "label": "Visitors",
+    "today": "Today",
+    "total": "Total",
+    "unknown": "—",
+    "note": "Unique visitors, approximate. No cookies, no IP stored."
+  }
+}

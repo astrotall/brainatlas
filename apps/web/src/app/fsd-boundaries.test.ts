@@ -16,7 +16,14 @@ interface ImportCase {
   symbol: string;
 }
 
-const eslint = new ESLint({ cwd: process.cwd(), flags: ['unstable_native_nodejs_ts_config'] });
+const eslint = new ESLint({
+  cwd: process.cwd(),
+  flags: ['unstable_native_nodejs_ts_config'],
+  overrideConfig: {
+    languageOptions: { parserOptions: { projectService: false } },
+    rules: { '@typescript-eslint/no-deprecated': 'off' },
+  },
+});
 
 const countBoundaryErrors = async ({ file, source, symbol }: ImportCase): Promise<number> => {
   const code = `import { ${symbol} } from '${source}';\n\nexport const probe = ${symbol};\n`;

@@ -1,0 +1,39 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { ResourceGroup } from './resource-group';
+
+const meta = {
+  title: 'screens/home/ResourceGroup',
+  component: ResourceGroup,
+  args: {
+    title: 'Атласы и базы данных',
+    tag: 'START HERE',
+    links: [
+      {
+        id: 'allen',
+        label: 'Allen Human Brain Atlas',
+        href: 'https://human.brain-map.org/',
+        description: 'Экспрессия генов, МРТ и инструменты просмотра данных.',
+      },
+      {
+        id: 'brainfacts',
+        label: 'BrainFacts.org',
+        href: 'https://www.brainfacts.org/',
+        description: 'Объяснения по анатомии, функциям и методам нейронауки.',
+      },
+      { id: 'pubmed', label: 'PubMed', href: 'https://pubmed.ncbi.nlm.nih.gov/' },
+    ],
+  },
+  decorators: [
+    (Story) => (
+      <div className="max-w-xl p-12">
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof ResourceGroup>;
+
+export default meta;
+
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};

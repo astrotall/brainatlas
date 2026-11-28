@@ -85,13 +85,21 @@ export default defineConfig(
     'public/**',
     'next-env.d.ts',
     'src/shared/api/generated/**',
+    'storybook-static/**',
   ]),
   ...tseslint.configs.recommended,
   nextPlugin.configs['core-web-vitals'],
   reactHooks.configs.flat.recommended,
   {
     files: ['**/*.{ts,tsx}'],
-    rules: { ...strictRules, ...storeSelectorRules },
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      ...strictRules,
+      ...storeSelectorRules,
+      '@typescript-eslint/no-deprecated': 'error',
+    },
   },
   {
     files: ['src/**/*.{ts,tsx}', 'app/**/*.{ts,tsx}'],
@@ -126,6 +134,10 @@ export default defineConfig(
         },
       ],
     },
+  },
+  {
+    files: ['src/app/ui/root-layout.tsx'],
+    rules: { '@next/next/no-sync-scripts': 'off' },
   },
   {
     files: ['**/*.test.ts'],

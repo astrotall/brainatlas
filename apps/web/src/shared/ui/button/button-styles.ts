@@ -1,0 +1,39 @@
+import { classNames } from '@/shared/lib';
+
+export const BUTTON_VARIANT = {
+  PRIMARY: 'primary',
+  OUTLINE: 'outline',
+  GHOST: 'ghost',
+} as const;
+
+export type ButtonVariant = (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+
+export const BUTTON_SIZE = {
+  MEDIUM: 'medium',
+  SMALL: 'small',
+} as const;
+
+export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
+
+const BASE =
+  'inline-flex cursor-pointer items-center justify-center gap-2 rounded-full font-bold transition-opacity disabled:cursor-not-allowed disabled:opacity-50';
+
+const VARIANT_CLASS: Readonly<Record<ButtonVariant, string>> = {
+  [BUTTON_VARIANT.PRIMARY]: 'border-0 bg-accent text-on-accent hover:opacity-90',
+  [BUTTON_VARIANT.OUTLINE]: 'border border-line bg-transparent text-ink hover:bg-card',
+  [BUTTON_VARIANT.GHOST]:
+    'border-0 bg-transparent px-0 text-ink underline underline-offset-5 hover:no-underline',
+};
+
+const SIZE_CLASS: Readonly<Record<ButtonSize, string>> = {
+  [BUTTON_SIZE.MEDIUM]: 'min-h-13 px-7 text-body',
+  [BUTTON_SIZE.SMALL]: 'min-h-11 px-4 text-fine',
+};
+
+export interface ButtonStyleOptions {
+  variant: ButtonVariant;
+  size: ButtonSize;
+}
+
+export const buttonClassName = ({ variant, size }: ButtonStyleOptions): string =>
+  classNames(BASE, SIZE_CLASS[size], VARIANT_CLASS[variant]);

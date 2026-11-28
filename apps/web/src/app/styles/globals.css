@@ -1,1 +1,117 @@
 @import 'tailwindcss' source('../..');
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --page: #f5f6fb;
+  --ink: #0b0d1e;
+  --muted: #4a5072;
+  --line: #d9dceb;
+  --card: #ffffff;
+  --accent: #0b0d1e;
+  --on-accent: #f5f6fb;
+  --brand-red: #d6264a;
+  --brand-amber: #c98200;
+  --brand-green: #0e9f6e;
+  --brand-blue: #2f5bff;
+  --brand-violet: #8b3dff;
+}
+
+.dark {
+  --page: #07080f;
+  --ink: #f1f3ff;
+  --muted: #9aa0c0;
+  --line: #1e2238;
+  --card: #0e1020;
+  --accent: #edefff;
+  --on-accent: #07080f;
+  --brand-red: #ff4f6d;
+  --brand-amber: #ffc53d;
+  --brand-green: #34d399;
+  --brand-blue: #4c7dff;
+  --brand-violet: #b56cff;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-card: var(--card);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-brand-red: var(--brand-red);
+  --color-brand-amber: var(--brand-amber);
+  --color-brand-green: var(--brand-green);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-violet: var(--brand-violet);
+  --font-sans: var(--font-manrope), system-ui, sans-serif;
+}
+
+@theme {
+  --color-logo-red: #ff4f6d;
+  --color-logo-amber: #ffc53d;
+  --color-logo-green: #34d399;
+  --color-logo-blue: #4c7dff;
+  --color-logo-violet: #b56cff;
+
+  --text-giant: 7.5rem;
+  --text-giant--line-height: 1;
+  --text-giant-sm: 5rem;
+  --text-giant-sm--line-height: 1;
+  --text-display: 4rem;
+  --text-display--line-height: 1.02;
+  --text-display-sm: 2.5rem;
+  --text-display-sm--line-height: 1.02;
+  --text-title: 3rem;
+  --text-title--line-height: 1.04;
+  --text-title-sm: 2rem;
+  --text-title-sm--line-height: 1.04;
+  --text-heading-lg: 1.75rem;
+  --text-heading-lg--line-height: 1.15;
+  --text-heading-md: 1.5rem;
+  --text-heading-md--line-height: 1.2;
+  --text-heading: 1.375rem;
+  --text-heading--line-height: 1.2;
+  --text-lead: 1.1875rem;
+  --text-lead--line-height: 1.6;
+  --text-lead-sm: 1.0625rem;
+  --text-lead-sm--line-height: 1.6;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-nav: 0.9375rem;
+  --text-nav--line-height: 1.4;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.6;
+  --text-fine: 0.8125rem;
+  --text-fine--line-height: 1.6;
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1.15;
+  --text-stat: 4rem;
+  --text-stat--line-height: 1;
+  --text-stat-sm: 2.75rem;
+  --text-stat-sm--line-height: 1;
+
+  --tracking-display: -0.045em;
+  --tracking-title: -0.04em;
+  --tracking-heading: -0.02em;
+
+  --radius-panel: 0.375rem;
+
+  --container-content: 73.75rem;
+  --container-heading: 51.25rem;
+  --container-intro: 37.5rem;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-page);
+    color: var(--color-ink);
+  }
+
+  :where(a, button, input, textarea, select):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+}

@@ -11,6 +11,8 @@
     "dev": "turbo run dev",
     "dev:web": "turbo run dev --filter=@neuroctivity/web",
     "build": "turbo run build",
+    "storybook": "turbo run storybook",
+    "build-storybook": "turbo run build-storybook",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "fsd": "turbo run fsd",

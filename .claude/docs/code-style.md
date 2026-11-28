@@ -103,9 +103,9 @@ export const ReviewCard = ({ review, onReport }: ReviewCardProps): ReactNode => 
   }, [review.id, onReport]);
 
   return (
-    <article className="rounded-3xl bg-surface p-4 dark:bg-surface-dark">
-      <p className="text-base text-foreground dark:text-foreground-dark">{review.text}</p>
-      <button type="button" className="text-sm text-muted" onClick={handleReport}>
+    <article className="rounded-panel border border-line bg-card p-6">
+      <p className="text-body text-ink">{review.text}</p>
+      <button type="button" className="text-small text-muted" onClick={handleReport}>
         {t('actions.report')}
       </button>
     </article>
@@ -156,12 +156,19 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 ## Styling
 
 - Tailwind utility classes only. Inline `style` objects only where Tailwind cannot express it.
-- All colours, spacing, radii and font sizes come from the Tailwind theme tokens (defined in
-  `src/app/styles/globals.css` with `@theme` from BRA-3). Never a raw hex value or a raw pixel
-  number in a component.
-- Dark mode is supported by every component from the moment it is written, via `dark:`. There is
-  no retrofit pass. The theme is applied before first paint so there is no flash (see
-  `state-management.md`).
+- All colours, font sizes, radii and widths come from the tokens in
+  `src/app/styles/globals.css`. Never a raw hex value or a raw pixel number in a component;
+  spacing uses Tailwind's 4px scale (`p-6`, `gap-2.5`).
+- Colour tokens are semantic and switch with the theme on their own: `bg-page`, `text-ink`,
+  `text-muted`, `border-line`, `bg-card`, `bg-accent`, `text-on-accent`, and `brand-red`,
+  `brand-amber`, `brand-green`, `brand-blue`, `brand-violet`. A component written with them works
+  in both themes, so `dark:` is only for the rare case a token cannot express. `logo-*` colours are
+  the same in both themes on purpose. A new colour is a new token in both `:root` and `.dark`.
+- Type sizes are tokens too: `text-display`, `text-title`, `text-heading-lg`, `text-heading-md`,
+  `text-heading`, `text-lead`, `text-body`, `text-nav`, `text-small`, `text-fine`, `text-caption`,
+  `text-stat` (with `-sm` variants for narrow screens), plus `tracking-display`, `tracking-title`,
+  `tracking-heading`, `rounded-panel`, `max-w-content`, `max-w-heading`, `max-w-intro`.
+- The theme is applied before first paint so there is no flash (see `state-management.md`).
 - Tailwind scans only `src/` (`@import 'tailwindcss' source('../..')`); the legacy HTML in
   `public/` is not scanned and carries its own styles.
 
@@ -182,6 +189,9 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 ## Async and errors
 
 - `async/await`, never raw `.then()` chains.
+- No deprecated APIs. ESLint runs with type information (`projectService`) so
+  `@typescript-eslint/no-deprecated` can see `@deprecated` tags in every dependency's types, React's
+  included; a deprecated call fails the lint like any other error.
 - Never swallow an error. Either surface it to the visitor through a translated message or
   rethrow it so a boundary handles it.
 - Errors thrown by the API layer are typed application errors, not raw fetch failures.
@@ -191,11 +201,40 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 
 ## Testing
 
-- Vitest, `*.test.ts` next to the code it protects.
+- Vitest, next to the code it protects: `*.test.ts` runs in node, `*.test.tsx` in jsdom with
+  Testing Library and `@testing-library/user-event`. Query by role and accessible name, the way a
+  visitor or a screen reader finds the element; a test that needs a `data-testid` is a sign the
+  markup is not accessible.
+- Components are tested only when they hold behaviour worth protecting (a choice, a toggle, a
+  stored value, a fallback); pure layout is checked in Storybook instead.
 - Config and routing invariants (public surface, legacy URLs, pinned checksums, storage keys) are
   tested against the real files, not mocks.
 - Zod schemas covering API responses have a test with a realistic fixture.
 - Snapshot tests are not used.
+
+## Storybook
+
+- Every component in `shared/ui`, and every feature and widget with UI, has a `*.stories.tsx`
+  next to it. Stories use Storybook's default export (`export default meta`), the one other place
+  a default export is allowed.
+- Story args and test fixtures may hold sample copy as literals: they never ship. Shipped
+  components still take every string from a locale file.
+- The toolbar switches theme and language through the real stores, so a story shows exactly what
+  the site renders. The a11y addon's panel lists accessibility violations for the open story; check
+  it for every new component.
+
+## `shared/ui`
+
+- Components there know nothing about translations, stores or routes: text, state and handlers
+  come in as props. They hold no hooks, so they render in Server and Client Components alike.
+- Icons live in one file, `shared/ui/icon/icons.tsx`: each SVG is an entry in `ICON_SHAPES`, and
+  `<Icon name={ICON.STAR} />` draws it with `currentColor`, so size and colour come from classes.
+  A new icon is a new `ICON` name plus its shape there, not a new component file. Icons are
+  decorative (`aria-hidden`); the control around them carries the accessible name. The logo and
+  illustrations such as the 404 rings are not icons and stay with their components.
+- Links render a plain `<a>`. Every destination today is a legacy HTML page or an in-page anchor,
+  which `next/link` client navigation would break; switch a link to `next/link` only once its
+  target is a Next.js route.
 
 ## Before you finish
 

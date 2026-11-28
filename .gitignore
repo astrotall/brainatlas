@@ -7,6 +7,7 @@ coverage/
 .next/
 out/
 .turbo/
+storybook-static/
 next-env.d.ts
 
 .venv/

@@ -43,12 +43,13 @@ Do not revisit these without an explicit instruction from the user.
 | Task runner     | Turborepo (`turbo.json`), run through the root `package.json` scripts                                                           |
 | Framework       | Next.js App Router, React, Server Components by default                                                                         |
 | Language        | TypeScript, `strict: true`. Never JavaScript.                                                                                   |
-| Styling         | Tailwind CSS v4 (tokens arrive with BRA-3)                                                                                      |
+| Styling         | Tailwind CSS v4; design tokens in `src/app/styles/globals.css`, Manrope through `next/font`                                     |
 | Server state    | TanStack Query (provider and first query arrive with BRA-9)                                                                     |
-| Client state    | Zustand (first store arrives with BRA-3)                                                                                        |
+| Client state    | Zustand (theme and language stores in `features/switch-theme`, `features/switch-language`)                                      |
 | Validation      | Zod at every external boundary: API responses, `localStorage`, URL params                                                       |
-| i18n            | i18next + react-i18next, `ru` + `en` (set up with BRA-3)                                                                        |
-| Tests           | Vitest                                                                                                                          |
+| i18n            | i18next + react-i18next, `ru` + `en`, set up in `src/shared/i18n`                                                               |
+| Tests           | Vitest; Testing Library + jsdom for `*.test.tsx`                                                                                |
+| Components      | `src/shared/ui`, documented in Storybook (`@storybook/nextjs-vite`, a11y addon)                                                 |
 | Backend         | Python 3.12, FastAPI, pydantic-settings, upstash-redis, httpx, uv (locked), ruff, mypy strict, import-linter, pytest, fakeredis |
 
 ## Repository layout
@@ -64,7 +65,7 @@ Do not revisit these without an explicit instruction from the user.
 │   ├── web/                     @neuroctivity/web — the site
 │   │   ├── app/                 Next.js route files only (thin re-exports)
 │   │   ├── src/                 Feature-Sliced Design: app, screens, widgets, features, entities, shared
-│   │   ├── public/              Published as-is at the site root (exactly seven files)
+│   │   ├── public/              Published as-is at the site root (the registered files only)
 │   │   └── next.config.ts, eslint.config.ts, steiger.config.ts, tsconfig.json, vitest.config.ts
 │   └── api/                     @neuroctivity/backend — the Python API
 │       ├── api/index.py         One Python Vercel Function: `app = create_app()`
@@ -93,7 +94,8 @@ deployment is reported as unverified.
 
 ## Public surface
 
-`public/` holds exactly the seven legacy files; anything else in the repository is a 404. The
+`public/` holds the seven legacy files plus `theme-init.js`, each registered in `PUBLIC_FILE`;
+anything else in the repository is a 404. The
 short URLs Netlify used to serve (`/index`, `/workbook`, `/kira`, `/mozg-3d-atlas-2`) and `/` are
 Next.js rewrites defined once in `src/shared/config/routes.ts`, next to the `/api/*` rewrite to the
 Python function and the dev-only proxy to `make run`. Security headers and cache rules
@@ -109,6 +111,8 @@ pnpm install          # every workspace package, and the git hooks
 pnpm dev              # site on http://localhost:3000 and API on http://127.0.0.1:8000, together
 pnpm dev:web          # the site alone
 pnpm build
+pnpm storybook        # component catalogue on http://localhost:6006
+pnpm build-storybook  # static Storybook build, run in CI
 pnpm run ci           # typecheck + lint + FSD structure + API types check + tests, then format check
 pnpm backend:gate         # the Python gate: make check test coverage-gate
 pnpm backend:openapi      # regenerate .claude/backend/openapi.json after an API change
@@ -173,7 +177,9 @@ These override any default behaviour.
    a new one.
 10. **Never run git commands that write.** No commits, pushes, branches or PRs, and no
     `git add`, `git mv` or `git rm`: use plain `mv` and `rm`, rename detection works at commit
-    time.
+    time. When the user explicitly asks for commits, follow `CONTRIBUTING.md` → "Clean
+    history": one logical change per commit, ordered by dependency, each one passing on its own
+    (check with `git rebase --exec`) before anything is pushed.
 11. **Docs ship with the change.** A change that alters a decision, a pattern, a tool, a command or
     the layout updates the doc that describes it in the same change — never as a follow-up. See
     "Keeping the docs current".

@@ -5,6 +5,7 @@ node_modules/
 .next/
 out/
 .turbo/
+storybook-static/
 coverage/
 next-env.d.ts
 pnpm-lock.yaml
