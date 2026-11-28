@@ -1,9 +1,10 @@
-public/
-src/shared/api/generated/
+apps/web/public/
+apps/web/src/shared/api/generated/
 .claude/backend/openapi.json
 node_modules/
 .next/
 out/
+.turbo/
 coverage/
 next-env.d.ts
 pnpm-lock.yaml

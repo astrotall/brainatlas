@@ -21,7 +21,7 @@ jobs:
 
       - name: No JavaScript in source (TypeScript-only rule)
         run: |
-          matches=$(git ls-files '*.js' '*.jsx' '*.mjs' '*.cjs' ':!:public/**')
+          matches=$(git ls-files '*.js' '*.jsx' '*.mjs' '*.cjs' ':!:apps/web/public/**')
           if [ -n "$matches" ]; then
             echo "::error::JavaScript files found in source. This repo is TypeScript-only."
             echo "$matches"
@@ -44,6 +44,9 @@ jobs:
       - name: Lint (FSD boundaries + strict TS + complexity)
         run: pnpm lint
 
+      - name: FSD structure (Steiger)
+        run: pnpm fsd
+
       - name: Format check (Prettier)
         run: pnpm format:check
 
@@ -59,13 +62,16 @@ jobs:
   backend:
     name: Backend (format, lint, mypy strict, import-linter, dead code, tests, coverage)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
     steps:
       - uses: actions/checkout@v4
 
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
+          cache-dependency-glob: apps/backend/uv.lock
 
       - name: Install
         run: make install
@@ -82,13 +88,16 @@ jobs:
   backend-audit:
     name: Backend dependency audit (pip-audit)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
     steps:
       - uses: actions/checkout@v4
 
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           enable-cache: true
-          cache-dependency-glob: uv.lock
+          cache-dependency-glob: apps/backend/uv.lock
 
       - name: Audit locked dependencies for known vulnerabilities
         run: make audit

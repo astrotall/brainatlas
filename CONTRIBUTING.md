@@ -126,27 +126,30 @@ own footer line, and comma-separate them in the PR title: `(BRA-6, BRA-7)`.
 Some files drift apart silently. Change them together:
 
 - **Any endpoint, request or response field, status code, error code or field reason** → the
-  FastAPI models and routes, `.claude/backend/openapi.json` (`make openapi`), the generated
-  types in `src/shared/api/generated` (`pnpm api:generate`) **and**
+  FastAPI models and routes, `.claude/backend/openapi.json` (`pnpm backend:openapi`), the generated
+  types in `apps/web/src/shared/api/generated` (`pnpm api:generate`) **and**
   [`.claude/backend/api-contract.md`](.claude/backend/api-contract.md), in the same change. CI
   fails when the schema or the types drift from the code.
-- **A route, published file or storage key** → `src/shared/config` and its tests. A URL that was
+- **A route, published file or storage key** → `apps/web/src/shared/config` and its tests. A URL that was
   public stays served.
 - **An i18n key** → both `ru` and `en`. A key that exists in only one locale is a bug.
 - **A change to the atlas** (BRA-5 only) → the file and its pinned `ATLAS_SHA256`.
 - **A decision on an open question** → recorded under `.claude/`, not just in chat.
+- **A new or changed decision, pattern, tool, command or folder** → the doc that describes it.
+  [`CLAUDE.md` → "Keeping the docs current"](CLAUDE.md#keeping-the-docs-current) maps each kind of
+  change to its doc. A PR whose docs still describe the old state is not ready for review.
 
 ## Pull requests
 
-Run the gate locally before pushing — CI runs the same commands:
+Run the gate locally before pushing, from the repo root — CI runs the same commands:
 
 ```bash
-pnpm run ci                    # typecheck + lint (FSD boundaries + strict rules) + format check + tests
-pnpm build                     # every route must be static (○)
-make check test coverage-gate  # when anything Python changed
+pnpm run ci     # typecheck + lint (FSD boundaries + strict rules) + FSD structure + API types + tests + format check
+pnpm build      # every route must be static (○)
+pnpm backend:gate   # when anything Python changed: make check test coverage-gate in apps/backend
 ```
 
-`pnpm format` and `make fix` fix anything auto-fixable.
+`pnpm format` and `make fix` (in `apps/backend`) fix anything auto-fixable.
 
 The PR title is the commit subject plus the Jira key at the end:
 `chore(infra): scaffold the Next.js app and serve the legacy pages from public (BRA-1)`.
@@ -161,7 +164,7 @@ What changes and why. A before/after screenshot if the UI changed.
 What you checked by hand, and what could not be verified locally (anything Vercel-only).
 
 ## Checks
-pnpm run ci, pnpm build, make check test coverage-gate — with their results.
+pnpm run ci, pnpm build, pnpm backend:gate — with their results.
 
 Closes https://astrotall.atlassian.net/browse/BRA-<n>
 ```
@@ -175,12 +178,33 @@ Nothing else is needed from a fresh clone.
 
 **What `pre-commit` runs.**
 
-- Always: `pnpm run ci` — typecheck, lint, format check, tests.
-- Only when the staged files touch `api/`, `backend/`, `pyproject.toml`, `uv.lock`,
-  `.python-version`, `Makefile` or `.claude/backend/openapi.json`: `make check test coverage-gate`. A frontend developer without
-  Python installed is not blocked by the backend gate.
+- Always: `pnpm run ci` — typecheck, lint, FSD structure (Steiger), API types, tests, format check.
+- Only when the staged files touch `apps/backend/` or `.claude/backend/openapi.json`:
+  `make -C apps/backend check test coverage-gate`. A frontend developer without Python installed is
+  not blocked by the backend gate.
 
 If either is red, the commit is blocked.
+
+Before those, a **docs reminder**: when the staged files touch a config — any `package.json`,
+`turbo.json`, `pnpm-workspace.yaml`, `commitlint.config.ts`, `.husky/`, `.github/workflows/`, the
+web app's ESLint, Steiger, Next, Vitest or TypeScript config, or the backend's `pyproject.toml` or
+`Makefile` — and no doc (`CLAUDE.md`, `CONTRIBUTING.md`, `README.md`, `.claude/**/*.md`) is
+staged, the hook prints a warning naming them. It never blocks: a version bump needs no doc, and
+only you can tell. If the change alters a tool, command, pattern or layout, update the doc that
+[`CLAUDE.md` → "Keeping the docs current"](CLAUDE.md#keeping-the-docs-current) maps it to.
+
+**What `commit-msg` runs.** commitlint with `commitlint.config.ts`: the Conventional Commits
+preset, the types and scopes above, a header of at most 72 characters, and the Jira key rules —
+no key in the subject, and a key in the body or footer stands alone on its line as `BRA-<number>`.
+The key itself is optional, for the trivia that has no task. Merge commits are skipped.
+
+**Committing from an IDE or a GUI client.** Those apps do not load your shell profile, so the hook
+may not find `pnpm` and fails with `command not found` (code 127). Add the directory that holds
+`pnpm` to `~/.config/husky/init.sh`, which Husky sources before every hook:
+
+```sh
+export PATH="/opt/homebrew/bin:$PATH"
+```
 
 **Bypass.** `git commit --no-verify` (`-n`) skips the hook. CI still runs the same gate on the PR,
 so a bypass only defers the failure.
@@ -191,17 +215,18 @@ Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Each job name
 status check on `main`:
 
 - **Frontend (strict)** — a "no JavaScript in source" guard (any tracked `*.js`, `*.jsx`, `*.mjs`
-  or `*.cjs` outside `public/` fails; there are no exceptions today), `tsc`, ESLint (FSD layer
-  boundaries, strict TypeScript and complexity limits, `--max-warnings 0`), a Prettier check,
+  or `*.cjs` outside `apps/web/public/` fails; there are no exceptions today), `tsc`, ESLint (FSD layer
+  boundaries, strict TypeScript and complexity limits, `--max-warnings 0`), Steiger (FSD folder
+  structure, `--fail-on-warnings`), a Prettier check,
   `pnpm api:check` (the generated API types match `.claude/backend/openapi.json`), the Vitest
   suite (public surface, legacy URLs, API rewrites and the dev-only proxy, atlas checksum, storage
   keys, a type-level check of the generated API types) and `next build`, which fails if any route
-  becomes dynamic. `src/shared/api/generated/` is excluded from ESLint and Prettier.
-- **Backend** — `make check` (a guard that rejects `# type: ignore` / `# noqa` suppressions, the
+  becomes dynamic. `apps/web/src/shared/api/generated/` is excluded from ESLint and Prettier.
+- **Backend** — run in `apps/backend`: `make check` (a guard that rejects `# type: ignore` / `# noqa` suppressions, the
   OpenAPI drift check, Ruff
   format check, Ruff lint with the complexity budget, mypy strict, import-linter layering
   contracts, vulture dead-code scan), `make test` and `make coverage-gate` (coverage floors).
-- **Backend dependency audit** — `make audit`, a pip-audit of the locked dependencies.
+- **Backend dependency audit** — `make audit` in `apps/backend`, a pip-audit of the locked dependencies.
 - **Secret scan** — gitleaks over the full git history, pinned by version and checksum,
   configured by `.gitleaks.toml`.
 

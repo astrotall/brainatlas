@@ -21,7 +21,8 @@ Do not revisit these without an explicit instruction from the user.
 | ------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Hosting       | Vercel Hobby                                                                                         | Usage limits: **no per-request SSR.** Every page is statically generated; the root layout sets `dynamic = 'error'`. |
 | Frontend      | Next.js App Router, static                                                                           | Default `next build` output (not `output: 'export'`): rewrites and the Python functions need the Vercel runtime.    |
-| Backend       | FastAPI in the root `api/` folder (Python Vercel Functions), same origin                             | No CORS, no second domain. One function, `api/index.py`; `next.config.ts` rewrites all of `/api/*` to it.           |
+| Monorepo      | pnpm workspace + Turborepo: `apps/web` (Next.js) and `apps/backend` (FastAPI)                        | Each app owns its config and tooling. Vercel deployment for this layout is not decided yet (see "Deployment").      |
+| Backend       | FastAPI in `apps/backend` (Python Vercel Function in `apps/backend/api/`), same origin               | No CORS, no second domain. One function, `api/index.py`; `next.config.ts` rewrites all of `/api/*` to it.           |
 | API contract  | OpenAPI generated from the Pydantic models, committed as `.claude/backend/openapi.json`              | `make openapi` + `pnpm api:generate` after any API change; CI fails on drift. One error envelope for every error.   |
 | API docs      | `/api/docs` only locally (`make run`), never on Vercel                                               | Swagger UI needs a CDN the CSP blocks; the CSP is not loosened. `/api/openapi.json` is served everywhere.           |
 | Storage       | Upstash Redis is the single store                                                                    | No second database. Anything that needs persistence goes through a Redis port.                                      |
@@ -38,7 +39,8 @@ Do not revisit these without an explicit instruction from the user.
 
 | Concern         | Tool                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Package manager | pnpm (version pinned in `package.json` → `packageManager`)                                                                      |
+| Package manager | pnpm workspaces (version pinned in the root `package.json` → `packageManager`)                                                  |
+| Task runner     | Turborepo (`turbo.json`), run through the root `package.json` scripts                                                           |
 | Framework       | Next.js App Router, React, Server Components by default                                                                         |
 | Language        | TypeScript, `strict: true`. Never JavaScript.                                                                                   |
 | Styling         | Tailwind CSS v4 (tokens arrive with BRA-3)                                                                                      |
@@ -57,21 +59,36 @@ Do not revisit these without an explicit instruction from the user.
 │   ├── docs/              Frontend guides (FSD, code style, state, i18n)
 │   ├── backend/           Backend engineering + testing guides, API contract
 │   └── skills/            Repo skills (edge-case-bug-hunting)
-├── app/                   Next.js route files only (thin re-exports)
-├── src/                   Feature-Sliced Design: app, screens, widgets, features, entities, shared
-├── public/                Published as-is at the site root (exactly seven files)
-├── api/                   One Python Vercel Function: `api/index.py`, `app = create_app()`
-├── backend/
-│   ├── src/neuroctivity/  domain / application / infrastructure / transport, main.py
-│   └── tests/
-├── pyproject.toml, uv.lock, .python-version, Makefile   Python project (repo root, see below)
-└── next.config.ts, eslint.config.ts, tsconfig.json, vitest.config.ts
+├── apps/
+│   ├── web/                     @neuroctivity/web — the site
+│   │   ├── app/                 Next.js route files only (thin re-exports)
+│   │   ├── src/                 Feature-Sliced Design: app, screens, widgets, features, entities, shared
+│   │   ├── public/              Published as-is at the site root (exactly seven files)
+│   │   └── next.config.ts, eslint.config.ts, steiger.config.ts, tsconfig.json, vitest.config.ts
+│   └── api/                     @neuroctivity/backend — the Python API
+│       ├── api/index.py         One Python Vercel Function: `app = create_app()`
+│       ├── src/neuroctivity/    domain / application / infrastructure / transport, main.py
+│       ├── tests/
+│       └── pyproject.toml, uv.lock, .python-version, Makefile, package.json (make wrappers)
+├── package.json, pnpm-workspace.yaml, turbo.json   workspace root: turbo, husky, commitlint, prettier
+└── commitlint.config.ts, .husky/, .github/
 ```
 
-The Python project files sit at the repo root on purpose: Vercel's Python builder looks for
-`pyproject.toml` and `uv.lock` by walking up from the entrypoint in `api/` to the repo root, then
-runs `uv sync --frozen --no-dev --no-editable`, which installs `neuroctivity` and its locked
-dependencies into the function. A `pyproject.toml` inside `backend/` would not be found.
+**Paths in the guides.** Frontend paths (`src/…`, `app/…`, `public/…`, `next.config.ts`) are
+relative to `apps/web/`. Backend paths (`api/…`, `src/neuroctivity/…`, `tests/…`, `Makefile`) are
+relative to `apps/backend/`, and every `make` target runs there. `.claude/…` is always the repo root.
+
+The two apps meet in two places only: the OpenAPI contract (`.claude/backend/openapi.json`, written
+by `make openapi`, read by `pnpm api:generate`) and `apps/web/src/shared/config/api-rewrites.test.ts`,
+which reads `apps/backend` to keep the function path and the rewrite parameters in step.
+
+## Deployment
+
+Not wired for the monorepo yet. The site and the API used to share the repo root, which is what
+let one Vercel project build the Next.js app and the `api/index.py` function together. With the
+apps in `apps/web` and `apps/backend`, keeping one origin needs Vercel Services (Beta) or another
+decision; until it is made, the current Vercel project cannot build `main`. Anything about
+deployment is reported as unverified.
 
 ## Public surface
 
@@ -84,20 +101,23 @@ the security headers guide).
 
 ## Running
 
-```bash
-pnpm install          # also installs the git hooks
-pnpm dev              # http://localhost:3000
-pnpm build && pnpm start
-pnpm run ci           # typecheck + lint + format check + tests
+From the repo root:
 
-make install          # Python 3.12 via uv
-make check test coverage-gate
-make run              # FastAPI on http://127.0.0.1:8000/api/health, docs at /api/docs
-make openapi          # regenerate .claude/backend/openapi.json after an API change
-pnpm api:generate     # regenerate src/shared/api/generated from it
+```bash
+pnpm install          # every workspace package, and the git hooks
+pnpm dev              # site on http://localhost:3000 and API on http://127.0.0.1:8000, together
+pnpm dev:web          # the site alone
+pnpm build
+pnpm run ci           # typecheck + lint + FSD structure + API types check + tests, then format check
+pnpm backend:gate         # the Python gate: make check test coverage-gate
+pnpm backend:openapi      # regenerate .claude/backend/openapi.json after an API change
+pnpm api:generate     # regenerate apps/web/src/shared/api/generated from it
 ```
 
-`pnpm dev` proxies `/api/*` to `make run`, so run both when the site calls the API.
+Inside `apps/backend` the `make` targets work as before: `make install` (Python 3.12 via uv),
+`make check test coverage-gate`, `make run` (docs at `/api/docs`), `make openapi`, `make fix`.
+
+The site's dev server proxies `/api/*` to the API's, so `pnpm dev` starts both.
 
 ## Detailed guides
 
@@ -149,6 +169,9 @@ These override any default behaviour.
 10. **Never run git commands that write.** No commits, pushes, branches or PRs, and no
     `git add`, `git mv` or `git rm`: use plain `mv` and `rm`, rename detection works at commit
     time.
+11. **Docs ship with the change.** A change that alters a decision, a pattern, a tool, a command or
+    the layout updates the doc that describes it in the same change — never as a follow-up. See
+    "Keeping the docs current".
 
 ## Workflow expectations
 
@@ -161,8 +184,8 @@ Before implementing, estimate the size:
   approval.
 
 After implementing, verify: `pnpm run ci` is green (it includes `pnpm api:check`), `pnpm build` shows every route as static
-(`○`), `make check test coverage-gate` is green when Python changed, no duplicated logic, and no
-unrelated files were modified. Anything that can only be verified on Vercel is reported as
+(`○`), `make check test coverage-gate` is green when Python changed, no duplicated logic, no
+unrelated files were modified, and every doc the change makes stale is updated. Anything that can only be verified on Vercel is reported as
 unverified, never claimed.
 
 When the change adds or alters real behaviour — a rewrite, an endpoint, a validation rule, the
@@ -171,3 +194,38 @@ review state machine, a store action, a form, a parser, anything with branches �
 just touched before treating the work as done. Derive the boundary and failure cases, not the
 happy path, and either fix what it surfaces or report it. Skip it only for changes with no logic:
 docs, formatting, renames, pure config.
+
+## Keeping the docs current
+
+`CLAUDE.md`, `.claude/` and `CONTRIBUTING.md` are how the next person, or the next Claude session,
+learns how this repo works. A doc that disagrees with the code is worse than no doc: it is followed.
+So a change is not done while a doc it affects still describes the old state.
+
+Before finishing, go through the table and update every row your change touches:
+
+| If the change…                                                                                   | Update                                                                                                        |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| alters a locked decision (hosting, storage, routing, monorepo, auth…)                            | "Locked architectural decisions" here — only on the user's explicit instruction — and the guide behind it     |
+| adds, removes or replaces a library or tool, in any `package.json` or `pyproject.toml`           | "Stack" here; `CONTRIBUTING.md` → "What CI checks" if CI runs it                                              |
+| adds, moves or renames an app, a package or a top-level folder                                   | "Repository layout" here, `README.md` → "Development"                                                         |
+| adds, renames or changes a command (`package.json` scripts, `turbo.json`, `Makefile`)            | "Running" here, `README.md`, `CONTRIBUTING.md` → "Pull requests"                                              |
+| introduces a pattern or a convention, or retires one                                             | the guide that owns it in `.claude/docs/` (frontend) or `.claude/backend/` (backend)                          |
+| changes FSD layers, slices or import rules, `eslint.config.ts` boundaries or `steiger.config.ts` | `.claude/docs/architecture-fsd.md`                                                                            |
+| changes a lint, TypeScript or formatting rule                                                    | `.claude/docs/code-style.md`                                                                                  |
+| changes where state lives, a store, a query key or a storage key                                 | `.claude/docs/state-management.md`                                                                            |
+| changes locales, the i18n library or formatting helpers                                          | `.claude/docs/i18n.md`                                                                                        |
+| changes a header, the CSP, a cache rule or a file in `public/`                                   | `.claude/docs/security-headers.md`                                                                            |
+| changes an endpoint, a field, a status, an error code or a limit                                 | `.claude/backend/openapi.json` (`make openapi`), the generated types (`pnpm api:generate`), `api-contract.md` |
+| changes backend layering, ports, adapters or the test policy                                     | `.claude/backend/engineering-guide.md`, `.claude/backend/testing.md`                                          |
+| changes CI, a git hook or commitlint                                                             | `CONTRIBUTING.md` → "Git hooks" / "What CI checks"                                                            |
+| adds, changes or removes a skill                                                                 | `.claude/skills/README.md`                                                                                    |
+| settles an open question                                                                         | the doc that owned the question, so the answer is not left in chat                                            |
+
+How to write it:
+
+- Edit the existing section. Do not append a changelog or a "recently changed" note; git history
+  keeps that.
+- Record the decision and why, not the diff: what to use, where it goes, what is forbidden.
+- Do not document what the code already states plainly (a function's parameters, a file's
+  contents); document what someone would get wrong without being told.
+- If nothing in the table applies, no doc changes. Say so when you report the work.

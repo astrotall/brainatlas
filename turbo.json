@@ -1,0 +1,39 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": [".prettierrc.json"],
+  "tasks": {
+    "build": {
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
+    "typecheck": {},
+    "lint": {},
+    "fsd": {},
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/backend/api/**",
+        "$TURBO_ROOT$/apps/backend/src/neuroctivity/transport/forwarded_path.py"
+      ]
+    },
+    "api:generate": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.claude/backend/openapi.json"],
+      "outputs": ["src/shared/api/generated/**"]
+    },
+    "api:check": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.claude/backend/openapi.json"]
+    },
+    "openapi": {
+      "cache": false
+    },
+    "gate": {
+      "cache": false
+    },
+    "audit": {
+      "cache": false
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

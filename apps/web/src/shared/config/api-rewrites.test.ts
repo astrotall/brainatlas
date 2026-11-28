@@ -20,6 +20,8 @@ import {
 
 const BASE_URL = 'http://localhost';
 
+const BACKEND_PACKAGE = ['..', 'backend'] as const;
+
 const DEPLOYED_PHASES: readonly string[] = [
   PHASE_PRODUCTION_BUILD,
   'phase-production-server',
@@ -82,7 +84,9 @@ describe('deployed API routing', () => {
   });
 
   it('names a function file that exists, and no other Python file that would become one', async () => {
-    const files = await readdir(join(process.cwd(), 'api'), { recursive: true });
+    const files = await readdir(join(process.cwd(), ...BACKEND_PACKAGE, 'api'), {
+      recursive: true,
+    });
 
     expect(files.filter((file) => file.endsWith('.py'))).toEqual([
       `${API_FUNCTION_PATH.slice(API_PREFIX.length + 1)}.py`,
@@ -91,7 +95,7 @@ describe('deployed API routing', () => {
 
   it('agrees with the backend on the prefix, the parameter and the function path', async () => {
     const source = await readSource(
-      'backend',
+      ...BACKEND_PACKAGE,
       'src',
       'neuroctivity',
       'transport',

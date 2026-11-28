@@ -158,7 +158,7 @@ This project already documents its boundaries — target them first:
   config (`src/shared/config/*.test.ts`).
 - Static-only rendering: any route that reads cookies, headers or search params at request time
   breaks the Vercel Hobby budget; the root `dynamic = 'error'` must keep failing the build.
-- Backend (`backend/`, entrypoints in `api/`): request validation at the FastAPI boundary, the
+- Backend (`apps/backend/src/`, entrypoint in `apps/backend/api/`): request validation at the FastAPI boundary, the
   review state machine (`pending → approved | rejected`, no other transition), rate limiting,
   Turnstile verification, the Telegram moderation webhook, and the untrusted **model-output**
   suite for the translation step — see [`.claude/backend/testing.md`](../../backend/testing.md)

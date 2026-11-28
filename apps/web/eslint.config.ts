@@ -13,12 +13,30 @@ const allowedBelow = (layer: Layer): Layer[] => LAYERS.slice(LAYERS.indexOf(laye
 
 const PUBLIC_API = 'index.ts';
 
-const publicApiOf = (type: string) => ({ to: { element: { type, fileInternalPath: PUBLIC_API } } });
+const ALIAS_IMPORT = '@/**';
+
+const RELATIVE_IMPORT = '.{,.}/**/*';
+
+const publicApiOf = (type: string) => ({
+  to: { element: { type, fileInternalPath: PUBLIC_API } },
+  dependency: { source: ALIAS_IMPORT },
+});
 
 const policy = (from: string, allowed: readonly string[]) => ({
   from: { element: { type: from } },
   allow: allowed.map(publicApiOf),
 });
+
+const sliceInternalPolicies = [
+  {
+    allow: { dependency: { relationship: { to: 'internal' }, source: RELATIVE_IMPORT } },
+  },
+  {
+    disallow: { dependency: { relationship: { to: 'internal' }, source: ALIAS_IMPORT } },
+    message:
+      'Inside a slice or segment, import its own files by relative path. Importing it through its @/ barrel creates a cycle.',
+  },
+];
 
 const strictRules: Linter.RulesRecord = {
   '@typescript-eslint/no-explicit-any': 'error',
@@ -66,7 +84,6 @@ export default defineConfig(
     'node_modules/**',
     'public/**',
     'next-env.d.ts',
-    '.venv/**',
     'src/shared/api/generated/**',
   ]),
   ...tseslint.configs.recommended,
@@ -97,12 +114,14 @@ export default defineConfig(
         'error',
         {
           default: 'disallow',
+          checkInternals: true,
           policies: [
             policy('routes', ['app', 'screens']),
             ...LAYERS.filter((layer) => layer !== 'shared').map((layer) =>
               policy(layer, allowedBelow(layer)),
             ),
             policy('shared', ['shared']),
+            ...sliceInternalPolicies,
           ],
         },
       ],

@@ -1,0 +1,11 @@
+{
+  "name": "@neuroctivity/backend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "make run",
+    "gate": "make check test coverage-gate",
+    "openapi": "make openapi",
+    "audit": "make audit"
+  }
+}

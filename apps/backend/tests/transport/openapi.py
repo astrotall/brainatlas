@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012, Schema
 
-SCHEMA_PATH = Path(__file__).resolve().parents[3] / ".claude" / "backend" / "openapi.json"
+SCHEMA_PATH = Path(__file__).resolve().parents[4] / ".claude" / "backend" / "openapi.json"
 SCHEMA_URI = "urn:neuroctivity:openapi"
 JSON_MEDIA_TYPE = "application/json"
 

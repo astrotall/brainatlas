@@ -4,7 +4,7 @@ Static, bilingual neuroscience learning site for secondary-school students and l
 
 ## Pages
 
-The pages and other public files live in `public/` and are served from the site root exactly as they are.
+The pages and other public files live in `apps/web/public/` and are served from the site root exactly as they are.
 
 - `index.html` — course topics, interactive atlas entry point, and the curated external resource library.
 - `workbook.html` — bilingual searchable topic guide, topic-specific quizzes with explanations, and private local notes with text export.
@@ -13,7 +13,7 @@ The pages and other public files live in `public/` and are served from the site 
 - `LICENSE-freesurfer.txt` — required licence for the modified surface data.
 - `LICENSE-atlas-data.txt` — notices for the other atlas data (MNI152 template, CBIG, three.js).
 
-There is no account system. The API in `api/` accepts visitor reviews (held for moderation) and lists approved ones; the visit counter is planned (see [`.claude/backend/api-contract.md`](.claude/backend/api-contract.md)). The pages do not call it yet. Workbook notes and best quiz scores are stored in the browser's local storage on the learner's device; notes can be exported as a text file. Nothing is sent to a server. The atlas has Three.js, its data and the fonts embedded in the page, so it works offline; the fonts are embedded too (Manrope, SIL OFL 1.1; monospaced labels use the system font), so the site makes no third-party requests at all.
+There is no account system. The API in `apps/backend/` accepts visitor reviews (held for moderation) and lists approved ones; the visit counter is planned (see [`.claude/backend/api-contract.md`](.claude/backend/api-contract.md)). The pages do not call it yet. Workbook notes and best quiz scores are stored in the browser's local storage on the learner's device; notes can be exported as a text file. Nothing is sent to a server. The atlas has Three.js, its data and the fonts embedded in the page, so it works offline; the fonts are embedded too (Manrope, SIL OFL 1.1; monospaced labels use the system font), so the site makes no third-party requests at all.
 
 The brain atlas always uses a dark interface and 3D viewport for consistent contrast. The light/dark theme preference changes the homepage, workbook, and quiz, but does not affect the atlas. The language choice (`RU / EN`) is shared between all pages.
 
@@ -33,30 +33,29 @@ The hero of `index.html` embeds the atlas in an iframe with `?embed=1&mode=p:mem
 
 The site is a [Next.js](https://nextjs.org/) App Router app (TypeScript, Tailwind CSS), statically generated and hosted on Vercel; the API is FastAPI in Python Vercel Functions under `/api`. Requires Node.js 22.18+ with pnpm (the version is pinned in `package.json`), and Python 3.12 with [uv](https://docs.astral.sh/uv/) for the API.
 
-```sh
-pnpm install            # also installs the git hooks
-pnpm dev                # http://localhost:3000
-pnpm build              # every route must be listed as static
-pnpm start              # serves the build on http://localhost:3000
-pnpm run ci             # typecheck + lint + format check + tests
+It is a pnpm workspace run with [Turborepo](https://turborepo.com/): the site is `apps/web`, the API is `apps/backend`. From the repo root:
 
-make install            # Python environment from uv.lock
-make check test coverage-gate
-make run                # API on http://127.0.0.1:8000/api/health, docs at /api/docs
-make openapi            # regenerate the committed OpenAPI schema after an API change
+```sh
+pnpm install            # every package, and the git hooks
+pnpm dev                # site on http://localhost:3000 and API on http://127.0.0.1:8000
+pnpm dev:web            # the site alone
+pnpm build              # every route must be listed as static
+pnpm run ci             # typecheck + lint + FSD structure + API types check + tests + format check
+pnpm backend:gate           # the Python gate (make check test coverage-gate in apps/backend)
+pnpm backend:openapi        # regenerate the committed OpenAPI schema after an API change
 pnpm api:generate       # regenerate the frontend API types from it
 ```
 
-`pnpm dev` forwards `/api/*` to `make run`, so start both when working on anything that calls the API.
+Run `make install` once in `apps/backend` to create the Python environment from `uv.lock`; the other `make` targets (`run`, `check`, `test`, `fix`) work there too. The site's dev server forwards `/api/*` to the API's, so `pnpm dev` starts both.
 
 Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLAUDE.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [`.claude/`](.claude).
 
 ## What is public
 
-Exactly the seven files in `public/`, at the site root. `/` and the short forms `/index`, `/workbook`, `/kira` and `/mozg-3d-atlas-2` are rewrites to the `.html` files, so both forms keep working with their query strings. Everything else in the repository returns 404.
+Exactly the seven files in `apps/web/public/`, at the site root. `/` and the short forms `/index`, `/workbook`, `/kira` and `/mozg-3d-atlas-2` are rewrites to the `.html` files, so both forms keep working with their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 
-Import the repository in Vercel with the **Next.js** framework preset (the import screen may suggest FastAPI because of `pyproject.toml`; choose Next.js) and the default build settings. There is no `vercel.json`. The one Python function, `api/index.py`, is built from the root `pyproject.toml` and `uv.lock`; `next.config.ts` rewrites every `/api/*` path to it. The interactive API docs are not served on Vercel; `/api/openapi.json` is.
+Not set up for the monorepo yet. The site and the API used to share the repository root, which let one Vercel project (Next.js preset, no `vercel.json`) build the site and the `api/index.py` function together. With them in `apps/web` and `apps/backend`, keeping one origin needs Vercel Services or another decision; until then the existing Vercel project cannot build `main`. The interactive API docs are never served on Vercel; `/api/openapi.json` is.
 
 The atlas describes the healthy brain only (anatomy, physiology, neurochemistry) and is not a diagnostic tool. The workbook provides independent practice on concepts relevant to ЕГЭ, GCSE/IGCSE, IB, and AP; it is not an official exam question bank. The external research links are third-party resources. Their content, access requirements, and age suitability are set by their respective publishers; advanced papers should be used with teacher guidance.

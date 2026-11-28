@@ -8,40 +8,30 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit",
-    "lint": "eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config",
+    "dev": "turbo run dev",
+    "dev:web": "turbo run dev --filter=@neuroctivity/web",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "fsd": "turbo run fsd",
+    "test": "turbo run test",
+    "api:generate": "turbo run api:generate",
+    "api:check": "turbo run api:check",
+    "backend:openapi": "turbo run openapi",
+    "backend:gate": "turbo run gate",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run",
-    "api:generate": "openapi-typescript .claude/backend/openapi.json -o src/shared/api/generated/schema.ts",
-    "api:check": "pnpm api:generate --check",
-    "ci": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm api:check && pnpm test",
+    "ci": "turbo run typecheck lint fsd api:check test && pnpm format:check",
     "prepare": "husky"
   },
-  "dependencies": {
-    "next": "^16.4.6",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  },
   "devDependencies": {
-    "@next/eslint-plugin-next": "^16.4.6",
-    "@tailwindcss/postcss": "^4.3.5",
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/types": "21.2.3",
     "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "eslint": "^10.15.0",
-    "eslint-import-resolver-typescript": "^4.4.5",
-    "eslint-plugin-boundaries": "^7.4.5",
-    "eslint-plugin-react-hooks": "^7.1.1",
     "husky": "^9.1.7",
-    "openapi-typescript": "7.13.0",
     "prettier": "^3.10.1",
-    "tailwindcss": "^4.3.5",
-    "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "turbo": "2.11.13",
+    "typescript": "~6.0.3"
   }
 }

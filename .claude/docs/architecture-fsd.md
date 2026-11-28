@@ -3,6 +3,9 @@
 The site follows FSD. This document is the authority on where a file belongs and what it is
 allowed to import.
 
+The site is the `apps/web` package of the monorepo. Every path in this document is relative to
+`apps/web/`.
+
 ## Layers
 
 From highest to lowest. A module may import **only from strictly lower layers**.
@@ -23,13 +26,13 @@ there is a second consumer.
 
 Next.js owns a top-level `app/` directory and FSD also names a layer `app`. The resolution:
 
-- The repo-root `app/` contains **route files only** (`layout.tsx`, `page.tsx`, `not-found.tsx`,
+- The package-root `app/` (`apps/web/app/`) contains **route files only** (`layout.tsx`, `page.tsx`, `not-found.tsx`,
   …). Each one is a thin re-export and uses a default export because Next requires it.
 - The FSD `app` layer lives at `src/app/`.
 - The FSD `pages` layer is named `screens`, as in the sister project. There is no `pages/`
   directory anywhere.
 
-Next.js looks for `app/` or `pages/` in the repo root first and **ignores `src/app` and
+Next.js looks for `app/` or `pages/` in the package root first and **ignores `src/app` and
 `src/pages` when a root `app/` exists**. That is what keeps our providers from being treated as
 routes. Two things must therefore stay true, and `src/app/route-directories.test.ts` checks both:
 
@@ -99,6 +102,27 @@ Enforced by `eslint-plugin-boundaries` in `eslint.config.ts`. Violations fail th
    cycle.
 5. **`index.ts` re-exports only what other layers need.** It is a curated surface, not a dump of
    every file. No `export *`.
+
+`src/app/fsd-boundaries.test.ts` lints sample imports against the real config, so a change that
+silently stops enforcing a rule fails the tests.
+
+## Structure checks
+
+[Steiger](https://github.com/feature-sliced/steiger), the FSD linter, checks the folder structure
+that ESLint cannot see: every slice has a public API, segments are named by purpose, no reserved
+folder names, no segmentless slices, consistent naming. `pnpm fsd` runs it over `src/` with
+`--fail-on-warnings`; it is part of `pnpm run ci`. The config is `steiger.config.ts`.
+
+Two rules are off, on purpose:
+
+- `fsd/insignificant-slice` — Steiger knows the pages layer only as `pages`. It does not see
+  `screens`, so every slice used only by a screen would be reported as unreferenced. Whether a
+  slice has earned its place is judged by the "Where does this file go?" rules below instead.
+- `fsd/no-ui-in-app`, in `src/app` only — the Next.js root layout is a React component and
+  belongs to the `app` layer, in `src/app/ui`.
+
+Because `screens` is invisible to Steiger, its structure is not checked by it; its imports still
+are, by ESLint.
 
 ## Path aliases
 

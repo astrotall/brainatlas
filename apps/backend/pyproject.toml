@@ -16,7 +16,7 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "neuroctivity"
-module-root = "backend/src"
+module-root = "src"
 
 [dependency-groups]
 dev = [
@@ -36,7 +36,7 @@ dev = [
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-src = ["backend/src", "backend/tests", "api"]
+src = ["src", "tests", "api"]
 extend-exclude = ["node_modules", ".next", "public"]
 
 [tool.ruff.lint]
@@ -54,9 +54,9 @@ ignore = [
 allowed-confusables = ["а", "б", "в", "г", "е", "к", "м", "н", "о", "р", "с", "т", "у", "х", "і"]
 
 [tool.ruff.lint.per-file-ignores]
-"backend/tests/**" = ["S101", "S105", "S106", "PLR2004"]
+"tests/**" = ["S101", "S105", "S106", "PLR2004"]
 "api/*.py" = ["INP001"]
-"!backend/src/neuroctivity/domain/**" = ["TID251"]
+"!src/neuroctivity/domain/**" = ["TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "datetime.datetime.now".msg = "Domain code must receive the clock as an argument."
@@ -77,8 +77,8 @@ max-nested-blocks = 4
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "backend/src:backend"
-files = ["backend/src", "backend/tests", "api"]
+mypy_path = "src:."
+files = ["src", "tests", "api"]
 explicit_package_bases = true
 disallow_any_explicit = true
 disallow_any_unimported = true
@@ -155,7 +155,7 @@ forbidden_modules = [
 ]
 
 [tool.vulture]
-paths = ["backend/src", "backend/vulture_whitelist.py"]
+paths = ["src", "vulture_whitelist.py"]
 min_confidence = 60
 ignore_decorators = ["@router.*"]
 ignore_names = ["model_config", "create_app"]
@@ -170,7 +170,7 @@ skip_empty = true
 precision = 2
 
 [tool.pytest.ini_options]
-testpaths = ["backend/tests"]
+testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-m", "not integration"]
 markers = ["integration: talks to the real Upstash database named by UPSTASH_REDIS_REST_URL (make test-integration)"]
 xfail_strict = true

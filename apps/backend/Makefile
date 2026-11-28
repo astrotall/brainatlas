@@ -1,7 +1,7 @@
 .PHONY: install check guard openapi openapi-check fix test test-integration coverage-gate audit run
 
-PYTHON_PATHS = backend/src backend/tests api
-OPENAPI_SCHEMA = .claude/backend/openapi.json
+PYTHON_PATHS = src tests api
+OPENAPI_SCHEMA = ../../.claude/backend/openapi.json
 TURNSTILE_TEST_SECRET = 1x0000000000000000000000000000000AA
 
 install:
@@ -37,8 +37,8 @@ test-integration:
 
 coverage-gate:
 	uv run coverage report --fail-under=95
-	uv run coverage report --format=total --include='backend/src/neuroctivity/domain/*,backend/src/neuroctivity/application/*' --fail-under=98
-	uv run coverage report --format=total --include='backend/src/neuroctivity/infrastructure/*,backend/src/neuroctivity/transport/*,backend/src/neuroctivity/main.py' --fail-under=90
+	uv run coverage report --format=total --include='src/neuroctivity/domain/*,src/neuroctivity/application/*' --fail-under=98
+	uv run coverage report --format=total --include='src/neuroctivity/infrastructure/*,src/neuroctivity/transport/*,src/neuroctivity/main.py' --fail-under=90
 
 audit:
 	@requirements=$$(mktemp) && \

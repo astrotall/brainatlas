@@ -18,9 +18,12 @@ requirement, not a feature.
 
 ## Layout and deployment
 
+The API is the `apps/backend` package of the monorepo. Paths below are relative to `apps/backend/` unless
+they start with `apps/` or `.claude/`; every `make` target runs from there.
+
 ```
 api/index.py                       the one Vercel Function: app = create_app()
-backend/src/neuroctivity/
+src/neuroctivity/
   domain/                          pure rules: review, status machine, visitor hash
   application/                     use cases + ports (interfaces)
   infrastructure/                  adapters: Upstash, Turnstile, Telegram, model, clock
@@ -28,17 +31,24 @@ backend/src/neuroctivity/
   config.py                        Settings (pydantic-settings, environment only)
   main.py                          composition root: create_app()
   openapi_export.py                make openapi / make openapi-check
-backend/tests/
-backend/vulture_whitelist.py       schema fields only Pydantic reads
-pyproject.toml  uv.lock  .python-version  Makefile    repo root
+tests/
+vulture_whitelist.py               schema fields only Pydantic reads
+pyproject.toml  uv.lock  .python-version  Makefile  package.json
 ```
 
+`package.json` holds no dependencies. It only wraps the `make` targets (`dev`, `gate`, `openapi`,
+`audit`) so Turborepo can run them from the repo root (`pnpm dev`, `pnpm backend:gate`).
+
 - Every `.py` file in `api/` with a top-level `app` becomes its own Vercel Function. There is
-  exactly one, `api/index.py`, and a Vitest guard (`api-rewrites.test.ts`) fails if another
-  appears. Keep it to the two lines above.
-- Vercel's Python builder finds `pyproject.toml` and `uv.lock` by walking up from `api/` to the
-  repo root, then runs `uv sync --frozen --no-dev --no-editable`: the `neuroctivity` package and
-  its locked runtime dependencies are installed into the function. Dev dependencies never ship.
+  exactly one, `api/index.py`, and a Vitest guard (`api-rewrites.test.ts` in `apps/web`) fails if
+  another appears. Keep it to the two lines above.
+- Vercel's Python builder installs the `neuroctivity` package and its locked runtime dependencies
+  from `pyproject.toml` and `uv.lock` with `uv sync --frozen --no-dev --no-editable`. Dev
+  dependencies never ship.
+- **Deployment is not wired for the monorepo yet.** The site and the API used to share the repo
+  root, which is what put the Next.js app and `api/index.py` in one Vercel project. Now that they
+  are `apps/web` and `apps/backend`, one project needs Vercel Services (`vercel.json` → `services`,
+  Beta) or another decision. Until that is made, the current Vercel project cannot build `main`.
 
 ### Routing `/api/*` to one app (BRA-6)
 
@@ -311,7 +321,7 @@ costs one command against the free tier's monthly budget:
 ## CI enforcement
 
 The backend is gated by three jobs in `.github/workflows/ci.yml`: `backend`, `backend-audit` and
-`secrets`. Every point runs through a `make` target at the repo root, so a failure reproduces
+`secrets`. Every point runs through a `make` target in `apps/backend`, so a failure reproduces
 locally with the same command CI uses.
 
 No linter verifies SOLID. What CI can enforce are the measurable proxies that make violations
@@ -325,7 +335,7 @@ expensive and visible; review still checks the principles themselves.
 | 4   | Layering             | import-linter, three contracts in `pyproject.toml`              | `backend` / `check`         |
 | 4a  | Contract drift       | `openapi_export --check` against `.claude/backend/openapi.json` | `backend` / `check`         |
 | 5   | Complexity budget    | ruff `C901`, `PLR0913`, `PLR0915`, `PLR1702`                    | `backend` / `check`         |
-| 6   | Dead code            | `vulture` over `backend/src`                                    | `backend` / `check`         |
+| 6   | Dead code            | `vulture` over `src`                                            | `backend` / `check`         |
 | 7   | Tests                | pytest, including the transport tests                           | `backend` / `test`          |
 | 8   | Coverage floors      | `coverage report --fail-under`                                  | `backend` / `coverage-gate` |
 | 9   | Dependency + secrets | `pip-audit` over `uv.lock`; `gitleaks` over the full history    | `backend-audit`, `secrets`  |
@@ -338,7 +348,7 @@ expensive and visible; review still checks the principles themselves.
    itself become a function.
 3. **Static types** — mypy `strict`, `disallow_any_explicit`, `disallow_any_unimported`, with the
    pydantic plugin. `make guard` fails on any `# type: ignore`, `# mypy: ignore-errors`, `# noqa`,
-   `# ruff: noqa` or `# pragma: no cover` under `backend/src`, `backend/tests` and `api`: the repo
+   `# ruff: noqa` or `# pragma: no cover` under `src`, `tests` and `api`: the repo
    allows no comments, so a justification for a suppression cannot exist.
 4. **Layering** — three import-linter contracts: the layer order (`openapi_export` → `main` →
    `config` → `transport` | `infrastructure` → `application` → `domain`), domain and application
@@ -360,11 +370,11 @@ expensive and visible; review still checks the principles themselves.
    `explicit-preview-rules`.
 
 6. **Dead code** — `F401`, `F811`, `F841` (via `ALL`) and `vulture` at 60% confidence over
-   `backend/src`. Framework wiring is listed in `[tool.vulture]` rather than hidden: route
+   `src`. Framework wiring is listed in `[tool.vulture]` rather than hidden: route
    handlers (`@router.*`), `model_config` and the `create_app` factory. `ignore_names` is global,
    so a new name goes there only when a framework calls it by name and it cannot be made visible
    by passing it through a constant. Schema fields and enum members that only Pydantic reads are
-   named one by one in `backend/vulture_whitelist.py`; a new model field is added there.
+   named one by one in `apps/backend/vulture_whitelist.py`; a new model field is added there.
 7. **Tests** — `make test` runs the whole suite with branch coverage.
 8. **Coverage floors** — `make coverage-gate`:
 
