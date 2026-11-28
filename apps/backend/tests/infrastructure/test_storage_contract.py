@@ -12,18 +12,24 @@ from neuroctivity.application.ports import (
     PromptBook,
     PromptEntry,
     RateLimiter,
+    RecordedVisit,
     ReplayGuard,
     ReviewStore,
     UpdateLedger,
+    VisitCounter,
+    VisitCounts,
+    VisitOutcome,
 )
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
     MemoryRateLimiter,
     MemoryReplayGuard,
     MemoryReviewStore,
     MemoryUpdateLedger,
+    MemoryVisitCounter,
 )
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
@@ -32,6 +38,7 @@ from neuroctivity.infrastructure.redis_store import (
     RedisReplayGuard,
     RedisReviewStore,
     RedisUpdateLedger,
+    RedisVisitCounter,
     to_milliseconds,
 )
 from tests.fakes import T0, Clock
@@ -51,6 +58,7 @@ class Backend:
     moderation: ModerationStore
     prompts: PromptBook
     updates: UpdateLedger
+    visits: VisitCounter
 
 
 def memory_backend() -> Backend:
@@ -75,6 +83,7 @@ def memory_backend() -> Backend:
         store,
         MemoryPromptBook(),
         MemoryUpdateLedger(),
+        MemoryVisitCounter(),
     )
 
 
@@ -101,6 +110,7 @@ def redis_backend() -> Backend:
         store,
         RedisPromptBook(runner, keys, 3600),
         RedisUpdateLedger(runner, keys, 86400),
+        RedisVisitCounter(runner, keys),
     )
 
 
@@ -302,3 +312,145 @@ def test_an_update_id_can_be_claimed_once(backend: Backend) -> None:
     assert asyncio.run(backend.updates.claim(1)) is True
     assert asyncio.run(backend.updates.claim(1)) is False
     assert asyncio.run(backend.updates.claim(2)) is True
+
+
+DAY_1, DAY_2, DAY_5, DAY_9 = "2026-11-28", "2026-11-29", "2026-12-02", "2026-12-06"
+OPEN_LIMITS = VisitLimits(requests_per_hour=1000, visitors_per_hour=1000)
+
+
+@dataclass(frozen=True)
+class Caller:
+    client: str = "client"
+    limits: VisitLimits = OPEN_LIMITS
+    hours: float = 0
+
+
+ANYONE = Caller()
+
+
+def visit(backend: Backend, visitor: str, day: str = DAY_1, caller: Caller = ANYONE) -> VisitOutcome:
+    recorded = RecordedVisit(
+        day=day,
+        visitor=visitor,
+        client=caller.client,
+        now=T0 + timedelta(hours=caller.hours),
+        limits=caller.limits,
+    )
+    return asyncio.run(backend.visits.record(recorded))
+
+
+def counts(backend: Backend, day: str = DAY_1) -> VisitCounts:
+    return asyncio.run(backend.visits.counts(day))
+
+
+def test_nothing_recorded_reads_as_zero(backend: Backend) -> None:
+    assert counts(backend) == VisitCounts(today=0, total=0)
+
+
+def test_a_repeated_visitor_counts_once_a_day(backend: Backend) -> None:
+    outcomes = [visit(backend, "a"), visit(backend, "a"), visit(backend, "b"), visit(backend, "a")]
+
+    assert outcomes == [
+        VisitOutcome.COUNTED,
+        VisitOutcome.REPEATED,
+        VisitOutcome.COUNTED,
+        VisitOutcome.REPEATED,
+    ]
+    assert counts(backend) == VisitCounts(today=2, total=2)
+
+
+def test_the_first_visit_of_a_new_day_folds_the_previous_day_into_the_total_once(backend: Backend) -> None:
+    visit(backend, "a", DAY_1)
+    visit(backend, "b", DAY_1)
+
+    visit(backend, "c", DAY_2)
+    assert counts(backend, DAY_2) == VisitCounts(today=1, total=3)
+    visit(backend, "d", DAY_2)
+    visit(backend, "c", DAY_2)
+    assert counts(backend, DAY_2) == VisitCounts(today=2, total=4)
+    assert counts(backend, DAY_2) == VisitCounts(today=2, total=4)
+
+
+def test_after_midnight_and_before_any_visit_today_is_zero_and_the_total_is_kept(backend: Backend) -> None:
+    visit(backend, "a", DAY_1)
+    visit(backend, "b", DAY_1)
+
+    assert counts(backend, DAY_2) == VisitCounts(today=0, total=2)
+
+
+def test_the_same_visitor_on_another_day_counts_again(backend: Backend) -> None:
+    visit(backend, "a", DAY_1)
+
+    assert visit(backend, "a", DAY_2) is VisitOutcome.COUNTED
+    assert counts(backend, DAY_2) == VisitCounts(today=1, total=2)
+
+
+def test_days_without_visits_fold_nothing_and_lose_nothing(backend: Backend) -> None:
+    visit(backend, "a", DAY_1)
+    visit(backend, "b", DAY_5)
+    visit(backend, "c", DAY_5)
+    assert counts(backend, DAY_5) == VisitCounts(today=2, total=3)
+
+    visit(backend, "d", DAY_9)
+
+    assert counts(backend, DAY_9) == VisitCounts(today=1, total=4)
+
+
+def test_a_late_visit_from_a_lagging_clock_never_reopens_the_previous_day(backend: Backend) -> None:
+    visit(backend, "a", DAY_1)
+    visit(backend, "b", DAY_2)
+
+    assert visit(backend, "c", DAY_1) is VisitOutcome.COUNTED
+    visit(backend, "d", DAY_2)
+
+    assert counts(backend, DAY_2) == VisitCounts(today=3, total=4)
+    assert counts(backend, DAY_1) == VisitCounts(today=3, total=4)
+
+
+def test_an_open_day_far_in_the_future_is_folded_by_the_next_honest_visit(backend: Backend) -> None:
+    visit(backend, "a", DAY_9)
+
+    assert visit(backend, "b", DAY_1) is VisitOutcome.COUNTED
+    visit(backend, "c", DAY_1)
+
+    assert counts(backend, DAY_1) == VisitCounts(today=2, total=3)
+    assert counts(backend, DAY_2) == VisitCounts(today=0, total=3)
+
+
+def test_the_request_cap_refuses_and_counts_nothing_more(backend: Backend) -> None:
+    capped = Caller(limits=VisitLimits(requests_per_hour=3, visitors_per_hour=1000))
+
+    outcomes = [visit(backend, name, caller=capped) for name in ("a", "b", "c", "d", "a")]
+
+    assert outcomes[:3] == [VisitOutcome.COUNTED] * 3
+    assert outcomes[3:] == [VisitOutcome.REQUESTS_EXCEEDED] * 2
+    assert counts(backend) == VisitCounts(today=3, total=3)
+
+
+def test_repeats_spend_the_request_cap_but_never_the_visitor_cap(backend: Backend) -> None:
+    capped = Caller(limits=VisitLimits(requests_per_hour=10, visitors_per_hour=2))
+
+    repeats = [visit(backend, "a", caller=capped) for _ in range(5)]
+    second, third = visit(backend, "b", caller=capped), visit(backend, "c", caller=capped)
+
+    assert repeats == [VisitOutcome.COUNTED] + [VisitOutcome.REPEATED] * 4
+    assert (second, third) == (VisitOutcome.COUNTED, VisitOutcome.VISITORS_EXCEEDED)
+    assert visit(backend, "a", caller=capped) is VisitOutcome.VISITORS_EXCEEDED
+    assert counts(backend) == VisitCounts(today=2, total=2)
+
+
+def test_a_new_hour_opens_new_caps(backend: Backend) -> None:
+    tight = VisitLimits(requests_per_hour=1, visitors_per_hour=1)
+    visit(backend, "a", caller=Caller(limits=tight))
+    assert visit(backend, "b", caller=Caller(limits=tight, hours=0.49)) is VisitOutcome.REQUESTS_EXCEEDED
+
+    assert visit(backend, "b", caller=Caller(limits=tight, hours=0.5)) is VisitOutcome.COUNTED
+
+
+def test_the_caps_belong_to_one_client(backend: Backend) -> None:
+    tight = VisitLimits(requests_per_hour=1, visitors_per_hour=1)
+    school, home = Caller(client="school", limits=tight), Caller(client="home", limits=tight)
+    visit(backend, "a", caller=school)
+
+    assert visit(backend, "b", caller=school) is VisitOutcome.REQUESTS_EXCEEDED
+    assert visit(backend, "b", caller=home) is VisitOutcome.COUNTED

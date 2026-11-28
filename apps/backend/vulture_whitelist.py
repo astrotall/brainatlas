@@ -1,5 +1,6 @@
 from neuroctivity.application.moderation import Command
 from neuroctivity.domain.review import Language, ReviewStatus
+from neuroctivity.infrastructure.upstash import UpstashEvaluate
 from neuroctivity.transport.errors import FieldError
 from neuroctivity.transport.reviews import CreateReviewRequest, Review, ReviewListQuery
 from neuroctivity.transport.visits import VisitStats
@@ -10,6 +11,8 @@ ReviewStatus.REJECTED
 Command.START
 
 FieldError.field
+
+UpstashEvaluate.aclose
 
 CreateReviewRequest.rating
 CreateReviewRequest.lang

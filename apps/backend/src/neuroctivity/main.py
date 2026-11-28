@@ -10,7 +10,8 @@ from neuroctivity.transport.health import CHECK_HEALTH_STATE
 from neuroctivity.transport.middleware import register_middleware
 from neuroctivity.transport.reviews import REVIEW_ENDPOINTS_STATE, ReviewEndpoints
 from neuroctivity.transport.telegram import TELEGRAM_ENDPOINTS_STATE, TelegramEndpoints
-from neuroctivity.wiring import build_endpoints
+from neuroctivity.transport.visits import VISIT_ENDPOINTS_STATE, VisitEndpoints
+from neuroctivity.wiring import build_endpoints, client_address_reader
 
 SERVICE_TITLE = "Neuroctivity API"
 SERVICE_VERSION = "0.1.0"
@@ -26,6 +27,7 @@ def create_app(
     settings: Settings | None = None,
     review_endpoints: ReviewEndpoints | None = None,
     telegram_endpoints: TelegramEndpoints | None = None,
+    visit_endpoints: VisitEndpoints | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     app = FastAPI(
@@ -41,9 +43,14 @@ def create_app(
     if review_endpoints is None:
         built = build_endpoints(settings)
         review_endpoints, telegram_endpoints = built.reviews, telegram_endpoints or built.telegram
+        visit_endpoints = visit_endpoints or built.visits
+    disabled_visits = VisitEndpoints(
+        record=None, stats=None, read_client_address=client_address_reader(settings)
+    )
     setattr(app.state, CHECK_HEALTH_STATE, CheckHealth())
     setattr(app.state, REVIEW_ENDPOINTS_STATE, review_endpoints)
     setattr(app.state, TELEGRAM_ENDPOINTS_STATE, telegram_endpoints or TelegramEndpoints(moderate=None))
+    setattr(app.state, VISIT_ENDPOINTS_STATE, visit_endpoints or disabled_visits)
     for router in (health.router, reviews.router, visits.router, telegram.router):
         app.include_router(router, prefix=API_PREFIX)
     register_error_handlers(app)

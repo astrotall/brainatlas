@@ -57,8 +57,8 @@ def test_publishes_the_list_query_limits() -> None:
         ("/api/health", "get", {200, 500}),
         ("/api/reviews", "get", {200, 422, 500, 503}),
         ("/api/reviews", "post", {202, 403, 422, 429, 500, 503}),
-        ("/api/visit", "post", {204, 429, 500, 501, 503}),
-        ("/api/stats", "get", {200, 500, 501, 503}),
+        ("/api/visit", "post", {204, 422, 429, 500, 503}),
+        ("/api/stats", "get", {200, 422, 500, 503}),
     ],
 )
 def test_declares_every_status_of_an_operation(path: str, method: str, statuses: set[int]) -> None:

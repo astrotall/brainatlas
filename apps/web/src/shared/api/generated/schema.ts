@@ -179,7 +179,7 @@ export interface components {
         VisitStats: {
             /**
              * Today
-             * @description Unique visitors today
+             * @description Unique visitors today (UTC day)
              */
             today: number;
             /**
@@ -365,8 +365,8 @@ export interface operations {
                     "application/json": components["schemas"]["VisitStats"];
                 };
             };
-            /** @description internal */
-            500: {
+            /** @description validation_failed */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -374,8 +374,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description not_implemented */
-            501: {
+            /** @description internal */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -410,6 +410,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description rate_limited */
             429: {
                 headers: {
@@ -423,15 +432,6 @@ export interface operations {
             };
             /** @description internal */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description not_implemented */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

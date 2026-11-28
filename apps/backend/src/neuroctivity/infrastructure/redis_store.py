@@ -6,7 +6,14 @@ from typing import Protocol
 from uuid import UUID
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
-from neuroctivity.application.ports import MessageRef, PendingReviews, PromptEntry
+from neuroctivity.application.ports import (
+    MessageRef,
+    PendingReviews,
+    PromptEntry,
+    RecordedVisit,
+    VisitCounts,
+    VisitOutcome,
+)
 from neuroctivity.domain.rate_limit import RateWindow, window_index, window_subject
 from neuroctivity.domain.review import (
     MAX_RATING,
@@ -16,6 +23,7 @@ from neuroctivity.domain.review import (
     ReviewStatus,
     StoredReview,
 )
+from neuroctivity.domain.visit import VISIT_WINDOW_SECONDS, next_visit_day
 from neuroctivity.infrastructure.redis_scripts import (
     ACQUIRE_WINDOWS,
     APPROVE_REVIEW,
@@ -24,12 +32,20 @@ from neuroctivity.infrastructure.redis_scripts import (
     LIST_APPROVED,
     LIST_PENDING,
     READ_HASH,
+    READ_VISIT_STATS,
+    RECORD_VISIT,
     REJECT_REVIEW,
     REMEMBER_PROMPT,
     Script,
 )
 
 MILLISECONDS = 1000
+VISIT_OUTCOMES = {
+    1: VisitOutcome.COUNTED,
+    0: VisitOutcome.REPEATED,
+    -1: VisitOutcome.REQUESTS_EXCEEDED,
+    -2: VisitOutcome.VISITORS_EXCEEDED,
+}
 TRANSLATION_FIELD_PREFIX = "translation_"
 STATUS_FIELD = "status"
 CONTENT_FIELDS = ("rating", "text", "lang", *(f"{TRANSLATION_FIELD_PREFIX}{lang.value}" for lang in Language))
@@ -159,6 +175,15 @@ class RedisKeys:
     def prompt(self, prompt: MessageRef) -> str:
         return f"{self._prefix}:tg:prompt:{prompt.chat_id}:{prompt.message_id}"
 
+    def visit_limit(self, client: str, now: datetime) -> str:
+        return f"{self._prefix}:rl:visit:{client}:{window_index(now, VISIT_WINDOW_SECONDS)}"
+
+    def visit_meta(self) -> str:
+        return f"{self._prefix}:visits:meta"
+
+    def visit_day(self, day: str = "") -> str:
+        return f"{self._prefix}:visits:day:{day}"
+
 
 def parse_status(answer: object) -> ReviewStatus | None:
     try:
@@ -203,6 +228,23 @@ def parse_prompt(answer: object) -> PromptEntry | None:
         return PromptEntry(review_id=UUID(fields["review"]), card=card)
     except (MalformedRecordError, KeyError, ValueError) as error:
         raise DependencyUnavailableError(Dependency.STORE) from error
+
+
+def parse_visit_outcome(answer: object) -> VisitOutcome:
+    try:
+        return VISIT_OUTCOMES[as_int(answer)]
+    except (MalformedRecordError, KeyError) as error:
+        raise DependencyUnavailableError(Dependency.STORE) from error
+
+
+def parse_visit_counts(answer: object) -> VisitCounts:
+    try:
+        today, total = (as_int(item) for item in as_list(answer))
+    except (MalformedRecordError, ValueError) as error:
+        raise DependencyUnavailableError(Dependency.STORE) from error
+    if not 0 <= today <= total:
+        raise DependencyUnavailableError(Dependency.STORE)
+    return VisitCounts(today=today, total=total)
 
 
 async def claim_once(runner: ScriptRunner, key: str, ttl_seconds: int) -> bool:
@@ -337,3 +379,28 @@ class RedisUpdateLedger:
 
     async def claim(self, update_id: int) -> bool:
         return await claim_once(self._runner, self._keys.update(update_id), self._ttl_seconds)
+
+
+class RedisVisitCounter:
+    def __init__(self, runner: ScriptRunner, keys: RedisKeys) -> None:
+        self._runner = runner
+        self._keys = keys
+
+    async def record(self, visit: RecordedVisit) -> VisitOutcome:
+        keys = [self._keys.visit_limit(visit.client, visit.now), self._keys.visit_meta()]
+        args = [
+            visit.day,
+            visit.visitor,
+            str(visit.limits.requests_per_hour),
+            str(visit.limits.visitors_per_hour),
+            str(VISIT_WINDOW_SECONDS),
+            self._keys.visit_day(),
+            next_visit_day(visit.day),
+        ]
+        return parse_visit_outcome(await self._runner.run(RECORD_VISIT, keys, args))
+
+    async def counts(self, day: str) -> VisitCounts:
+        answer = await self._runner.run(
+            READ_VISIT_STATS, [self._keys.visit_meta()], [day, self._keys.visit_day()]
+        )
+        return parse_visit_counts(answer)

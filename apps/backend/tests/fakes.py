@@ -32,22 +32,30 @@ from neuroctivity.application.ports import (
     Verdict,
 )
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
+from neuroctivity.application.visits import ReadVisitStats, RecordVisit, VisitPolicy
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
     MemoryRateLimiter,
     MemoryReplayGuard,
     MemoryReviewStore,
     MemoryUpdateLedger,
+    MemoryVisitCounter,
 )
 from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
+from neuroctivity.transport.visits import VisitEndpoints
 
 T0 = datetime(2026, 11, 28, 10, 30, tzinfo=UTC)
 CLIENT_SECRET = b"s" * 32
 CLIENT_ADDRESS = "203.0.113.7"
 VALID_TOKEN = "valid-token"
 GENEROUS = ReviewLimits(per_hour=100, per_day=100, global_per_day=100)
+VISIT_LIMITS = VisitLimits(requests_per_hour=900, visitors_per_hour=120)
+BROWSER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0"
+)
 
 
 class Clock:
@@ -107,6 +115,8 @@ class Harness:
     limits: ReviewLimits = GENEROUS
     replay: bool = True
     notifier_port: ModerationNotifier | None = None
+    visit_counter: MemoryVisitCounter = field(default_factory=MemoryVisitCounter)
+    visit_limits: VisitLimits = VISIT_LIMITS
 
     def submit(self) -> SubmitReview:
         guards = SubmissionGuards(
@@ -127,6 +137,16 @@ class Harness:
     def endpoints(self) -> ReviewEndpoints:
         return ReviewEndpoints(
             listing=ListReviews(self.store), submit=self.submit(), read_client_address=vercel_client_address
+        )
+
+    def record_visit(self) -> RecordVisit:
+        return RecordVisit(self.visit_counter, VisitPolicy(self.visit_limits, CLIENT_SECRET), self.clock)
+
+    def visits(self) -> VisitEndpoints:
+        return VisitEndpoints(
+            record=self.record_visit(),
+            stats=ReadVisitStats(self.visit_counter, self.clock),
+            read_client_address=vercel_client_address,
         )
 
 

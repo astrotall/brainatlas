@@ -33,7 +33,7 @@ src/neuroctivity/
   openapi_export.py                make openapi / make openapi-check
   telegram_webhook.py              make telegram-webhook / -info / -delete (registers the bot)
 tests/
-vulture_whitelist.py               schema fields only Pydantic reads
+vulture_whitelist.py               names only Pydantic or the live tests use
 pyproject.toml  uv.lock  .python-version  Makefile  package.json
 ```
 
@@ -115,7 +115,7 @@ or Telegram.
 - **Application** — orchestrates a use case by calling _ports_ (interfaces it defines): a
   `ReviewStore`, a `HumanCheck` (Turnstile), a `ReplayGuard`, a `RateLimiter`, a
   `ModerationNotifier`, the moderation ports (`ModerationStore`, `PromptBook`, `UpdateLedger`,
-  `ModeratorChat`) and later a `VisitCounter` (`application/ports.py`). It does not know which
+  `ModeratorChat`) and a `VisitCounter` (`application/ports.py`). It does not know which
   provider implements them. The clock, the id factory and the stopwatch are ports too. The
   application decides _what_ to tell the moderator (a `Notice`); the Telegram adapter owns the
   wording (`infrastructure/telegram_messages.py`, Russian).
@@ -249,6 +249,10 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 
 - Every visitor write (`POST /api/reviews`, `POST /api/visit`) is rate-limited. Over the limit →
   `429 rate_limited` with `Retry-After`.
+- **`POST /api/visit` is exempt from Turnstile** (explicit decision, BRA-8): a human check on every
+  page load would put the widget and its CSP on every page and cost a Cloudflare call per view, for
+  a vanity number. It keeps a per-address request cap and a new-visitor cap, both inside its one
+  script, plus the bot and `Sec-Fetch-Site` filters; see "Visit counter".
 - **The Telegram webhook is exempt** from Turnstile and the rate limit (explicit decision, BRA-7):
   it is called by Telegram, not a browser, and is authenticated by the secret header and the
   moderator allowlist instead. A wrong secret is refused before any Redis call, so it costs
@@ -256,17 +260,23 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 - The limit key is `HMAC-SHA256(CLIENT_HASH_SECRET, address group)` (`domain/client.py`), never
   the raw IP. The address is the last value of `x-vercel-forwarded-for`; see
   [`api-contract.md`](api-contract.md) → "Rate limits".
-- Turnstile runs before the limiter, so only a visitor who passed the human check spends budget,
-  and each token is claimed once in Redis because Cloudflare's own reuse check is eventually
-  consistent.
+- For reviews, Turnstile runs before the limiter, so only a visitor who passed the human check
+  spends budget, and each token is claimed once in Redis because Cloudflare's own reuse check is
+  eventually consistent.
 - Limits, windows and TTLs are configuration values, not literals.
 - Prefer failing closed: if the rate limiter or Turnstile cannot answer, the write is refused.
 
 ## Privacy
 
-- **No raw IP address is ever stored or logged.** The visit counter feeds a HyperLogLog with a
-  hash of IP + User-Agent + a daily salt; rate-limit keys use a hash as well.
-- The daily salt rotates and old salts are not kept, so yesterday's hashes cannot be recomputed.
+- **No raw IP address or User-Agent is ever stored or logged.** The visit counter feeds a
+  HyperLogLog with `HMAC(daily salt, address group ‖ User-Agent)`; rate-limit keys use a hash as
+  well.
+- The daily salt is `HMAC(CLIENT_HASH_SECRET, "visit-day:" + UTC date)`: derived, never stored. That
+  alone protects only against someone without the secret, who could otherwise recompute any day's
+  salt. The real guarantee is retention: a day's HyperLogLog is **deleted** when it is folded into
+  the total, so only the current day's exists. Its registers hold a bucket index and a run length
+  per hashed visitor, not the hash; with the secret, a dump and a candidate IP + User-Agent, one
+  could only run a weak membership test against today.
 - No cookies, no fingerprinting beyond the hash above, no third-party analytics.
 - Logs never contain a Turnstile token, a secret, a raw IP or a full review text.
 
@@ -319,22 +329,23 @@ and drops the body, so headers and status are identical.
 
 Names only; `.env.example` lists them, values live in Vercel.
 
-| Variable                                                                       | Required for          | Notes                                                                                                                |
-| ------------------------------------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                           | both review endpoints | from the Upstash database page                                                                                       |
-| `REDIS_KEY_PREFIX`                                                             | both review endpoints | `[a-z0-9][a-z0-9:_-]{0,39}`; e.g. `prod`, `preview`: one free database, separate data                                |
-| `TURNSTILE_SECRET_KEY`                                                         | `POST`                | a Cloudflare test secret is refused when `VERCEL_ENV=production`                                                     |
-| `TURNSTILE_HOSTNAMES`                                                          | optional              | comma list; when set, the token's hostname must be listed. Leave it empty with test keys (they answer `example.com`) |
-| `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on  | `false` only for previews on test keys; refused in production                                                        |
-| `CLIENT_HASH_SECRET`                                                           | `POST`                | at least 32 characters, random; rotating it resets every rate bucket                                                 |
-| `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional              | defaults 3, 10, 200; each at least 1                                                                                 |
-| `STORAGE_BACKEND`                                                              | optional              | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                       |
-| `CLIENT_IP_SOURCE`                                                             | optional              | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                  |
-| `API_DOCS_ENABLED`                                                             | local only            | never set on Vercel                                                                                                  |
-| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier     | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                |
-| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier     | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                  |
-| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier     | where cards go: the moderator's own user id (private chat with the bot)                                              |
-| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier     | comma list of user ids allowed to act; today only the moderator's id                                                 |
+| Variable                                                                       | Required for         | Notes                                                                                                                |
+| ------------------------------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                           | reviews, visits      | from the Upstash database page                                                                                       |
+| `REDIS_KEY_PREFIX`                                                             | reviews, visits      | `[a-z0-9][a-z0-9:_-]{0,39}`; e.g. `prod`, `preview`: one free database, separate data                                |
+| `TURNSTILE_SECRET_KEY`                                                         | `POST`               | a Cloudflare test secret is refused when `VERCEL_ENV=production`                                                     |
+| `TURNSTILE_HOSTNAMES`                                                          | optional             | comma list; when set, the token's hostname must be listed. Leave it empty with test keys (they answer `example.com`) |
+| `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on | `false` only for previews on test keys; refused in production                                                        |
+| `CLIENT_HASH_SECRET`                                                           | both `POST`s         | at least 32 characters, random; rotating it resets every rate bucket and recounts today's visitors                   |
+| `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional             | defaults 3, 10, 200; each at least 1                                                                                 |
+| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional             | defaults 900, 120; each at least 1; per address and clock hour                                                       |
+| `STORAGE_BACKEND`                                                              | optional             | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                       |
+| `CLIENT_IP_SOURCE`                                                             | optional             | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                  |
+| `API_DOCS_ENABLED`                                                             | local only           | never set on Vercel                                                                                                  |
+| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                |
+| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                  |
+| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderator's own user id (private chat with the bot)                                              |
+| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act; today only the moderator's id                                                 |
 
 Missing Telegram variables never block reviews: submissions are accepted and stored, the
 webhook answers `503`, and the names are logged (decision BRA-7). Settings errors never echo the
@@ -346,14 +357,21 @@ or the production refusals cannot fire.
 
 ### Redis: client, keys and scripts
 
-The official `upstash-redis` client over Upstash's REST API: one HTTPS request per call, no
-connection pool to leak between invocations. Retries and telemetry are off and every call is cut
+The official `upstash-redis` client over Upstash's REST API: one HTTPS request per call. Its
+`httpx.AsyncClient` is created with the client and keeps connections alive, so `UpstashEvaluate`
+is built once per function instance by `wiring.py` and lives as long as it; code that owns a
+short-lived one (a live test) closes it with `aclose()` in the event loop that used it. Retries and telemetry are off and every call is cut
 off after 2 s (`BoundedScriptRunner`; the client itself has no timeout). Only the listed
 transport, decoding and Upstash errors become `503`; their text is never logged or returned, only
 the exception type. A programming error is not disguised as an outage.
 
-Every operation is **one Lua script** (`infrastructure/redis_scripts.py`), so it is atomic and
-costs one command against the free tier's monthly budget:
+Every operation is **one Lua script** (`infrastructure/redis_scripts.py`), so it is atomic and one
+HTTPS round trip. It is **not** one billed command: Upstash bills `EVAL` as one command **plus one
+for every `redis.call` the script runs** (https://upstash.com/docs/redis/overall/billing). Count a
+script's calls on the path it actually takes when estimating cost. The free plan is 500K commands a
+month (https://upstash.com/pricing/redis); past it every command fails with
+`ERR max requests limit exceeded`, which this API answers as `503`, for reviews, moderation and the
+counter alike, and previews share the same database.
 
 | Key (after `REDIS_KEY_PREFIX:`)       | Type   | Content                                                                                                                                          |
 | ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -364,6 +382,9 @@ costs one command against the free tier's monthly budget:
 | `rl:{hour,day}:{client}:{n}`          | string | per-client counter for window number `n`, TTL one window                                                                                         |
 | `rl:global:global:{n}`                | string | all-clients daily counter                                                                                                                        |
 | `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                                                                                      |
+| `visits:day:{YYYY-MM-DD}`             | HLL    | the open UTC day's visitor hashes; no TTL, **deleted** when folded                                                                               |
+| `visits:meta`                         | hash   | `day` (the open day), `closed` (sum of the final counts of every folded day); permanent                                                          |
+| `rl:visit:{client}:{n}`               | hash   | `requests`, `visitors` of one address in clock hour `n`, TTL one hour                                                                            |
 
 - `create_review` refuses to overwrite an existing id. `list_approved` reads the newest ids from
   the approved index and their hashes in one call.
@@ -372,6 +393,7 @@ costs one command against the free tier's monthly budget:
 - `acquire_windows` checks every window first and increments only if all have room, so a refused
   attempt changes nothing. After `INCR` it sets the TTL whenever the key has none, which also
   repairs a key left without one.
+- `record_visit` and `read_visit_stats`: see "Visit counter".
 - Everything read back is untrusted: a record with a bad id, rating, language, status, length or
   timestamp is skipped and logged as `review_record_skipped`; an answer of the wrong shape is
   `503`.
@@ -379,6 +401,67 @@ costs one command against the free tier's monthly budget:
   semantics and run through the same contract tests; they serve `make run` and the unit tests.
 
 - No magic numbers: timeouts, limits, TTLs and text bounds are named values.
+
+## Visit counter (BRA-8)
+
+`POST /api/visit` → `RecordVisit` → `VisitCounter.record`, one `record_visit` script:
+
+1. `HINCRBY requests` on the address's hour window (`EXPIRE` on the first); over
+   `VISIT_REQUEST_LIMIT_PER_HOUR` → refused here, before any counting work.
+2. `HGET visitors`; at `VISIT_VISITOR_LIMIT_PER_HOUR` → refused.
+3. `HGET day` from `visits:meta`. If it differs from the request's day, the open day is **folded**:
+   its `PFCOUNT` is added to `closed`, its key is deleted, and the request's day becomes the open
+   day. This is the only place a day closes: no cron, and a day without visits needs nothing.
+4. `PFADD` the visitor to the open day; if it changed, `HINCRBY visitors`.
+
+`GET /api/stats` runs `read_visit_stats`: `HMGET day closed`, `PFCOUNT` of the open day;
+`today` is that count when the open day is not behind the reader's day, `total = closed + count`.
+So `total` is exactly the sum of each day's final estimate, is O(1) to read however old the site is,
+and is never below `today`.
+
+- **Clock skew.** A request at most one day behind the open day (another instance's clock just
+  before midnight) is counted in the open day; the day never moves backwards for it. A request
+  further behind is taken as right and folds the open day, so a single request with a clock in the
+  far future cannot freeze the daily reset; the cost is at most one day's visitors counted twice.
+- **Rejected: `total += 1` when `PFADD` reports a change.** `PFADD` returns 1 when a register
+  changed, not when the element is new: measured on Redis 7, that undercounts by 2% at 1,000
+  visitors a day, 17% at 10,000 and 39% at 30,000, so `total` would fall below `today`.
+  fakeredis implements a HyperLogLog as an exact set, so no unit test can show it. Also rejected:
+  summing every daily key on read (grows forever) and a permanent all-days HLL (an approximation of
+  the sum that keeps every visitor's imprint).
+
+**Command budget.** Per call, measured with `INFO commandstats` on a real Redis, `EVAL` included:
+
+| Call                                                 | Commands |
+| ---------------------------------------------------- | -------- |
+| skipped, no address, missing configuration           | 0        |
+| over the request cap                                 | 2        |
+| over the visitor cap                                 | 3        |
+| repeat visitor                                       | 5        |
+| new visitor, address already seen this hour          | 6        |
+| new visitor, the address's first request of the hour | 7        |
+| the first visit of a UTC day (fold)                  | + 4      |
+| stats read (one per CDN revalidation)                | 3        |
+
+Estimate, revise with real traffic: with 3 pages per visitor (7 + 5 + 5) a page view costs about
+5.7 commands; stats cost at most `288 × 3 = 864` a day per CDN region (one revalidation per 5 min).
+
+| Page views per day | Visits per month | Stats per month (1 region, 24 h) | Total per month |
+| -----------------: | ---------------: | -------------------------------: | --------------: |
+|              1,000 |             170K |                              26K |      about 196K |
+|              2,000 |             340K |                              26K |      about 366K |
+|              2,500 |             425K |                              26K |      about 451K |
+
+The plan is 2,000 page views a day, which leaves about 130K commands a month for reviews and
+moderation (their cost is BRA-26).
+
+**Worst case per address.** Within both caps one address can spend at most
+`780 repeats × 5 + 119 new × 6 + 7 ≈ 4,600` commands an hour (about 111K a day), and every request
+over the request cap costs 2 more. Refusing in Redis can never be free, so a sustained loop from
+one address (1 request a second ≈ 10K commands an hour) can still exhaust the monthly budget in
+days. The caps bound inflation (at most 120 new visitors per address an hour); only something in
+front of the function, such as a Vercel Firewall rate-limit rule on `/api/visit`, bounds the
+budget.
 
 ## Statelessness
 
@@ -455,7 +538,9 @@ expensive and visible; review still checks the principles themselves.
    handlers (`@router.*`), `model_config` and the `create_app` factory. `ignore_names` is global,
    so a new name goes there only when a framework calls it by name and it cannot be made visible
    by passing it through a constant. Schema fields and enum members that only Pydantic reads are
-   named one by one in `apps/backend/vulture_whitelist.py`; a new model field is added there.
+   named one by one in `apps/backend/vulture_whitelist.py`; a new model field is added there. So
+   is `UpstashEvaluate.aclose`, which production never calls (the client lives as long as the
+   function) and only the live test and its unit test use.
 7. **Tests** — `make test` runs the whole suite with branch coverage.
 8. **Coverage floors** — `make coverage-gate`:
 

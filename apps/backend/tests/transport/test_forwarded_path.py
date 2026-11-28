@@ -52,7 +52,7 @@ def test_restores_the_path_when_the_function_sees_the_rewrite_destination(
     [
         ("/api/index?__path=reviews&lang=ru", HTTPStatus.OK),
         ("/api/index?lang=ru&limit=5&__path=reviews", HTTPStatus.OK),
-        ("/api/index?__path=stats", HTTPStatus.NOT_IMPLEMENTED),
+        ("/api/index?__path=stats", HTTPStatus.OK),
         ("/api/index?__path=openapi.json", HTTPStatus.OK),
     ],
 )

@@ -25,14 +25,18 @@ REDIS_FAILURES = (
 Evaluate = Callable[[str, list[str], list[str]], Awaitable[object]]
 
 
-def upstash_evaluate(url: str, token: str) -> Evaluate:
-    redis = Redis(url=url, token=token, rest_retries=0, allow_telemetry=False, read_your_writes=False)
+class UpstashEvaluate:
+    def __init__(self, url: str, token: str) -> None:
+        self._redis = Redis(
+            url=url, token=token, rest_retries=0, allow_telemetry=False, read_your_writes=False
+        )
 
-    async def evaluate(source: str, keys: list[str], args: list[str]) -> object:
-        answer: object = await redis.eval(source, keys=keys, args=args)
+    async def __call__(self, source: str, keys: list[str], args: list[str]) -> object:
+        answer: object = await self._redis.eval(source, keys=keys, args=args)
         return answer
 
-    return evaluate
+    async def aclose(self) -> None:
+        await self._redis.close()
 
 
 class BoundedScriptRunner:

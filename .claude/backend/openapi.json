@@ -233,7 +233,7 @@
         "additionalProperties": false,
         "properties": {
           "today": {
-            "description": "Unique visitors today",
+            "description": "Unique visitors today (UTC day)",
             "minimum": 0.0,
             "title": "Today",
             "type": "integer"
@@ -466,6 +466,16 @@
             },
             "description": "Successful Response"
           },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_failed"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -475,16 +485,6 @@
               }
             },
             "description": "internal"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "not_implemented"
           },
           "503": {
             "content": {
@@ -499,8 +499,7 @@
         },
         "summary": "Read Stats",
         "tags": [
-          "stats",
-          "planned"
+          "stats"
         ]
       }
     },
@@ -510,6 +509,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_failed"
           },
           "429": {
             "content": {
@@ -540,16 +549,6 @@
             },
             "description": "internal"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "not_implemented"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -563,8 +562,7 @@
         },
         "summary": "Record Visit",
         "tags": [
-          "stats",
-          "planned"
+          "stats"
         ]
       }
     }

@@ -21,6 +21,8 @@ SETTINGS_VARIABLES = (
     "REVIEW_LIMIT_PER_HOUR",
     "REVIEW_LIMIT_PER_DAY",
     "REVIEW_GLOBAL_LIMIT_PER_DAY",
+    "VISIT_REQUEST_LIMIT_PER_HOUR",
+    "VISIT_VISITOR_LIMIT_PER_HOUR",
     "TELEGRAM_BOT_TOKEN",
     "TELEGRAM_WEBHOOK_SECRET",
     "TELEGRAM_MODERATION_CHAT_ID",
@@ -42,4 +44,5 @@ def harness() -> Harness:
 
 @pytest.fixture
 def client(harness: Harness) -> TestClient:
-    return TestClient(create_app(Settings(), harness.endpoints()), headers=CLIENT_HEADERS)
+    app = create_app(Settings(), harness.endpoints(), visit_endpoints=harness.visits())
+    return TestClient(app, headers=CLIENT_HEADERS)
