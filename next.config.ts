@@ -1,6 +1,11 @@
 import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
-import { buildCacheHeaderRules, buildRewrites, buildSecurityHeaderRule } from './src/shared/config';
+import {
+  buildCacheHeaderRules,
+  buildRewrites,
+  buildSecurityHeaderRule,
+  buildTurnstileHeaderRules,
+} from './src/shared/config';
 
 const nextConfig = (phase: string): NextConfig => {
   const isDevelopmentServer = phase === PHASE_DEVELOPMENT_SERVER;
@@ -11,6 +16,7 @@ const nextConfig = (phase: string): NextConfig => {
     headers: () =>
       Promise.resolve([
         buildSecurityHeaderRule({ isDevelopment: isDevelopmentServer }),
+        ...buildTurnstileHeaderRules({ isDevelopment: isDevelopmentServer }),
         ...buildCacheHeaderRules(),
       ]),
     rewrites: () => Promise.resolve(buildRewrites({ isLocalDevelopment })),

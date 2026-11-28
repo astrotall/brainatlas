@@ -7,7 +7,7 @@ import type { CacheControl } from './cache-policy';
 import { PUBLIC_FILE, PUBLIC_FILES, toPublicPath } from './public-files';
 import type { PublicFile } from './public-files';
 import { LEGACY_REWRITES } from './routes';
-import { ALL_PATHS } from './security-headers';
+import { buildSecurityHeaderRule, buildTurnstileHeaderRules } from './security-headers';
 
 const BASE_URL = 'http://localhost';
 
@@ -66,7 +66,13 @@ describe('cache policy', () => {
   it('is part of the real Next config', async () => {
     const rules = (await nextConfig(PHASE_PRODUCTION_BUILD).headers?.()) ?? [];
 
-    expect(rules.filter((rule) => rule.source !== ALL_PATHS)).toEqual(buildCacheHeaderRules());
+    const options = { isDevelopment: false };
+
+    expect(rules).toEqual([
+      buildSecurityHeaderRule(options),
+      ...buildTurnstileHeaderRules(options),
+      ...buildCacheHeaderRules(),
+    ]);
   });
 
   it('covers every public file and every short URL exactly once', () => {

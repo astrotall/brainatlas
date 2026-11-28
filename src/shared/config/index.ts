@@ -22,7 +22,12 @@ export {
   ROUTE,
 } from './routes';
 export type { LegacyRewrite, Rewrite, RewriteOptions } from './routes';
-export { ALL_PATHS, buildSecurityHeaderRule } from './security-headers';
+export {
+  ALL_PATHS,
+  buildSecurityHeaderRule,
+  buildTurnstileHeaderRules,
+  TURNSTILE_ROUTES,
+} from './security-headers';
 export type { HeaderRule, ResponseHeader, SecurityHeadersOptions } from './security-headers';
 export { STORAGE_KEY } from './storage-keys';
 export type { StorageKey } from './storage-keys';

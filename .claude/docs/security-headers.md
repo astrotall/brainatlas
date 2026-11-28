@@ -6,8 +6,9 @@ There is no `vercel.json` and no `_headers` file. The values live in `src/shared
 
 ## Security headers
 
-Sent on `/:path*`: pages, files from `public/`, the atlas, `/_next/static` and the 404 page. No
-narrower rule may set one of them.
+Sent on `/:path*`: pages, files from `public/`, the atlas, `/_next/static` and the 404 page. The
+one narrower rule that may set one of them is the CSP override for the
+[Turnstile routes](#cloudflare-turnstile).
 
 | Header                      | Value                                                                |
 | --------------------------- | -------------------------------------------------------------------- |
@@ -21,6 +22,8 @@ narrower rule may set one of them.
 `X-Powered-By` is switched off (`poweredByHeader: false`).
 
 ## Content-Security-Policy
+
+This is the policy of every path except the [Turnstile routes](#cloudflare-turnstile).
 
 | Directive         | Sources                  | Why                                                       |
 | ----------------- | ------------------------ | --------------------------------------------------------- |
@@ -36,7 +39,41 @@ narrower rule may set one of them.
 | `form-action`     | `'self'`                 | A form may only submit to this origin.                    |
 | `frame-ancestors` | `'self'`                 | Only this site may frame its pages.                       |
 
-The site makes no third-party requests, so no external origin is listed.
+No external origin is listed here. The only third party the policy admits is Cloudflare Turnstile,
+and only on the routes below.
+
+### Cloudflare Turnstile
+
+The reviews form on the home page renders the Turnstile widget, the human check in front of every
+write. Its script comes from `https://challenges.cloudflare.com` and the widget runs in an iframe
+from the same origin, so the routes that host the form get that one origin in two directives:
+
+| Directive    | Sources on the Turnstile routes                            |
+| ------------ | ---------------------------------------------------------- |
+| `script-src` | `'self' 'unsafe-inline' https://challenges.cloudflare.com` |
+| `frame-src`  | `'self' https://challenges.cloudflare.com`                 |
+
+Every other directive and every other header is the same as elsewhere. Cloudflare's
+[CSP reference](https://developers.cloudflare.com/turnstile/reference/content-security-policy/)
+asks for exactly these two when no nonce is used. `connect-src 'self'` is needed only for
+pre-clearance mode, which the site does not use, and is already present. `style-src` and other
+directives are not mentioned.
+
+The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): `/`, `/index` and
+`/index.html`, the three URLs of the home page. In-site links back to the home page point to
+`index.html`.
+
+**Adding a route that hosts the widget means adding it to `TURNSTILE_ROUTES`**, with the matching
+test change, in the same change. List every URL that serves the page, rewrites and file name
+included: headers match the requested path, not the rewrite destination. The policy belongs to the
+loaded document, so a client-side navigation into a listed route keeps the policy of the page the
+visitor came from; such a navigation to the widget needs a full page load.
+
+How it is applied: the catch-all rule sets today's policy and one later rule per listed route
+replaces only `Content-Security-Policy`. Next keeps the last value of a repeated header key, so the
+order in `next.config.ts` matters.
+
+Load the script from Cloudflare's URL; do not proxy or self-host it.
 
 ### `'unsafe-inline'` stays in `script-src`
 
@@ -55,9 +92,8 @@ never in a build or a test. The gate is the phase, not `NODE_ENV`, which a shell
 
 ### Adding an origin
 
-Add it to the one directive that needs it, with the reason in the table above and a matching test
-change. Cloudflare Turnstile (`challenges.cloudflare.com`) is added by BRA-9 together with the
-widget, not before.
+Add it to the one directive that needs it, only on the routes that need it, with the reason
+documented here and a matching test change.
 
 ## HSTS
 
@@ -98,6 +134,10 @@ that are not the atlas revalidate on every request.
 
 ## Known limits
 
+- Next matches header sources without regard to case, so `/INDEX.HTML`, a 404, also carries the
+  Turnstile policy. Its test helper matches case-sensitively and cannot show this.
+- A percent-encoded spelling of the home page, such as `/index%2Ehtml`, keeps the policy without
+  Turnstile.
 - Under `next start`, Next's own `308` redirects (trailing slash, repeated slash) carry none of
   these headers. The page they lead to does.
 - Cache rules match the exact file name. A percent-encoded spelling of a file is served with

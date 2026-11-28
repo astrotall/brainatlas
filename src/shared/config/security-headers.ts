@@ -1,3 +1,6 @@
+import { PUBLIC_FILE, toPublicPath } from './public-files';
+import { ROUTE } from './routes';
+
 export interface ResponseHeader {
   key: string;
   value: string;
@@ -14,12 +17,21 @@ export interface SecurityHeadersOptions {
 
 export const ALL_PATHS = '/:path*';
 
+export const TURNSTILE_ROUTES: readonly string[] = [
+  ROUTE.ROOT,
+  ROUTE.HOME,
+  toPublicPath(PUBLIC_FILE.HOME),
+];
+
+const CSP_HEADER = 'Content-Security-Policy';
+
 const CSP_SOURCE = {
   NONE: "'none'",
   SELF: "'self'",
   UNSAFE_INLINE: "'unsafe-inline'",
   UNSAFE_EVAL: "'unsafe-eval'",
   DATA: 'data:',
+  TURNSTILE: 'https://challenges.cloudflare.com',
 } as const;
 
 type CspSource = (typeof CSP_SOURCE)[keyof typeof CSP_SOURCE];
@@ -60,22 +72,27 @@ const scriptSources = ({ isDevelopment }: SecurityHeadersOptions): readonly CspS
   return isDevelopment ? [...sources, CSP_SOURCE.UNSAFE_EVAL] : sources;
 };
 
-const contentSecurityPolicy = (options: SecurityHeadersOptions): string => {
+const contentSecurityPolicy = (
+  options: SecurityHeadersOptions,
+  widgetSources: readonly CspSource[] = [],
+): ResponseHeader => {
   const directives: readonly CspDirective[] = [
     ['default-src', [CSP_SOURCE.NONE]],
-    ['script-src', scriptSources(options)],
+    ['script-src', [...scriptSources(options), ...widgetSources]],
     ['style-src', [CSP_SOURCE.SELF, CSP_SOURCE.UNSAFE_INLINE]],
     ['img-src', [CSP_SOURCE.SELF, CSP_SOURCE.DATA]],
     ['font-src', [CSP_SOURCE.SELF, CSP_SOURCE.DATA]],
     ['connect-src', [CSP_SOURCE.SELF]],
-    ['frame-src', [CSP_SOURCE.SELF]],
+    ['frame-src', [CSP_SOURCE.SELF, ...widgetSources]],
     ['object-src', [CSP_SOURCE.NONE]],
     ['base-uri', [CSP_SOURCE.NONE]],
     ['form-action', [CSP_SOURCE.SELF]],
     ['frame-ancestors', [CSP_SOURCE.SELF]],
   ];
 
-  return directives.map(([name, sources]) => [name, ...sources].join(' ')).join('; ');
+  const value = directives.map(([name, sources]) => [name, ...sources].join(' ')).join('; ');
+
+  return { key: CSP_HEADER, value };
 };
 
 const permissionsPolicy = (): string =>
@@ -87,7 +104,7 @@ const permissionsPolicy = (): string =>
 export const buildSecurityHeaderRule = (options: SecurityHeadersOptions): HeaderRule => ({
   source: ALL_PATHS,
   headers: [
-    { key: 'Content-Security-Policy', value: contentSecurityPolicy(options) },
+    contentSecurityPolicy(options),
     { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     { key: 'Referrer-Policy', value: 'no-referrer' },
@@ -95,3 +112,9 @@ export const buildSecurityHeaderRule = (options: SecurityHeadersOptions): Header
     { key: 'Strict-Transport-Security', value: `max-age=${HSTS_MAX_AGE_SECONDS}` },
   ],
 });
+
+export const buildTurnstileHeaderRules = (options: SecurityHeadersOptions): HeaderRule[] =>
+  TURNSTILE_ROUTES.map((source) => ({
+    source,
+    headers: [contentSecurityPolicy(options, [CSP_SOURCE.TURNSTILE])],
+  }));
