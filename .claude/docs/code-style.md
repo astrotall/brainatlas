@@ -113,7 +113,7 @@ export const ReviewCard = ({ review, onReport }: ReviewCardProps): ReactNode => 
 };
 ```
 
-The translation hook above is illustrative; the i18n library is chosen in BRA-3.
+The translation hook above is react-i18next's `useTranslation` (see `i18n.md`).
 
 Rules:
 
