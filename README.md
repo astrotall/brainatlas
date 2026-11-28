@@ -40,6 +40,7 @@ pnpm install            # every package, and the git hooks
 pnpm dev                # site on http://localhost:3000 and API on http://127.0.0.1:8000
 pnpm dev:web            # the site alone
 pnpm build              # every route must be listed as static
+pnpm storybook          # component catalogue on http://localhost:6006
 pnpm run ci             # typecheck + lint + FSD structure + API types check + tests + format check
 pnpm backend:gate           # the Python gate (make check test coverage-gate in apps/backend)
 pnpm backend:openapi        # regenerate the committed OpenAPI schema after an API change
@@ -52,7 +53,7 @@ Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLA
 
 ## What is public
 
-Exactly the seven files in `apps/web/public/`, at the site root. `/` and the short forms `/index`, `/workbook`, `/kira` and `/mozg-3d-atlas-2` are rewrites to the `.html` files, so both forms keep working with their query strings. Everything else in the repository returns 404.
+Exactly the files in `apps/web/public/`, at the site root: the seven legacy files and `theme-init.js`, which applies the saved theme before the first paint. `/` and the short forms `/index`, `/workbook`, `/kira` and `/mozg-3d-atlas-2` are rewrites to the `.html` files, so both forms keep working with their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 

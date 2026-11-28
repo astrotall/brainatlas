@@ -215,13 +215,13 @@ Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Each job name
 status check on `main`:
 
 - **Frontend (strict)** — a "no JavaScript in source" guard (any tracked `*.js`, `*.jsx`, `*.mjs`
-  or `*.cjs` outside `apps/web/public/` fails; there are no exceptions today), `tsc`, ESLint (FSD layer
-  boundaries, strict TypeScript and complexity limits, `--max-warnings 0`), Steiger (FSD folder
+  or `*.cjs` outside `apps/web/public/` fails; there are no exceptions today), `tsc`, ESLint with type information (FSD layer
+  boundaries, strict TypeScript, deprecated APIs and complexity limits, `--max-warnings 0`), Steiger (FSD folder
   structure, `--fail-on-warnings`), a Prettier check,
   `pnpm api:check` (the generated API types match `.claude/backend/openapi.json`), the Vitest
   suite (public surface, legacy URLs, API rewrites and the dev-only proxy, atlas checksum, storage
-  keys, a type-level check of the generated API types) and `next build`, which fails if any route
-  becomes dynamic. `apps/web/src/shared/api/generated/` is excluded from ESLint and Prettier.
+  keys, a type-level check of the generated API types, and component tests in jsdom), `next build`,
+  which fails if any route becomes dynamic, and `storybook build`. `apps/web/src/shared/api/generated/` is excluded from ESLint and Prettier.
 - **Backend** — run in `apps/backend`: `make check` (a guard that rejects `# type: ignore` / `# noqa` suppressions, the
   OpenAPI drift check, Ruff
   format check, Ruff lint with the complexity budget, mypy strict, import-linter layering

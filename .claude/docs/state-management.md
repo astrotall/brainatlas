@@ -4,9 +4,9 @@ Three owners exist. Mixing them up is the fastest way to get hydration errors, a
 two copies of the same data drifting apart. Decide which one owns a piece of state before writing
 it.
 
-TanStack Query and Zustand are installed. The first store (theme and language) is written with
-BRA-3 and the `QueryClient` provider with the first query (BRA-9); this document is the contract
-they are introduced under.
+Zustand holds the theme (`features/switch-theme`) and the language (`features/switch-language`).
+TanStack Query is installed; its `QueryClient` provider arrives with the first query (BRA-9).
+This document is the contract both follow.
 
 ## Ownership
 
@@ -37,7 +37,8 @@ The keys are fixed by the legacy pages, and existing visitors already have value
 - Language and theme stay **plain strings**. Zustand's `persist` middleware wraps values in JSON
   (`{"state":…,"version":…}`) by default, which would break the legacy pages reading the same key
   and lose every visitor's setting. Use a custom storage adapter that reads and writes the raw
-  string, and parse what it reads with Zod (an unknown value falls back to the default).
+  string, and parse what it reads with Zod (an unknown value falls back to the default). That
+  adapter is `createRawStringStorage` in `shared/lib`; use it for any persisted store.
 - Reading `localStorage` can throw (private mode, disabled storage). Catch it and fall back to
   the default, as the legacy pages do.
 
@@ -46,8 +47,14 @@ The keys are fixed by the legacy pages, and existing visitors already have value
 The HTML is generated at build time, so the server cannot know a visitor's theme or language.
 
 - **Theme:** a small static script file loaded in the root layout's `<head>` reads
-  `neuroctivity-theme` before first paint and sets the class that `dark:` keys on. Without it the
-  page paints light and then switches. It is not inline (see `security-headers.md`). The `<html>`
+  `neuroctivity-theme` before first paint and sets the `dark` class the colour tokens switch on.
+  Without it a dark-theme visitor sees the page paint light and then switch. The script is
+  `public/theme-init.js`, a plain synchronous `<script src>` in the root layout's `<head>`, so it
+  runs before the body is parsed. `next/script` with `beforeInteractive` is **not** enough: in the
+  App Router it only preloads the file and runs it from Next's queue after the framework loads,
+  which is after first paint. That is why `@next/next/no-sync-scripts` is off for
+  `src/app/ui/root-layout.tsx` alone, in `eslint.config.ts`. The script's key, value and class are
+  checked against `src/shared/config` by a test. It is not inline (see `security-headers.md`). The `<html>`
   element gets `suppressHydrationWarning` for that one attribute only.
 - **Language:** the static HTML is rendered in the default locale. A client leaf reads
   `conn_lang` after hydration and switches. Never read `localStorage` during render — the server
@@ -83,7 +90,7 @@ Key structure is hierarchical so a broad invalidation cascades:
 
 ### Defaults
 
-Set once on the `QueryClient` in `src/app/providers`:
+Set once on the `QueryClient` in `AppProviders` (`src/app/ui/app-providers.tsx`):
 
 - `staleTime` 60 seconds.
 - `retry` 2 with exponential backoff; never retry a 4xx.
@@ -94,6 +101,21 @@ Set once on the `QueryClient` in `src/app/providers`:
 - Submitting a review sends the Turnstile token with the request. A `429` surfaces a translated
   "try again later" message, not a generic error.
 - A submitted review is `pending`. Do not optimistically insert it into the approved list.
+- The form is `SubmitReview` in `features/submit-review`; it does not talk to the network. The
+  caller passes `onSubmit`, a function returning a promise: BRA-9 passes the TanStack Query
+  mutation there.
+- Submission runs through React 19's `useActionState`, on the form's `action`: the action
+  (`model/submit-review-action.ts`, a plain function, tested without React) returns
+  `editing | sent | failed` plus the validation error, and `isPending` disables the button. React
+  queues a second submit behind the first; the action ignores it once the review is `sent`, so a
+  double click never sends twice, while a retry after `failed` goes through. Reset ("write another")
+  is a second intent of the same action.
+- The draft (`rating`, `text`) stays in `useState`, controlled: after a form action React resets
+  uncontrolled fields, and the draft must survive a failed send.
+- The client checks the rating and the text length before sending, counting code points after
+  trimming and NFC, as the API does. The limits in `config/review-limits.ts` are tested against
+  `.claude/backend/openapi.json`. The server stays the authority: it also rejects links and
+  invisible characters the client does not check.
 - On success, invalidate the narrowest key that covers the change.
 
 ## Zustand
