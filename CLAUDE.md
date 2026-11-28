@@ -44,9 +44,10 @@ Do not revisit these without an explicit instruction from the user.
 | Framework       | Next.js App Router, React, Server Components by default                                                                         |
 | Language        | TypeScript, `strict: true`. Never JavaScript.                                                                                   |
 | Styling         | Tailwind CSS v4 (tokens arrive with BRA-3)                                                                                      |
-| Server state    | TanStack Query (arrives with BRA-9)                                                                                             |
-| Client state    | Zustand (arrives with BRA-3)                                                                                                    |
-| i18n            | chosen in BRA-3; `ru` + `en`                                                                                                    |
+| Server state    | TanStack Query (provider and first query arrive with BRA-9)                                                                     |
+| Client state    | Zustand (first store arrives with BRA-3)                                                                                        |
+| Validation      | Zod at every external boundary: API responses, `localStorage`, URL params                                                       |
+| i18n            | i18next + react-i18next, `ru` + `en` (set up with BRA-3)                                                                        |
 | Tests           | Vitest                                                                                                                          |
 | Backend         | Python 3.12, FastAPI, pydantic-settings, upstash-redis, httpx, uv (locked), ruff, mypy strict, import-linter, pytest, fakeredis |
 
@@ -156,8 +157,8 @@ These override any default behaviour.
 4. **No magic strings.** Routes, published file names, storage keys, query keys and locale codes
    come from `src/shared/config`. If you are about to type a string literal that appears in more
    than one place, add it there instead.
-5. **No user-facing string literals outside locale files.** The i18n library is chosen in BRA-3;
-   the rule applies now. Every key is added to `ru` and `en` together.
+5. **No user-facing string literals outside locale files.** The i18n library is i18next; the rule
+   applies now. Every key is added to `ru` and `en` together.
 6. **FSD import direction is enforced.** A layer may only import from strictly lower layers,
    always through a slice's or segment's public `index.ts`. ESLint fails the build otherwise.
 7. **Nothing makes a route dynamic.** No `cookies()`, `headers()`, `searchParams` reads at request

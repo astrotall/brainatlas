@@ -4,8 +4,9 @@ Three owners exist. Mixing them up is the fastest way to get hydration errors, a
 two copies of the same data drifting apart. Decide which one owns a piece of state before writing
 it.
 
-TanStack Query arrives with BRA-9 and Zustand with BRA-3. Neither is installed yet; this document
-is the contract they are introduced under.
+TanStack Query and Zustand are installed. The first store (theme and language) is written with
+BRA-3 and the `QueryClient` provider with the first query (BRA-9); this document is the contract
+they are introduced under.
 
 ## Ownership
 
