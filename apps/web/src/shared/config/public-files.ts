@@ -8,6 +8,7 @@ export const PUBLIC_FILE = {
   ATLAS_PREVIEW: 'atlas-preview.jpg',
   FREESURFER_LICENSE: 'LICENSE-freesurfer.txt',
   ATLAS_DATA_LICENSE: 'LICENSE-atlas-data.txt',
+  THEME_INIT: 'theme-init.js',
 } as const;
 
 export type PublicFile = (typeof PUBLIC_FILE)[keyof typeof PUBLIC_FILE];

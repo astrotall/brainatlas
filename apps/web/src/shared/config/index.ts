@@ -1,6 +1,7 @@
 export { buildCacheHeaderRules, CACHE_CONTROL, PUBLIC_FILE_CACHE } from './cache-policy';
 export type { CacheControl } from './cache-policy';
-export { DEFAULT_LOCALE } from './locales';
+export { DEFAULT_LOCALE, isLocale, LOCALE, LOCALES, toLocale } from './locales';
+export type { Locale } from './locales';
 export {
   ATLAS_SHA256,
   PUBLIC_DIRECTORY,
@@ -31,3 +32,9 @@ export {
 export type { HeaderRule, ResponseHeader, SecurityHeadersOptions } from './security-headers';
 export { STORAGE_KEY } from './storage-keys';
 export type { StorageKey } from './storage-keys';
+export { SECTION_ID, toSectionAnchor } from './sections';
+export type { SectionId } from './sections';
+export { DARK_THEME_CLASS, DEFAULT_THEME, THEME, THEMES } from './theme';
+export type { Theme } from './theme';
+export { BRAND_COLOR, BRAND_COLORS } from './brand-colors';
+export type { BrandColor } from './brand-colors';

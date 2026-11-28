@@ -7,7 +7,7 @@ import { ATLAS_SHA256, PUBLIC_DIRECTORY, PUBLIC_FILE, PUBLIC_FILES } from './pub
 const publicDirectory = join(process.cwd(), PUBLIC_DIRECTORY);
 
 describe('public surface', () => {
-  it('publishes exactly the seven legacy files, with no subdirectory or dotfile', async () => {
+  it('publishes exactly the registered files, with no subdirectory or dotfile', async () => {
     const entries = await readdir(publicDirectory, { recursive: true });
 
     expect([...entries].sort()).toEqual([...PUBLIC_FILES].sort());
