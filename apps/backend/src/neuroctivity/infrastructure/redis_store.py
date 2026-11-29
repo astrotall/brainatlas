@@ -40,6 +40,7 @@ from neuroctivity.infrastructure.redis_scripts import (
 )
 
 MILLISECONDS = 1000
+VISITOR_UNIT = 2**32
 VISIT_OUTCOMES = {
     1: VisitOutcome.COUNTED,
     0: VisitOutcome.REPEATED,
@@ -229,7 +230,7 @@ class RedisKeys:
         return f"{self._prefix}:tg:prompt:{prompt.chat_id}:{prompt.message_id}"
 
     def visit_limit(self, client: str, now: datetime) -> str:
-        return f"{self._prefix}:rl:visit:{client}:{window_index(now, VISIT_WINDOW_SECONDS)}"
+        return f"{self._prefix}:rl:visit-hour:{client}:{window_index(now, VISIT_WINDOW_SECONDS)}"
 
     def visit_meta(self) -> str:
         return f"{self._prefix}:visits:meta"
@@ -453,6 +454,7 @@ class RedisVisitCounter:
             str(VISIT_WINDOW_SECONDS),
             self._keys.visit_day(),
             next_visit_day(visit.day),
+            str(VISITOR_UNIT),
         ]
         return parse_visit_outcome(await self._runner.run(RECORD_VISIT, keys, args))
 

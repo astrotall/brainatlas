@@ -237,7 +237,23 @@ scripts on real Upstash.
   counted; a missing `Sec-Fetch-Site` is counted; the `User-Agent` is cut at 512 characters.
 - **Failures:** missing, empty or unparsable address → `503` before the counter; missing storage →
   both endpoints `503`; missing `CLIENT_HASH_SECRET` → only `POST` is `503`; missing Turnstile
-  configuration changes nothing; Redis down or an answer of the wrong shape → `503`, never cached.
+  configuration changes nothing; an answer of the wrong shape → `503`, never cached.
+- **Fail-open (BRA-28, `tests/transport/test_plan_limit.py`):** through the real
+  `BoundedScriptRunner` and Redis adapters, the plan-limit reply (exact and with Upstash's
+  `Limit: …, Usage: …` suffix), the daily-limit reply, a connection error, a read timeout, an
+  `OSError`, a non-JSON body and the 2 s timeout → `POST /api/visit` is `204`, `no-store`, after
+  **one** call, logged `redis_unavailable` + `visit_not_recorded` and never the reply text. Every
+  other Redis reply (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`, a decoding error, the quota
+  text without its `ERR` prefix), a `KeyError` / `TypeError` from the client and an answer of the
+  wrong shape → still `503`; a programming error → `500`. At the plan limit the stats, the list and
+  a submit are `503` with `no-store`, and health makes no call.
+- **Packed window (BRA-28, `tests/infrastructure/test_redis_store.py`):** the window is one string
+  `visitors × 2³² + requests` with its TTL set once; a refused request adds a request and never a
+  visitor; both caps exact at 1,000,000 (`test_wiring.py` refuses 1,000,001 and accepts
+  1,000,000); a flood of 2³¹ requests never becomes a visitor; the old hash window and the new
+  string never collide and share the day (the old script is in `tests/legacy_scripts.py`).
+  `test_command_costs.py` asserts the old and the new costs side by side, including the busiest
+  hour of one address (4,621 → 3,721).
 - **Stats:** cached `s-maxage=300`; any query parameter → `422` and never cached; `HEAD` as `GET`.
 - **Privacy:** after visits, a bot and a refusal, neither the stored data nor the DEBUG logs contain
   the IP, the address group or the `User-Agent`.
@@ -250,6 +266,17 @@ scripts on real Upstash.
   `User-Agent` not cut; the day in local time; a limited outcome not raised; the `User-Agent` or
   the address logged; the stats cache header dropped or set to the reviews' value; query
   parameters allowed; a missing address passed through; the visit write made to need Turnstile.
+  For BRA-28 also: `EXPIRE` never, on the second request or on every request; each cap moved by
+  one, removed, or read from the wrong part of the window (the whole value, the request part); a
+  new visitor added as a request, on repeats, or never; the unit `2²⁰` (killed by the flood test),
+  `2⁵³` or not passed; the old key name; fail-open on any `DependencyUnavailableError`, on any
+  exception, without its log, reporting `counted`, retrying, or not at all; the runner never or
+  always unreachable; every, no, or any-position Upstash reply taken as a quota reply; the quota
+  text without `ERR`; the daily reply dropped; a non-JSON body not unreachable; decoding errors
+  unreachable; the caps' upper bound removed or one lower. Two mutants are equivalent and survive
+  by design: `math.floor` dropped from the visitor part (the request part is always below 2³², so
+  `V + r/2³² ≥ C` exactly when `V ≥ C`) and `TimeoutError` dropped from the unreachable failures
+  (it is an `OSError`).
 
 ### Privacy and output safety
 

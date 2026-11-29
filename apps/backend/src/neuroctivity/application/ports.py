@@ -122,6 +122,7 @@ class VisitOutcome(StrEnum):
     REPEATED = "repeated"
     REQUESTS_EXCEEDED = "requests_exceeded"
     VISITORS_EXCEEDED = "visitors_exceeded"
+    NOT_RECORDED = "not_recorded"
 
 
 @dataclass(frozen=True, slots=True)

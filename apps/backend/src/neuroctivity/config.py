@@ -14,6 +14,7 @@ DEFAULT_REVIEWS_PER_DAY = 10
 DEFAULT_GLOBAL_REVIEWS_PER_DAY = 200
 DEFAULT_VISIT_REQUESTS_PER_HOUR = 900
 DEFAULT_VISITORS_PER_HOUR = 120
+MAX_VISIT_LIMIT_PER_HOUR = 1_000_000
 BOT_TOKEN_PATTERN = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{30,100}")
 WEBHOOK_SECRET_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,256}")
 
@@ -70,8 +71,12 @@ class Settings(BaseSettings):
     review_limit_per_hour: Annotated[int, Field(ge=1)] = DEFAULT_REVIEWS_PER_HOUR
     review_limit_per_day: Annotated[int, Field(ge=1)] = DEFAULT_REVIEWS_PER_DAY
     review_global_limit_per_day: Annotated[int, Field(ge=1)] = DEFAULT_GLOBAL_REVIEWS_PER_DAY
-    visit_request_limit_per_hour: Annotated[int, Field(ge=1)] = DEFAULT_VISIT_REQUESTS_PER_HOUR
-    visit_visitor_limit_per_hour: Annotated[int, Field(ge=1)] = DEFAULT_VISITORS_PER_HOUR
+    visit_request_limit_per_hour: Annotated[int, Field(ge=1, le=MAX_VISIT_LIMIT_PER_HOUR)] = (
+        DEFAULT_VISIT_REQUESTS_PER_HOUR
+    )
+    visit_visitor_limit_per_hour: Annotated[int, Field(ge=1, le=MAX_VISIT_LIMIT_PER_HOUR)] = (
+        DEFAULT_VISITORS_PER_HOUR
+    )
 
     telegram_bot_token: Annotated[SecretStr | None, secret_matching(BOT_TOKEN_PATTERN)] = None
     telegram_webhook_secret: Annotated[SecretStr | None, secret_matching(WEBHOOK_SECRET_PATTERN)] = None

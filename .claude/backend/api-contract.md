@@ -213,7 +213,8 @@ below and the filters.
 | `User-Agent` of a crawler (`…bot/`, `…bot;`, `…bot-`, spider, crawl, headless, lighthouse) | `204`, not counted         |
 | `Sec-Fetch-Site` present and not `same-origin`                                             | `204`, not counted         |
 | over a per-address cap (below)                                                             | `429` + `Retry-After`      |
-| no usable client address, missing configuration, Redis failure                             | `503`                      |
+| Redis unreachable, over its plan limit, or slower than 2 s (BRA-28, fail-open)             | `204`, not counted         |
+| no usable client address, missing configuration, any other Redis error or a wrong answer   | `503`                      |
 | body over 16 KiB                                                                           | `422` (`body`, `too_long`) |
 | `GET`, `HEAD`, `OPTIONS`                                                                   | `405`, `Allow: POST`       |
 
@@ -228,12 +229,12 @@ below and the filters.
 | Cap, per address, per clock hour | Default | Variable                       | Over it                            |
 | -------------------------------- | ------- | ------------------------------ | ---------------------------------- |
 | requests                         | 900     | `VISIT_REQUEST_LIMIT_PER_HOUR` | `429`, checked first, 2 commands   |
-| new visitors added               | 120     | `VISIT_VISITOR_LIMIT_PER_HOUR` | `429`, nothing counted, 3 commands |
+| new visitors added               | 120     | `VISIT_VISITOR_LIMIT_PER_HOUR` | `429`, nothing counted, 2 commands |
 
-Repeats spend the request cap, never the visitor cap. A class of 30 pupils loading 20 pages each
-in one hour is 600 requests and at most 30 visitors: never limited. Over a cap, later page loads of
-that hour are not counted; the page itself is unaffected. `Retry-After` is the seconds until the
-hour ends.
+Each cap is at most 1,000,000; a larger value fails at startup. Repeats spend the request cap,
+never the visitor cap. A class of 30 pupils loading 20 pages each in one hour is 600 requests and
+at most 30 visitors: never limited. Over a cap, later page loads of that hour are not counted; the
+page itself is unaffected. `Retry-After` is the seconds until the hour ends.
 
 ### `GET /api/stats`
 
