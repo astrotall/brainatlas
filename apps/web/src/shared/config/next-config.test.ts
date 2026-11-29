@@ -33,3 +33,9 @@ describe('image optimization', () => {
     expect(hasLocalMatch(images?.localPatterns, path)).toBe(false);
   });
 });
+
+describe('agent rules', () => {
+  it.each(PHASES)('keep next dev from writing AGENTS.md in phase %j', (phase) => {
+    expect(nextConfig(phase).agentRules).toBe(false);
+  });
+});

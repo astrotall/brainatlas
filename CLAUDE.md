@@ -128,6 +128,11 @@ it (see the engineering guide → "Moderation through Telegram").
 
 The site's dev server proxies `/api/*` to the API's, so `pnpm dev` starts both.
 
+`next.config.ts` sets `agentRules: false` (BRA-18), so `next dev` writes no `AGENTS.md`. The
+generated `apps/web/AGENTS.md` was removed on purpose and must not come back: agents are pointed to
+the docs by this file. The docs for the installed Next.js version are in
+`apps/web/node_modules/next/dist/docs/`; read the relevant guide there before using a Next.js API.
+
 ## Detailed guides
 
 Read the guide that covers the area you are about to change. They are normative, not
