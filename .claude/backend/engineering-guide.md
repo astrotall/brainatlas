@@ -286,7 +286,9 @@ would need the protection-bypass secret in the webhook URL; do not do it.
   spends budget, and each token is claimed once in Redis because Cloudflare's own reuse check is
   eventually consistent.
 - Limits, windows and TTLs are configuration values, not literals.
-- Prefer failing closed: if the rate limiter or Turnstile cannot answer, the write is refused.
+- Prefer failing closed: if the rate limiter or Turnstile cannot answer, the write is refused. The
+  one exception is the visit counter, which answers `204` without counting when Redis is
+  unreachable (BRA-28): it writes nothing, so failing open grants nothing.
 
 ## Privacy
 
@@ -360,7 +362,7 @@ Names only; `.env.example` lists them, values live in Vercel.
 | `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on | `false` only for previews on test keys; refused in production                                                        |
 | `CLIENT_HASH_SECRET`                                                           | both `POST`s         | at least 32 characters, random; rotating it resets every rate bucket and recounts today's visitors                   |
 | `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional             | defaults 3, 10, 200; each at least 1                                                                                 |
-| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional             | defaults 900, 120; each at least 1; per address and clock hour                                                       |
+| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional             | defaults 900, 120; each 1 to 1,000,000; per address and clock hour                                                   |
 | `STORAGE_BACKEND`                                                              | optional             | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                       |
 | `CLIENT_IP_SOURCE`                                                             | optional             | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                  |
 | `API_DOCS_ENABLED`                                                             | local only           | never set on Vercel                                                                                                  |
@@ -392,8 +394,22 @@ HTTPS round trip. It is **not** one billed command: Upstash bills `EVAL` as one 
 for every `redis.call` the script runs** (https://upstash.com/docs/redis/overall/billing). Count a
 script's calls on the path it actually takes when estimating cost. The free plan is 500K commands a
 month (https://upstash.com/pricing/redis); past it every command fails with
-`ERR max requests limit exceeded`, which this API answers as `503`, for reviews, moderation and the
-counter alike, and previews share the same database.
+`ERR max requests limit exceeded`, and previews share the same database. What each endpoint does
+then is in "Behaviour at the plan limit".
+
+`BoundedScriptRunner` sorts failures into two kinds, both logged as `redis_unavailable` with the
+exception type only:
+
+- **unreachable** (`StoreUnreachableError`): a transport error, the 2 s timeout, a body that is not
+  JSON, or an Upstash reply that **starts with** `ERR max requests limit exceeded` or
+  `ERR max daily request limit exceeded` (the quota replies; the text is matched, never logged).
+- **any other store failure** (`DependencyUnavailableError`): every other Redis error reply
+  (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`), a reply the client cannot decode, or an
+  answer of the wrong shape. These mean a bug or a broken configuration, so they stay `503`
+  everywhere.
+
+Only the visit counter treats the two differently (it fails open on the first); every other caller
+sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailableError`.
 
 | Key (after `REDIS_KEY_PREFIX:`)       | Type   | Content                                                                                                                                          |
 | ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -407,7 +423,7 @@ counter alike, and previews share the same database.
 | `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                                                                                      |
 | `visits:day:{YYYY-MM-DD}`             | HLL    | the open UTC day's visitor hashes; no TTL, **deleted** when folded                                                                               |
 | `visits:meta`                         | hash   | `day` (the open day), `closed` (sum of the final counts of every folded day); permanent                                                          |
-| `rl:visit:{client}:{n}`               | hash   | `requests`, `visitors` of one address in clock hour `n`, TTL one hour                                                                            |
+| `rl:visit-hour:{client}:{n}`          | string | one address in clock hour `n`: the integer `visitors × 2³² + requests` (BRA-28), TTL one hour                                                    |
 
 - `create_review` refuses to overwrite an existing id. `list_approved` reads the newest members
   of `reviews:published` with one `ZREVRANGE`, whatever the number of reviews (BRA-26; it used to
@@ -476,98 +492,150 @@ The projection is derived from them and can be deleted at any time:
    The next read rebuilds it from the old layout. Deleting it is always safe.
 
 **Follow-ups.** BRA-29 drops the legacy read path once the projection is the only reader, and
-replaces the five `HDEL`s of `reject_review` with one. BRA-28 covers the visit counter's cost, the
-reviews list's cache lifetime, a Vercel Firewall rule on `/api/visit` and the behaviour at the
-plan limit.
+replaces the five `HDEL`s of `reject_review` with one.
 
-### Command budget (BRA-26)
+**Per-language projection: not built, and when to build it.** The member holds the original text
+and the translation, so a `lang=` read carries about twice the bytes it returns. Splitting the
+projection into `reviews:published:ru` and `reviews:published:en` would halve the bytes per
+revalidation, at 2–3 more commands per approve and a record-format migration like the one above
+(old and new keys side by side, rebuilt from the source of truth, rollback by `DEL`). BRA-28 chose
+the longer cache instead: it cuts the month's bandwidth about 9×, the format change only 2×.
+**Trigger:** build it when the list bandwidth from the formula in "Command budget", for the default
+limit at maximum review length, passes **5 GB a month** (half the plan). In one region it cannot:
+revalidations are capped at the ceiling, which is 3.1 GB. It is passed at about **3× the list's
+reach**: 2–3 CDN regions serving the list around the clock, or 3× today's realistic revalidations
+in total across regions. More traffic in one region alone only moves the realistic figure towards
+that region's ceiling.
+
+### Command budget (BRA-26, BRA-28)
 
 Upstash bills `EVAL` as one command plus one per `redis.call`
 (https://upstash.com/docs/redis/overall/billing). Every count below is the path the script
 actually takes, asserted in `tests/infrastructure/test_command_costs.py` (a fakeredis runner that
-counts each `redis.call`) and measured once with `INFO commandstats` on a real Redis 8; both agree.
-`MGET` is counted as **one** command: Upstash does not say whether a multi-key command is billed
-per key. If it were, `acquire_windows` would cost what it did before, never more.
+counts each `redis.call`) and measured with `INFO commandstats` on a real Redis 8 (BRA-26, and
+again for BRA-28 on 8.10); both agree. `MGET` is counted as **one** command: Upstash does not say
+whether a multi-key command is billed per key. If it were, `acquire_windows` would cost what it did
+before, never more.
 
-| Operation                                                    |   Before BRA-26 |                    Now |
-| ------------------------------------------------------------ | --------------: | ---------------------: |
-| `GET /api/reviews`, one revalidation, n approved             |    `2 + n` (52) |                  **2** |
-| `GET /api/reviews`, nothing approved                         |               2 |                      3 |
-| `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |
-| `308` / `422` on a non-canonical or invalid query            |               0 |                      0 |
-| submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |
-| — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |
-| — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |
-| approve (`approve_review`)                                   |               6 |                      8 |
-| approve on a settled or missing review                       |               2 |                      2 |
-| reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged |
-| a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |
-| visit (`record_visit`)                                       |        2–7 (+4) |              unchanged |
-| stats (`read_visit_stats`)                                   |               3 |              unchanged |
+| Operation                                                    |   Before BRA-26 |                 BRA-26 |       BRA-28 |
+| ------------------------------------------------------------ | --------------: | ---------------------: | -----------: |
+| `GET /api/reviews`, one revalidation, n approved             |    `2 + n` (52) |                  **2** |            2 |
+| `GET /api/reviews`, nothing approved                         |               2 |                      3 |            3 |
+| `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |    unchanged |
+| `308` / `422` on a non-canonical or invalid query            |               0 |                      0 |            0 |
+| submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |    unchanged |
+| — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |           13 |
+| — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |    unchanged |
+| approve (`approve_review`)                                   |               6 |                      8 |            8 |
+| approve on a settled or missing review                       |               2 |                      2 |            2 |
+| reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged |    unchanged |
+| a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |    unchanged |
+| visit (`record_visit`), see "Visit counter"                  |        2–7 (+4) |              unchanged | **2–6 (+4)** |
+| stats (`read_visit_stats`)                                   |               3 |              unchanged |            3 |
+| list revalidations a day, per region, at most                |           2,880 |                  2,880 |      **192** |
+| stats revalidations a day, per region, at most               |             288 |                    288 |       **96** |
 
 `acquire_windows` alone: 13 / 10 / 12 before (first ever / repeat / new client) and 8 / 5 / 7 now;
 5 plus one `EXPIRE` per window it opens.
 
-**Monthly estimate**, 2,000 page views a day, 30 days. Assumptions, revise with real traffic:
-3 pages per visitor (visit cost 5.7 a page view, see "Visit counter"); every page view loads the
-review list (an upper bound until BRA-9 decides); 80% `ru`, 20% `en`; traffic spread over 14
-active hours (840 minutes); one CDN region; 50 approved reviews; 10 submitted and moderated
-reviews a day.
+**Formula.** The real traffic is unknown, so recompute with it:
 
-- **Review list without caching** (every page view reads Redis): before
-  `2,000 × 52 = 104,000` a day ≈ **3.1M** a month; now `2,000 × 2 = 4,000` a day = **120K**.
-- **Review list with the CDN** (`s-maxage=60`): a key revalidates at most once a minute, and only
-  in a minute with a request. `ru`: `1,600 / 840 = 1.9` requests a minute,
-  `P(≥ 1) = 1 − e^−1.9 = 0.85`, `840 × 0.85 ≈ 714` revalidations a day; `en`: `0.48` a minute,
-  `0.38`, `≈ 318`. Together `≈ 1,030` a day, `≈ 30,900` a month: before `× 52` ≈ **1.6M**; now
-  `× 2` ≈ **62K**.
-- **CDN ceiling**: `2 languages × 1,440 minutes` = 2,880 revalidations a day per region, now
-  `× 2 × 30` ≈ **173K** a month. It needs at least 2,880 list requests a day, so it is reached
-  with more traffic, more regions or more than one list fetch per page view.
-- Visits `2,000 × 5.7 × 30` ≈ 342K; stats `288 × 3 × 30` ≈ 26K (one region); submits
-  `10 × 13 × 30` ≈ 4K; moderation `10 × 21 × 30` ≈ 6K.
+```
+commands a month = 30 × ( P·c_pv + 2·R·(n_ru + n_en) + 3·R·n_stats + 13·s + 21·m )
+c_pv  = (c_first + (p − 1)·c_repeat) / p                  visit commands per page view
+n     = (A / S) · (1 − e^(−λ·S)), at most 1440 / S         revalidations a day of one cache key
+λ     = P · f · share / A                                  requests a minute for that key
+bandwidth a month = 30 · R · (n_ru + n_en) · b
+```
 
-| Scenario, per month           | Reviews list | Visits | Stats | Submit + moderation | Total      |
-| ----------------------------- | -----------: | -----: | ----: | ------------------: | ---------- |
-| before, CDN, realistic        |         1.6M |   342K |   26K |                 11K | ≈ 2.0M     |
-| now, no caching               |         120K |   342K |   26K |                 10K | ≈ 498K     |
-| now, CDN, realistic           |          62K |   342K |   26K |                 10K | **≈ 440K** |
-| now, CDN ceiling (worst case) |         173K |   342K |   26K |                 10K | **≈ 551K** |
+| Symbol       | Meaning                                                      | Value used below              |
+| ------------ | ------------------------------------------------------------ | ----------------------------- |
+| `P`          | page views a day                                             | 2,000 (an assumption)         |
+| `p`          | pages per visitor a day                                      | 3                             |
+| `c_first`    | a new visitor's first call (the address's first of the hour) | 6 (7 before BRA-28)           |
+| `c_repeat`   | a repeat visit, address already seen this hour               | 4 (5 before BRA-28)           |
+| `R`          | CDN regions serving the site                                 | 1                             |
+| `A`          | active minutes a day                                         | 840 (14 hours)                |
+| `S`          | `s-maxage` in minutes                                        | 15 for the list and the stats |
+| `f`, `share` | list fetches per page view; the language's share             | 1; `ru` 0.8, `en` 0.2         |
+| `s`, `m`     | reviews submitted, and moderated, a day                      | 10, 10                        |
+| `b`          | bytes of one list revalidation over REST (table below)       | 68 KB realistic               |
 
-The worst case **exceeds the 500K free plan**, and the no-cache case is at its edge. What is left
-is the visit counter (78% of the realistic total) and the cache lifetimes: BRA-28, not this
-change.
+**Monthly estimate**, 2,000 page views a day, 30 days; revise with real traffic. Every page view
+loads the review list (an upper bound until BRA-9 decides) and the footer stats.
+
+- **Visits:** `c_pv = (6 + 4 + 4) / 3 = 4.67`, `2,000 × 4.67 × 30` ≈ **280K** (BRA-26: 5.67, 342K).
+- **Review list with the CDN** (`s-maxage=900`): 56 windows of 15 minutes in the active hours.
+  `ru`: `λS = 1.9 × 15 = 28.5`, `P(≥ 1) ≈ 1`; `en`: `0.48 × 15 = 7.2`, `P(≥ 1) = 0.999`. About 112
+  revalidations a day, 3,360 a month, `× 2` ≈ **6.7K** (BRA-26: 30,900 and 62K).
+- **CDN ceiling:** `2 languages × 96` = 192 revalidations a day per region, `× 2 × 30` ≈ **11.5K**
+  (BRA-26: 173K).
+- **Review list without caching:** `2,000 × 2 × 30` = 120K.
+- **Stats:** the footer asks on every page view, so the ceiling is the estimate: `96 × 3 × 30` ≈
+  **8.6K** (BRA-26: 26K).
+- **Submits** `10 × 13 × 30` ≈ 4K; **moderation** `10 × 21 × 30` ≈ 6K.
+- **Visits, worst case:** every page view is a new visitor on its address's first request of the
+  hour, 6 commands: `2,000 × 6 × 30` = 360K (BRA-26: 7 commands, 420K).
+
+| Scenario, per month                                   | Reviews list | Visits | Stats | Submit + moderation | Total      |
+| ----------------------------------------------------- | -----------: | -----: | ----: | ------------------: | ---------- |
+| BRA-26, CDN, realistic                                |          62K |   342K |   26K |                 10K | ≈ 440K     |
+| BRA-26, CDN ceiling                                   |         173K |   342K |   26K |                 10K | ≈ 551K     |
+| BRA-28, CDN, realistic                                |         6.7K |   280K |  8.6K |                 10K | **≈ 305K** |
+| BRA-28, no list caching                               |         120K |   280K |  8.6K |                 10K | ≈ 419K     |
+| BRA-28, CDN ceiling                                   |        11.5K |   280K |  8.6K |                 10K | ≈ 310K     |
+| BRA-28, worst case: ceiling, every view a new visitor |        11.5K |   360K |  8.6K |                 10K | **≈ 390K** |
+
+The realistic case is 39% under the 500K free plan and the worst case 22% under. The visit
+counter is now 92% of the realistic total; the next saving is the frontend's once-a-day flag (see
+"Visit counter" → "Optional follow-up"), which would halve it.
+
+Not in these numbers: **BRA-31.** `limit` takes 100 values, so any client can make up to 200 list
+cache keys (× 2 languages), each revalidating up to 96 times a day per region: up to
+`200 × 96 × 2 × 30` ≈ 1.15M commands a month, from a few hundred requests every 15 minutes. Only
+restricting `limit` (a contract change) closes it.
 
 **Bandwidth.** The free plan includes 10 GB of bandwidth a month and 250 MB of data
-(https://upstash.com/docs/redis/overall/billing, https://upstash.com/pricing/redis). The docs do
-not say whether requests and responses both count. `upstash-redis` asks for base64-encoded
-responses (its default `rest_encoding`), so a response is about 4/3 of the stored bytes. The
-largest member is `8,091` bytes: id 36, status 8, time 13, rating 1, lang 2, a 1,000-character
-text and a 1,000-character translation in 4-byte characters (4,000 each; only one translation slot
-is ever filled), and 31 bytes of length prefixes and separators.
+(https://upstash.com/docs/redis/overall/billing, https://upstash.com/pricing/redis). **Neither page
+says whether request bytes, response bytes or both count** (checked again for BRA-28). `upstash-redis`
+asks for base64-encoded responses (its default `rest_encoding`), so a response is about 4/3 of the
+stored bytes (BRA-32 tracks turning that off). The largest member is `8,091` bytes: id 36, status
+8, time 13, rating 1, lang 2, a 1,000-character text and a 1,000-character translation in 4-byte
+characters (4,000 each; only one translation slot is ever filled), and 31 bytes of length prefixes
+and separators.
 
-| One list revalidation                          | Stored bytes | Over REST (×4/3) | A month at 30,900 revalidations |
-| ---------------------------------------------- | -----------: | ---------------: | ------------------------------: |
-| 100 members of the maximum size (`limit=100`)  |       809 KB |          1.08 MB |                     **≈ 33 GB** |
-| 50 members of the maximum size (default limit) |       405 KB |           540 KB |                     **≈ 17 GB** |
-| 50 realistic members (≈ 1 KB each)             |        51 KB |            68 KB |                        ≈ 2.1 GB |
+| One list revalidation                          | Stored bytes | Over REST (×4/3) | Month, BRA-26 (30,900) | Month, BRA-28 (3,360) | BRA-28 ceiling (5,760) |
+| ---------------------------------------------- | -----------: | ---------------: | ---------------------: | --------------------: | ---------------------: |
+| 100 members of the maximum size (`limit=100`)  |       809 KB |          1.08 MB |                ≈ 33 GB |          **≈ 3.6 GB** |               ≈ 6.2 GB |
+| 50 members of the maximum size (default limit) |       405 KB |           540 KB |                ≈ 17 GB |          **≈ 1.8 GB** |               ≈ 3.1 GB |
+| 50 realistic members (≈ 1 KB each)             |        51 KB |            68 KB |               ≈ 2.1 GB |         **≈ 0.23 GB** |              ≈ 0.39 GB |
 
-The old read returned the same texts plus the field names, so the projection does not add
-bandwidth. But a list of long reviews would exceed the 10 GB at the current cache lifetime, which
-is one more reason for BRA-28. The script source is sent with every `EVAL` (about 1 KB for
-`list_approved`), about 31 MB a month at the realistic rate.
+The bytes per revalidation are what they were; BRA-28 cut how often it happens. Every case is
+under the 10 GB at one region. The script source goes with every `EVAL` too: about 1 KB for
+`list_approved` and about 0.8 KB for `record_visit`, which is sent with every visit call (about
+60K a month, ≈ 60 MB). What would cut the bytes themselves is in "Approved-list projection" →
+"Per-language projection".
 
 ## Visit counter (BRA-8)
 
 `POST /api/visit` → `RecordVisit` → `VisitCounter.record`, one `record_visit` script:
 
-1. `HINCRBY requests` on the address's hour window (`EXPIRE` on the first); over
-   `VISIT_REQUEST_LIMIT_PER_HOUR` → refused here, before any counting work.
-2. `HGET visitors`; at `VISIT_VISITOR_LIMIT_PER_HOUR` → refused.
+1. `INCR` the address's hour window, `rl:visit-hour:{client}:{n}` (`EXPIRE` when it returns 1, the
+   window's first request). The window is **one integer**, `visitors × 2³² + requests` (BRA-28):
+   the `INCR` that counts the request also returns the visitors, so no second read is needed.
+   `requests` (the value mod 2³²) over `VISIT_REQUEST_LIMIT_PER_HOUR` → refused here, before any
+   counting work.
+2. `visitors` (the value div 2³²) at `VISIT_VISITOR_LIMIT_PER_HOUR` → refused.
 3. `HGET day` from `visits:meta`. If it differs from the request's day, the open day is **folded**:
    its `PFCOUNT` is added to `closed`, its key is deleted, and the request's day becomes the open
    day. This is the only place a day closes: no cron, and a day without visits needs nothing.
-4. `PFADD` the visitor to the open day; if it changed, `HINCRBY visitors`.
+4. `PFADD` the visitor to the open day; if it changed, `INCRBY 2³²` adds one visitor to the window.
+
+The packing is exact while every value stays below 2⁵³ (Lua numbers are doubles): both caps are
+at most `MAX_VISIT_LIMIT_PER_HOUR` = 1,000,000 (larger values fail at startup), so `visitors` stays
+under 2²⁰ and `(10⁶ + 1) × 2³² < 2⁵³`; `requests` would need 4.3 billion requests from one
+address in one hour to reach the visitor part. `test_redis_store.py` checks both caps at 10⁶ and a
+flood of 2³¹ requests; the same check was run on a real Redis 8.10.
 
 `GET /api/stats` runs `read_visit_stats`: `HMGET day closed`, `PFCOUNT` of the open day;
 `today` is that count when the open day is not behind the reader's day, `total = closed + count`.
@@ -584,38 +652,157 @@ and is never below `today`.
   fakeredis implements a HyperLogLog as an exact set, so no unit test can show it. Also rejected:
   summing every daily key on read (grows forever) and a permanent all-days HLL (an approximation of
   the sum that keeps every visitor's imprint).
+- **Rejected for BRA-28:** checking the open day only on an address's first request of the hour
+  (one command less on repeats, but it needs a fixed-name open-day HLL and a key-layout migration),
+  keeping visitor hashes in function memory (breaks statelessness; its hit rate on Vercel cannot be
+  measured) and lower caps (no realistic saving, and a class arriving after the cap is not
+  counted).
 
-**Command budget.** Per call, measured with `INFO commandstats` on a real Redis, `EVAL` included:
+**Command budget.** Per call, `EVAL` included; asserted in `test_command_costs.py` (old and new
+script side by side) and measured with `INFO commandstats` on Redis 8.10:
 
-| Call                                                 | Commands |
-| ---------------------------------------------------- | -------- |
-| skipped, no address, missing configuration           | 0        |
-| over the request cap                                 | 2        |
-| over the visitor cap                                 | 3        |
-| repeat visitor                                       | 5        |
-| new visitor, address already seen this hour          | 6        |
-| new visitor, the address's first request of the hour | 7        |
-| the first visit of a UTC day (fold)                  | + 4      |
-| stats read (one per CDN revalidation)                | 3        |
+| Call                                                 | Before BRA-28 |   BRA-28 |
+| ---------------------------------------------------- | ------------: | -------: |
+| skipped, no address, missing configuration           |             0 |        0 |
+| over the request cap                                 |             2 |        2 |
+| over the visitor cap                                 |             3 |    **2** |
+| repeat visitor                                       |             5 |    **4** |
+| new visitor, address already seen this hour          |             6 |    **5** |
+| new visitor, the address's first request of the hour |             7 |    **6** |
+| the first visit of a UTC day (fold)                  |           + 4 |      + 4 |
+| the very first visit (no open day yet)               |           + 1 |      + 1 |
+| stats read (one per CDN revalidation)                |             3 |        3 |
+| Redis unreachable or over the plan limit             |      1, `503` | 1, `204` |
 
-Estimate, revise with real traffic: with 3 pages per visitor (7 + 5 + 5) a page view costs about
-5.7 commands; stats cost at most `288 × 3 = 864` a day per CDN region (one revalidation per 5 min).
-The monthly total with reviews and moderation is in "Command budget (BRA-26)".
+With 3 pages per visitor (6 + 4 + 4) a page view costs about 4.67 commands (5.67 before); stats
+cost at most `96 × 3 = 288` a day per CDN region. The monthly total and the formula are in
+"Command budget (BRA-26, BRA-28)".
 
-**Worst case per address.** Within both caps one address can spend at most
-`780 repeats × 5 + 119 new × 6 + 7 ≈ 4,600` commands an hour (about 111K a day), and every request
-over the request cap costs 2 more. Refusing in Redis can never be free, so a sustained loop from
-one address (1 request a second ≈ 10K commands an hour) can still exhaust the monthly budget in
-days. The caps bound inflation (at most 120 new visitors per address an hour); only something in
-front of the function, such as a Vercel Firewall rate-limit rule on `/api/visit`, bounds the
-budget. Per Vercel's docs (checked for BRA-26, nothing configured), WAF rate limiting is available
-on Hobby: one rate-limit rule per project within three custom rules, keyed by IP or JA4, fixed
-windows of 10 s to 10 min, actions 429 / deny / challenge / log, 1,000,000 allowed requests
-included, counters per region; mitigated traffic does not count as CDN requests or data transfer
+**Worst case per address.** Once an address has reached the visitor cap, its repeats are refused
+too, so the most expensive hour spends its repeats first: `6 + 780 repeats × 4 + 119 new × 5` =
+**3,721** commands an hour within both caps (4,621 before; both asserted), and every request over
+the request cap costs 2 more. Refusing in Redis can never be free, so a sustained loop from one
+address (1 request a second ≈ `3,721 + 2,700 × 2` ≈ 9.1K commands an hour) can still exhaust the
+monthly budget in days. The caps bound inflation (at most 120 new visitors per address an hour);
+only something in front of the function bounds the budget: the Vercel Firewall rule below.
+
+**Rollout and rollback (BRA-28).** The only layout change is the window key: the old
+`rl:visit:{client}:{n}` hash is no longer read or written, and the new `rl:visit-hour:{client}:{n}`
+string starts empty. No migration step: the old windows expire within the hour. In the deploy
+hour each address's caps start again once, so it can get up to twice its caps for that hour. The
+day HLL and `visits:meta` are unchanged and shared, so old and new instances running side by side
+count the same visitor once (tested with the old script). **Rollback** = redeploy the previous
+version; it uses the old key name again, which cannot collide with the new one, and its caps also
+start again once.
+
+### Vercel Firewall rate limit on `/api/visit` (BRA-28, applied by hand)
+
+Per Vercel's docs (checked for BRA-26 and BRA-28): WAF rate limiting is available on Hobby with
+**one** rate-limit rule per project within three custom rules, keyed by IP or JA4, fixed windows
+of 10 s to 10 min, actions 429 / log / deny (403) / challenge, 1,000,000 allowed requests included,
+counters per region; mitigated traffic does not count as CDN requests or data transfer
 (https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting,
-https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing). The docs do not say whether
-blocked requests count as function invocations, or what happens past the included requests on
-Hobby. Configuring it is BRA-28.
+https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing). It **cannot live in the
+repository**: `vercel.json` → `routes[].mitigate` supports only `deny` and `challenge`, not rate
+limiting (https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules), and `vercel.ts`
+documents no firewall property. So it is set in the dashboard, and nothing is added to the repo.
+
+| Field  | Value                                     |
+| ------ | ----------------------------------------- |
+| Name   | `visit-rate-limit`                        |
+| If     | Request Path **Equals** `/api/visit`      |
+| Then   | Rate Limit, **Fixed Window**              |
+| Window | **600 s** (10 minutes)                    |
+| Limit  | **150** requests                          |
+| Key    | **IP**                                    |
+| Action | **Too Many Requests (429)** (the default) |
+
+Why these numbers: 150 per 10 minutes is 900 an hour, the code's request cap, so the rule never
+refuses what the code would accept over an even hour. A class of 30 pupils loading 20 pages an hour
+(about 100 per 10 minutes) passes, and so does a whole class opening the site at once. One IP
+then reaches the function at most about 900–1,050 times an hour (fixed 10-minute windows need not
+line up with the clock hour), which caps its Redis spend near 3.7K–4.0K commands an hour instead of
+leaving it unbounded. The site ignores the answer of `/api/visit`, so a 429 from the firewall only
+means the visit is not counted. **Once the frontend's once-a-day flag ships**, tighten it to **30
+per 600 s**: a class then sends about 30 calls a day.
+
+Steps, in the Vercel dashboard of the project:
+
+1. Open the project → **Firewall** → **Configure** → **+ New Rule**.
+2. Name `visit-rate-limit`. **If**: Request Path, Equals, `/api/visit`.
+3. **Then**: Rate Limit. Accept the pricing dialog the first time (**Continue**).
+4. **Fixed Window**, Time Window `600` s, Request Limit `150`, counting key **IP**.
+5. Action **Too Many Requests (429)**, then **Save Rule**.
+6. **Review Changes** → **Publish**.
+7. Check: 200 quick `curl -X POST https://<production host>/api/visit` from one machine end in
+   `429` responses that are not the API's JSON envelope (they come from the firewall).
+
+Not verified (the docs do not say, and the monorepo deploy is not wired): whether the WAF matches
+the path before the `/api/*` rewrite (expected, since the rule runs in front of routing; step 7
+checks it), whether requests it blocks still count as function invocations, and what happens past
+the 1,000,000 included requests on Hobby.
+
+### Optional follow-up: a once-a-day flag in the browser
+
+**Pending a team decision on the no-cookies rule.** The flag is not a cookie and is never sent to
+the server, but it is something stored on the visitor's device for counting, which the locked
+"No cookies, ever" decision may be read to exclude. Not part of BRA-28; for the frontend (BRA-25)
+if the team agrees:
+
+1. Before calling, read `localStorage` key `neuroctivity-visit-day` (a plain `YYYY-MM-DD`
+   string; registered in `src/shared/config` like the other storage keys).
+2. If it equals today's UTC date (`new Date().toISOString().slice(0, 10)`), do not call.
+   Otherwise `fetch('/api/visit', { method: 'POST', keepalive: true })` with no body.
+3. Write today's date **only after a `204` that really counted the visit.** A `204` does not prove
+   that: the API also answers `204` for a skipped request and, fail-open, while Redis is
+   unreachable or over the plan limit (see "Behaviour at the plan limit"). So a flagged browser can
+   lose that day's count during an outage; the API has no way to tell the browser the difference
+   without a contract change. Any other answer or a network error: no write, try again on the next
+   page.
+4. If `localStorage` throws (private mode, storage disabled), call on every page, as without the
+   flag. Never send the value anywhere.
+
+Effect: one call per browser per UTC day, so a page view costs about `6 / p` = 2 commands instead
+of 4.67 (visits ≈ 120K a month instead of 280K). Counting: unique visitors per day and the total
+are unchanged; a browser whose clock is wrong can miss one count around midnight UTC. Without the
+flag, the backend behaves as described above.
+
+## Behaviour at the plan limit (BRA-28)
+
+When Upstash is over the free plan, every command fails with `ERR max requests limit exceeded`
+(https://upstash.com/docs/redis/troubleshooting/max_requests_limit). The docs do not say whether
+the failed commands are billed or when the limit resets. Each endpoint then:
+
+| Endpoint                               | Answer                                                                                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/visit`                      | **`204`, not counted** (fail-open), logged `redis_unavailable` + `visit_not_recorded`; one call, no retry. The same for a transport error or the 2 s timeout. |
+| `GET /api/reviews`                     | the CDN keeps serving the last list (`stale-if-error=604800`); with no cached entry, `503 service_unavailable`, `no-store`                                    |
+| `GET /api/stats`                       | the CDN keeps serving the last numbers (`stale-if-error=86400`); with no cached entry, `503`, `no-store`                                                      |
+| `POST /api/reviews`                    | `503` after Turnstile (fails closed)                                                                                                                          |
+| Telegram webhook                       | `200`; the moderator is told to try again                                                                                                                     |
+| `GET /api/health`, `/api/openapi.json` | unaffected (no Redis)                                                                                                                                         |
+
+The counter fails open because it is a vanity number the site never waits for, and failing open
+writes nothing, so it is not a way around a limit. It fails open **only** when the store is
+unreachable (see "Redis: client, keys and scripts"): missing configuration and an unusable client
+address stay `503`, any other Redis error reply or an answer of the wrong shape stays `503`, and
+any other exception stays `500`, so a bug is never hidden as a `204`. A stale list is the true list,
+because no approval can happen while Redis fails. Vercel documents `stale-if-error` for Functions
+and names a 500 as an example of an error; that it also covers a 503 is **not verified**.
+
+**Upgrade path: a decision for the team, no code change.** Upstash pay-as-you-go
+(https://upstash.com/pricing/redis, https://upstash.com/docs/redis/overall/billing):
+
+- $0.20 per 100K commands, and **no free allowance once upgraded** (the 500K are free only on the
+  free plan): the realistic ≈ 305K a month would cost about $0.61, the worst case ≈ 390K about
+  $0.78. Storage is billed too; there is no free storage on paid plans.
+- Bandwidth free up to 200 GB a month, then $0.03 per GB.
+- A **monthly budget** per database: when it is reached the database is rate-limited instead of
+  billing more, which brings back the behaviour above at a level the team chose.
+- Upgrading keeps the data, with about 1–2 s of downtime while clients reconnect
+  (https://upstash.com/docs/redis/howto/upgrade-database); whether the URL and token stay the same
+  is not stated, so check `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel after
+  upgrading. Previews share the database and its bill.
 
 ## Statelessness
 
