@@ -387,8 +387,13 @@ the API.
 
 ## Routing
 
-All of `/api/*` reaches one Python function, `apps/backend/api/index.py`, through two rewrites in
-`next.config.ts` (`src/shared/config/routes.ts` → `API_REWRITES`):
+On Vercel, `vercel.json` (Vercel Services) sends `/api` and `/api/*` straight to the FastAPI app in
+`apps/backend/api/index.py` with the original path and query; Next.js never sees them. The rest of
+this section describes the `next.config.ts` rewrites that still serve `/api/*` under `next start`
+and would again if Next fronted the API.
+
+There, all of `/api/*` reaches the app through two rewrites in `next.config.ts`
+(`src/shared/config/routes.ts` → `API_REWRITES`):
 
 | Request             | Rewritten to                     |
 | ------------------- | -------------------------------- |

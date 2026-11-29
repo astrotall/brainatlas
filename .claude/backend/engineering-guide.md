@@ -40,18 +40,23 @@ pyproject.toml  uv.lock  .python-version  Makefile  package.json
 `package.json` holds no dependencies. It only wraps the `make` targets (`dev`, `gate`, `openapi`,
 `audit`) so Turborepo can run them from the repo root (`pnpm dev`, `pnpm backend:gate`).
 
-- Every `.py` file in `api/` with a top-level `app` becomes its own Vercel Function. There is
-  exactly one, `api/index.py`, and a Vitest guard (`api-rewrites.test.ts` in `apps/web`) fails if
-  another appears. Keep it to the two lines above.
+- `api/index.py` is the entrypoint of the `backend` service in the root `vercel.json`
+  (`api.index:app`). There is exactly one, and Vitest guards in `apps/web`
+  (`api-rewrites.test.ts`, `vercel-services.test.ts`) fail if another appears or the entrypoint
+  drifts. Keep it to the two lines above.
 - Vercel's Python builder installs the `neuroctivity` package and its locked runtime dependencies
   from `pyproject.toml` and `uv.lock` with `uv sync --frozen --no-dev --no-editable`. Dev
   dependencies never ship.
-- **Deployment is not wired for the monorepo yet.** The site and the API used to share the repo
-  root, which is what put the Next.js app and `api/index.py` in one Vercel project. Now that they
-  are `apps/web` and `apps/backend`, one project needs Vercel Services (`vercel.json` → `services`,
-  Beta) or another decision. Until that is made, the current Vercel project cannot build `main`.
+- **Deployment is Vercel Services (Beta).** One project, preset Services, Root Directory the repo
+  root. `vercel.json` routes `/api` and `/api/*` to this service with the original path, so on
+  Vercel the app sees `/api/reviews`, never `/api/index?__path=…`. The forwarded-path handling below
+  stays: it is what makes `next start` and any deployment where Next fronts `/api` work, and it
+  leaves a plain path untouched.
 
 ### Routing `/api/*` to one app (BRA-6)
+
+On Vercel this section no longer applies: Services routes `/api/*` to FastAPI before Next.js sees
+it. It still describes `next start` and remains the fallback if Services is dropped.
 
 Under the Next.js preset, Vercel builds `api/*.py` files as separate functions and routes only
 their exact paths; any other `/api/*` path would get Next's HTML 404. So:
@@ -92,7 +97,8 @@ the function on Vercel, the fallback is a `vercel.json` with the same two rewrit
 rewrites for Next.js.
 
 Rejected: one file per path (unknown paths become Next's HTML 404, every file cold-starts
-separately) and Vercel Services (Beta, needs a preset change and `vercel.json`).
+separately). Vercel Services, first rejected as Beta, became the deployment once the apps moved
+into `apps/web` and `apps/backend`: without it one project could not build both.
 
 ## Guiding principles
 
