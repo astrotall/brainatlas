@@ -1,6 +1,6 @@
 # Backend testing guide
 
-How to test the API in `backend/`. It prescribes _what_ to test and _what not to_; the runner is
+How to test the API in `apps/backend/`. It prescribes _what_ to test and _what not to_; the runner is
 pytest with coverage, run through `make test` and `make coverage-gate`.
 
 ## The one principle: test the boundaries, not the happy path
@@ -239,6 +239,19 @@ so every test goes through both:
   edited → the approval still stands; a failing bot never changes the visitor's `202`.
 - **`/pending`:** oldest first, at most 10, the full count reported, decided reviews excluded, the
   5 s budget checked after each card (so at least one card is sent).
+- **Orphan pending ids (BRA-23, `test_redis_store.py`):** an id without its hash, first, middle,
+  last, several or all, is removed from the index and not counted, and the next read is identical;
+  only the page read is cleaned, orphans beyond it stay counted until read; a damaged hash and a
+  decided status in the index are kept and counted; no key but the pending index changes. Cost
+  (`test_command_costs.py`): `3 + k`, plus 1 per orphan removed, and the next read is back to `3 + k`.
+- **Identical translation (BRA-23):** the original exactly, in another case, with invisible
+  characters and surrounding whitespace, with tabs for spaces → `SAME_AS_ORIGINAL`, still pending,
+  card untouched, and the same prompt then accepts a real translation. A review of emoji, digits or
+  symbols alone can keep its text; one character more or less, or extra words, is a translation.
+  Domain: casefold (`ß` / `SS`), NFC against NFD and CJK count as identical; inner double spaces do
+  not.
+- **Interrupted update (BRA-23, accepted):** an update whose use case raised an unexpected error is
+  dropped as a duplicate when Telegram retries it: no store or chat call, logged `duplicate`.
 - **Logs:** no token (assert with DEBUG logging, `httpx` included), no webhook secret, no Telegram
   error description, no review text, no translation, no moderator message.
 - **Mutation checks** (run by hand, every one must turn a test red): secret check always true;
@@ -247,7 +260,12 @@ so every test goes through both:
   original language; the translation logged; the minimum lowered to 1; the text rules skipped;
   `>=` → `>` in the budget; the webhook body limit dropped; a rejected card repeating the text;
   `httpx` logs left at INFO; "not modified" tolerated on every method; the prompt key without the
-  chat; the lookup→approve race reported as approved.
+  chat; the lookup→approve race reported as approved. For BRA-23 also: the identical check skipped,
+  refused but approved anyway, or answered with another notice; the texts compared without
+  normalization, case-sensitively, with `lower()` instead of `casefold()`, or as a substring; the
+  letter condition dropped, inverted or requiring all letters; the orphan never removed, still
+  counted, still listed (killed by "no `review_record_skipped` for an orphan"), its hash deleted
+  instead of its index entry, a damaged hash removed too, or the whole index scanned.
 
 ### Visit counter (BRA-8)
 

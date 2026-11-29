@@ -70,6 +70,7 @@ class Notice(StrEnum):
     TOO_SHORT = "too_short"
     TOO_LONG = "too_long"
     LINKS_NOT_ALLOWED = "links_not_allowed"
+    SAME_AS_ORIGINAL = "same_as_original"
     NOT_A_PROMPT = "not_a_prompt"
     NOT_A_REPLY = "not_a_reply"
     HELP = "help"

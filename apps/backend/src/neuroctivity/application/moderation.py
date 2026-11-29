@@ -22,6 +22,7 @@ from neuroctivity.domain.review import (
     ReviewStatus,
     RuleViolation,
     StoredReview,
+    is_untranslated,
     other_language,
     validated_translation,
 )
@@ -232,6 +233,9 @@ class Moderate:
             translation = validated_translation(message.text)
         except ReviewRuleError as error:
             await self._reply(message, VIOLATION_NOTICES[error.violation])
+            return
+        if is_untranslated(translation, found.text):
+            await self._reply(message, Notice.SAME_AS_ORIGINAL)
             return
         previous = await self._ports.store.approve(found.id, other_language(found.lang), translation)
         if previous is not ReviewStatus.PENDING:

@@ -12,6 +12,7 @@ from neuroctivity.domain.review import (
     ReviewSubmission,
     RuleViolation,
     StoredReview,
+    is_untranslated,
     new_pending_review,
     normalize_review_text,
     other_language,
@@ -230,3 +231,38 @@ def test_a_translation_follows_the_review_text_rules_except_the_minimum(
 def test_the_review_minimum_still_applies_to_review_text() -> None:
     with pytest.raises(ReviewRuleError):
         validated_text("ok")
+
+
+@pytest.mark.parametrize(
+    ("translation", "original"),
+    [
+        ("Хороший курс.", "Хороший курс."),
+        ("хороший курс.".upper(), "хороший курс."),
+        ("STRASSE gut", "straße gut"),
+        ("\u0439od", "\u0438\u0306od"),
+        (" Good\u200b course ", "Good course"),
+        ("Good\tcourse", "Good course"),
+        ("课程很好", "课程很好"),
+    ],
+    ids=["exact", "case", "casefold", "nfc-nfd", "invisible-and-trim", "tab", "cjk"],
+)
+def test_a_translation_equal_to_the_original_after_normalization_and_case_is_untranslated(
+    translation: str, original: str
+) -> None:
+    assert is_untranslated(translation, original)
+
+
+@pytest.mark.parametrize(
+    ("translation", "original"),
+    [
+        ("Good course.", "Хороший курс."),
+        ("Good course!", "Good course."),
+        ("Good  course", "Good course"),
+        ("👍👍👍", "👍👍👍"),
+        ("10/10 !!!", "10/10 !!!"),
+        ("★★★★★ 5+", "★★★★★ 5+"),
+    ],
+    ids=["translated", "punctuation", "inner-space", "emoji-only", "digits-only", "symbols-only"],
+)
+def test_a_different_text_or_one_without_letters_is_not_untranslated(translation: str, original: str) -> None:
+    assert not is_untranslated(translation, original)

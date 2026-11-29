@@ -1,6 +1,6 @@
 # Backend engineering guide
 
-How the API in `backend/` is written. It prescribes structure, principles and practices; the
+How the API in `apps/backend/` is written. It prescribes structure, principles and practices; the
 companion files in this folder are normative where they are more specific:
 
 - [`api-contract.md`](api-contract.md) — the endpoints, shapes and error codes.
@@ -190,6 +190,11 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   same normalization, at most 1000 code points, no links) except the minimum, which is **2**
   characters, because a short review can have a shorter translation. A translation that breaks a
   rule is refused and the moderator is asked again; the review stays pending.
+- A translation **identical to the original** is refused the same way, with its own notice
+  (`Notice.SAME_AS_ORIGINAL`, BRA-23): `is_untranslated` compares both texts after the shared
+  normalization and `casefold()`. It applies only when the original contains a letter: a review of
+  emoji, digits or symbols alone (`👍👍👍👍👍👍👍👍👍👍`, `10/10 !!!`) reads the same in both
+  languages, and refusing it would make it impossible to approve.
 
 ## The review lifecycle: a state machine
 
@@ -215,7 +220,8 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 - **Nothing removes or edits an approved review.** `approved` has no outgoing transition:
   `approve_review` and `reject_review` return the current status untouched when it is not
   `pending` (tested on the hash, both indexes and the projection), `create_review` refuses an
-  existing id, and no other script touches `review:*` or `reviews:*`
+  existing id, and no other script touches `review:*` or `reviews:*` except `list_pending`, which
+  removes from `reviews:pending` only an id that has no hash at all (BRA-23)
   (`test_the_scripts_that_write_are_exactly_the_reviewed_ones` lists the writing scripts). The
   public list reads a projection of approved reviews (`reviews:published`, see "Redis") that is
   only correct because of this. **Any future code that edits or removes an approved review**
@@ -245,13 +251,46 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    card is edited to the approved state (buttons removed) and the bot confirms. A reply to a prompt
    is always a translation, even when it starts with `/`; commands count only outside prompt
    replies. Text that is not a reply, a reply to something else or to an expired prompt, a
-   non-text reply, a second reply and a reply after a decision each get a short notice and change
-   nothing.
+   non-text reply, a second reply, a reply after a decision and a translation identical to the
+   original each get a short notice and change nothing.
 4. **Reject** runs `reject_review` and edits the card to "rejected" **without the review text**.
 5. **`/pending`** re-sends the 10 oldest pending reviews as fresh cards, then "N pending, M shown".
    It checks a 5 s budget after each card, so it always makes progress and stops before the
    function's time runs out. Old cards keep working: every tap reads the current state, and a tap
-   on a decided review clears that card's buttons.
+   on a decided review clears that card's buttons. An id in the pending index whose hash is gone (an
+   **orphan**: deleted by hand, or left by an interrupted older write) is removed from the index in
+   the same script and not counted (BRA-23), so the total is what can be shown. Only the page that
+   is read is checked; orphans further back are counted until a `/pending` reaches them. A damaged
+   or decided hash is kept and counted: it holds data, and deleting it is not the read path's call.
+
+**Known gap: copied cards keep the text (BRA-34, follow-up).** Each `/pending` sends a fresh copy
+of every pending card, and a card's message id is not stored. A reject edits only the card that was
+tapped, so the other copies keep the review text and their buttons. Impact is low: the text stays
+only in the moderator's own private chat, which already showed it, and a tap on a copy reads the
+current state and clears that copy. The design recorded in BRA-34: one live card per review
+(`tg:card:{review}` swapped with `SET … GET` whenever a card is sent, the previous copy edited to a
+stub without text or buttons, the key taken with `GETDEL` on a decision), about +2 commands per
+submit, per card re-sent and per decision.
+
+**Interrupted update: accepted, not fixed (BRA-23).** The `update_id` is claimed before the use
+case runs. If the function is killed mid-update (timeout, crash), Telegram retries the update and
+the retry is dropped as a duplicate; the moderator taps or replies again. The claim is not released
+on failure:
+
+- A killed function runs no more code, so it cannot release anything.
+- A failure the use case catches (Redis, Telegram) already answers `200` and tells the moderator to
+  retry, so Telegram does not resend it; releasing there would change nothing.
+- Releasing on an unexpected exception would make Telegram redeliver a deterministic bug until it
+  gives up, each time costing an invocation and Redis commands.
+- The only real fix is a two-phase claim (a short "in progress" claim, then the 24 h one after
+  success): +2 commands per update, and correct only if its TTL is longer than the function's
+  maximum duration and shorter than Telegram's first retry, neither of which is documented.
+
+The trade-off is double processing against a lost tap. Double processing would be harmless,
+because every action is guarded by the status machine (a second reject says "already rejected", a
+second approve tap sends another prompt). A lost tap costs the moderator one more tap, and the card
+keeps its buttons until a decision. Pinned by
+`test_an_update_that_failed_unexpectedly_is_not_processed_again_on_telegrams_retry`.
 
 **Webhook checks, in order** (`transport/telegram.py`): missing configuration → `503`; the
 `X-Telegram-Bot-Api-Secret-Token` header compared with `hmac.compare_digest` → a wrong or missing
@@ -441,7 +480,8 @@ sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailab
   read one hash per review). If the projection is empty it builds it from `reviews:approved` and
   the hashes first, in the same script (see "Approved-list projection").
 - `approve_review` / `reject_review` act only on `pending` and return the status they found (empty
-  for a missing review); `list_pending` returns the count and the oldest ids with their hashes.
+  for a missing review); `list_pending` returns the count and the oldest ids with their hashes,
+  and removes any id of that page whose hash is missing (one `ZREM` each, BRA-23).
   `approve_review` reads the review with one `HMGET`, writes the hash and both indexes as before,
   and adds the review's member to `reviews:published`.
 - `acquire_windows` reads every window with one `MGET` and increments only if all have room, so a
@@ -540,6 +580,7 @@ before, never more.
 | approve (`approve_review`)                                   |               6 |                      8 |            8 |
 | approve on a settled or missing review                       |               2 |                      2 |            2 |
 | reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged |    unchanged |
+| `/pending`, each orphan id it removes (BRA-23)               |               — |                      — |       **+1** |
 | a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |    unchanged |
 | visit (`record_visit`), see "Visit counter"                  |        2–7 (+4) |              unchanged | **2–6 (+4)** |
 | stats (`read_visit_stats`)                                   |               3 |              unchanged |            3 |

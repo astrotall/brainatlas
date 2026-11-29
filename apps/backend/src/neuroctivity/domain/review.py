@@ -115,6 +115,11 @@ def validated_translation(raw: str) -> str:
     return validated_text(raw, MIN_TRANSLATION_LENGTH)
 
 
+def is_untranslated(translation: str, original: str) -> bool:
+    same = normalize_review_text(translation).casefold() == normalize_review_text(original).casefold()
+    return same and any(character.isalpha() for character in original)
+
+
 COUNTERPARTS: Mapping[Language, Language] = {Language.RU: Language.EN, Language.EN: Language.RU}
 
 
