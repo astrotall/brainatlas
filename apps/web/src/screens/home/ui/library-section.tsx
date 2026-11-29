@@ -1,5 +1,6 @@
 'use client';
 
+import '../config/home-translations';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SECTION_ID } from '@/shared/config';
@@ -17,7 +18,7 @@ export const LibrarySection = (): ReactNode => {
       <div className="grid gap-14 md:grid-cols-2">
         {LIBRARY_GROUPS.map((group) => {
           const links: ResourceLink[] = group.links.map((link) => {
-            const description = t(`library.links.${link.id}.description`);
+            const description = t(`library.links.${link.id}.description`, { defaultValue: '' });
             return {
               id: link.id,
               href: link.href,

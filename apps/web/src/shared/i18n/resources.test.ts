@@ -1,25 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { LOCALE, LOCALES } from '@/shared/config';
 import { i18n } from './i18n';
-import { NAMESPACE, resources } from './resources';
+import { NAMESPACE, PAGE_NAMESPACES, resources } from './resources';
+import type { CoreNamespace } from './resources';
+import { translationKeys } from './translation-keys';
 
-const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
-
-const keyPaths = (value: unknown, prefix = ''): string[] => {
-  if (typeof value !== 'object' || value === null) {
-    return [prefix.replace(PLURAL_SUFFIX, '')];
-  }
-  return Object.entries(value).flatMap(([key, child]) =>
-    keyPaths(child, prefix === '' ? key : `${prefix}.${key}`),
-  );
-};
-
-const uniqueSorted = (paths: string[]): string[] => [...new Set(paths)].sort();
+const CORE_NAMESPACES = Object.values(NAMESPACE).filter(
+  (namespace): namespace is CoreNamespace => !PAGE_NAMESPACES.some((page) => page === namespace),
+);
 
 describe('locale resources', () => {
-  it.each(Object.values(NAMESPACE))('has the same keys in every locale for %s', (namespace) => {
+  it.each(CORE_NAMESPACES)('has the same keys in every locale for %s', (namespace) => {
     const [reference, ...others] = LOCALES.map((locale) =>
-      uniqueSorted(keyPaths(resources[locale][namespace])),
+      translationKeys(resources[locale][namespace]),
     );
 
     others.forEach((paths) => {

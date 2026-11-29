@@ -43,6 +43,7 @@ describe('AtlasEmbed', () => {
 
     expect(frame()).toHaveAttribute('src', ATLAS_EMBED_URL);
     expect(frame()).toHaveAttribute('allow', 'fullscreen');
+    expect(frame()).toHaveAttribute('loading', 'lazy');
     expect(frame()).toHaveClass('scheme-normal', 'bg-transparent');
     expect(screen.queryByAltText(t('hero.atlasPreviewAlt'))).toBeNull();
     expect(screen.getByRole('link', { name: t('hero.openFullAtlas') })).toHaveAttribute(
@@ -113,5 +114,65 @@ describe('AtlasEmbed', () => {
     const after = screen.queryByTitle(i18n.getFixedT(LOCALE.EN, 'home')('hero.atlasFrameTitle'));
     expect(after).not.toBeNull();
     expect(after).not.toBe(before);
+  });
+});
+
+type IntersectionCallback = (entries: Array<{ isIntersecting: boolean }>) => void;
+
+describe('AtlasEmbed below the fold', () => {
+  let reveal: (() => void) | null = null;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionCallback) {
+          reveal = () => {
+            callback([{ isIntersecting: true }]);
+          };
+        }
+
+        observe(): void {
+          return undefined;
+        }
+
+        disconnect(): void {
+          return undefined;
+        }
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    reveal = null;
+  });
+
+  it('does not give up on a lazy frame that has not been scrolled into view', () => {
+    renderEmbed();
+
+    act(() => {
+      vi.advanceTimersByTime(ATLAS_EMBED_TIMEOUT_MS * 3);
+    });
+
+    expect(frame()).not.toBeNull();
+  });
+
+  it('starts the timeout once the frame comes into view', () => {
+    renderEmbed();
+    act(() => {
+      vi.advanceTimersByTime(ATLAS_EMBED_TIMEOUT_MS * 3);
+      reveal?.();
+    });
+    expect(frame()).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(ATLAS_EMBED_TIMEOUT_MS);
+    });
+
+    expect(frame()).toBeNull();
+    expect(screen.getByAltText(t('hero.atlasPreviewAlt'))).toBeInTheDocument();
   });
 });

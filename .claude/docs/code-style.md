@@ -73,6 +73,13 @@ One component per file, and the file is named after it.
   children into a client component through `children` instead of moving the parent to the client.
 - A client component never imports server-only code. Data a client leaf needs arrives as
   serialisable props or through TanStack Query.
+- **Split heavy parts below the first screen.** Interactive code the first screen does not need
+  goes behind `lazy()` and `<Suspense>` with a fallback the same height as the content, so it
+  ships in its own chunk and nothing jumps when it arrives. Keep anything a link targets (a
+  section `id`, its heading) outside the boundary, so `#anchor` links work before it loads. The
+  home page's reviews body is the example. A heavy `iframe` gets `loading="lazy"`, and any timeout
+  that judges it starts only when it comes into view (`IntersectionObserver`), or it fails while
+  still off screen.
 
 ## Static rendering
 

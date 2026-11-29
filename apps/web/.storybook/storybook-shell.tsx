@@ -7,6 +7,9 @@ import { useLanguageStore } from '../src/features/switch-language';
 import { useThemeStore } from '../src/features/switch-theme';
 import { DARK_THEME_CLASS, THEME } from '../src/shared/config';
 import type { Locale, Theme } from '../src/shared/config';
+import '../src/entities/workbook';
+import '../src/features/take-quiz';
+import '../src/screens/home';
 import { i18n } from '../src/shared/i18n';
 
 export interface StorybookShellProps {
