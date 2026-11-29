@@ -1,0 +1,15 @@
+import type { WorkbookTranslations } from '@/entities/workbook';
+import type { QuizTranslations } from '@/features/take-quiz';
+import type { HomeTranslations } from '@/screens/home';
+import type { CoreResources, DEFAULT_NAMESPACE, NAMESPACE } from '@/shared/i18n';
+
+declare module 'i18next' {
+  interface CustomTypeOptions {
+    defaultNS: typeof DEFAULT_NAMESPACE;
+    resources: CoreResources & {
+      [NAMESPACE.WORKBOOK]: WorkbookTranslations;
+      [NAMESPACE.QUIZ]: QuizTranslations;
+      [NAMESPACE.HOME]: HomeTranslations;
+    };
+  }
+}

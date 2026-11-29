@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { LOCALE } from '@/shared/config';
-import { resources } from '@/shared/i18n';
 import {
   KEY_IDEAS,
   TOPIC_OPTIONS,
@@ -9,6 +8,7 @@ import {
   WORKBOOK_TOPIC,
   WORKBOOK_TOPICS,
 } from './workbook-topics';
+import { WORKBOOK_TRANSLATIONS } from './workbook-translations';
 
 describe('workbook topics', () => {
   it('lists every topic id once', () => {
@@ -18,7 +18,7 @@ describe('workbook topics', () => {
   });
 
   it('has text for every topic, idea, question and option', () => {
-    const { topics, categories } = resources[LOCALE.RU].workbook;
+    const { topics, categories } = WORKBOOK_TRANSLATIONS[LOCALE.RU];
 
     expect(Object.keys(categories).toSorted()).toEqual([...WORKBOOK_CATEGORIES].toSorted());
     expect(Object.keys(topics).toSorted()).toEqual(Object.values(WORKBOOK_TOPIC).toSorted());

@@ -1,3 +1,5 @@
+export { WORKBOOK_TRANSLATIONS } from './config/workbook-translations';
+export type { WorkbookTranslations } from './config/workbook-translations';
 export {
   CORRECT_TOPIC_OPTION,
   DEFAULT_WORKBOOK_TOPIC,

@@ -1,5 +1,6 @@
 'use client';
 
+import '../config/home-translations';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -27,21 +28,41 @@ export const AtlasEmbed = (): ReactNode => {
   const [isFailed, setIsFailed] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setIsFailed(true);
-    }, ATLAS_EMBED_TIMEOUT_MS);
     const frame = frameRef.current;
-    const onLoad = (): void => {
-      window.clearTimeout(timer);
-      setIsFailed(frame === null || !hasAtlas(frame));
-    };
-    if (frame !== null && hasAtlas(frame)) {
-      window.clearTimeout(timer);
+    if (frame === null) {
+      return undefined;
     }
-    frame?.addEventListener('load', onLoad);
+    let timer: number | undefined;
+    const settle = (): void => {
+      window.clearTimeout(timer);
+      setIsFailed(!hasAtlas(frame));
+    };
+    const startTimeout = (): void => {
+      if (timer === undefined && !hasAtlas(frame)) {
+        timer = window.setTimeout(() => {
+          setIsFailed(true);
+        }, ATLAS_EMBED_TIMEOUT_MS);
+      }
+    };
+    const observer =
+      typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+              observer?.disconnect();
+              startTimeout();
+            }
+          })
+        : null;
+    if (observer === null) {
+      startTimeout();
+    } else {
+      observer.observe(frame);
+    }
+    frame.addEventListener('load', settle);
     return () => {
       window.clearTimeout(timer);
-      frame?.removeEventListener('load', onLoad);
+      observer?.disconnect();
+      frame.removeEventListener('load', settle);
     };
   }, [i18n.language]);
 
@@ -63,6 +84,7 @@ export const AtlasEmbed = (): ReactNode => {
           src={ATLAS_EMBED_URL}
           title={t('hero.atlasFrameTitle')}
           allow="fullscreen"
+          loading="lazy"
           className={FRAME_CLASS}
         />
       )}

@@ -1,5 +1,6 @@
 'use client';
 
+import '../config/home-translations';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ROUTE, SECTION_ID } from '@/shared/config';
