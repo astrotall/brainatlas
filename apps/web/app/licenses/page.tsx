@@ -1,1 +1,1 @@
-export { LicensesScreen as default, licensesMetadata as metadata } from '@/screens/licenses';
+export { LicensesScreen as default } from '@/screens/licenses';

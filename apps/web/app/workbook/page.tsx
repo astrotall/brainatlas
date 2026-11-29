@@ -1,1 +1,1 @@
-export { WorkbookScreen as default, workbookMetadata as metadata } from '@/screens/workbook';
+export { WorkbookScreen as default } from '@/screens/workbook';
