@@ -41,6 +41,10 @@ export const LEGACY_REDIRECTS: readonly Redirect[] = [
 
 export const API_PREFIX = '/api';
 
+export const API_PATH = {
+  REVIEWS: `${API_PREFIX}/reviews`,
+} as const;
+
 export const API_FUNCTION_PATH = `${API_PREFIX}/index`;
 
 export const API_FORWARDED_PATH_PARAM = '__path';

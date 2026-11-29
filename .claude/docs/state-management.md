@@ -6,7 +6,8 @@ it.
 
 Zustand holds the theme (`features/switch-theme`), the language (`features/switch-language`) and
 the workbook progress (`entities/workbook`).
-TanStack Query is installed; its `QueryClient` provider arrives with the first query (BRA-9).
+TanStack Query owns the reviews list and the review submission; its `QueryClient` is created in
+`AppProviders`.
 This document is the contract both follow.
 
 ## Ownership
@@ -82,8 +83,7 @@ Used exclusively for the same-origin API under `/api`.
 
 ### Query keys
 
-Never write a key array inline. Every key comes from `src/shared/config/query-keys.ts` (created
-with the first query).
+Never write a key array inline. Every key comes from `src/shared/config/query-keys.ts`.
 
 ```ts
 import { QUERY_KEY } from '@/shared/config';
@@ -104,7 +104,7 @@ Key structure is hierarchical so a broad invalidation cascades:
 
 ### Defaults
 
-Set once on the `QueryClient` in `AppProviders` (`src/app/ui/app-providers.tsx`):
+Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppProviders` calls:
 
 - `staleTime` 60 seconds.
 - `retry` 2 with exponential backoff; never retry a 4xx.
@@ -112,6 +112,10 @@ Set once on the `QueryClient` in `AppProviders` (`src/app/ui/app-providers.tsx`)
 
 ### Mutations
 
+- Requests go through `requestJson` in `shared/api`: it parses the body with the caller's Zod
+  schema and throws an `ApiError` (status, code, field reasons, `Retry-After`) read from the error
+  envelope. Feature code maps `code` and `reason` to translated messages; the API's English
+  `message` is never shown.
 - Submitting a review sends the Turnstile token with the request. A `429` surfaces a translated
   "try again later" message, not a generic error.
 - A submitted review is `pending`. Do not optimistically insert it into the approved list.
