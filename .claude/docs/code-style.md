@@ -87,6 +87,45 @@ Every route is statically generated (Vercel Hobby budget). The root layout sets
 Anything per-visitor (language, theme, the visit counter, reviews) happens on the client, after
 hydration, against `/api`.
 
+## Images
+
+`next.config.ts` sets `images.unoptimized: true` and gives `images.localPatterns` one path that no
+file uses, `/__image-optimizer-disabled__` (BRA-17). The site serves only static images, and the
+optimizer is a public endpoint that does work per request against the Vercel Hobby quota.
+
+- `next/image` serves the source file as it is. Prepare each image at the size and format it is
+  shown in; nothing resizes it at runtime. A file in `public/` follows "Adding a file to
+  `public/`" in [`security-headers.md`](security-headers.md).
+- `unoptimized` turns the optimizer off in Next: under `next start` and `next dev`, `/_next/image`
+  answers `404`.
+- `localPatterns` is the second guard, for a host that runs its own optimizer and ignores the flag:
+  it allows no real `public/` file as a source. Next always adds `/_next/static/media/**` and
+  `/_next/static/immutable/media/**` to the list, so statically imported images are not covered.
+- No `loader`, `remotePatterns` or `domains` in the config, and no real path in `localPatterns`.
+  `src/shared/config/next-config.test.ts` pins both settings.
+- Past the Hobby limits for Image Optimization, a new optimization returns `402` and nothing is
+  charged; cached images keep working
+  ([Vercel limits](https://vercel.com/docs/image-optimization/limits-and-pricing)). The page
+  describes no project pause for this, although BRA-17 says a flood pauses the project.
+
+### Not verified on Vercel
+
+The preview check is pending: deployment is not set up for the monorepo (see `CLAUDE.md`).
+
+- Which build path the project gets. The
+  [`@vercel/next` builder](https://github.com/vercel/vercel/blob/155eacfa16840e68ae54bc50ee72fc8e16733857/packages/next/src/utils.ts)
+  leaves the image config out of the build output when `unoptimized` is set. It hands the build to
+  [Vercel's Next.js adapter](https://github.com/nextjs/adapter-vercel/blob/d966112017156b509171df2fb6b7a80aa20e5a17/packages/adapter/src/utils.ts)
+  when `NEXT_ENABLE_ADAPTER=1` and the Next version supports it, and the adapter does not read the
+  flag. Whether Vercel sets that variable for this project is unknown.
+- Whether the guard holds under the adapter.
+  [nextjs/adapter-vercel#133](https://github.com/nextjs/adapter-vercel/issues/133) (open on
+  2026-11-29) reports `/_next/image` still resizing with `unoptimized` set, and `400` once
+  `localPatterns` matched no real file. Both are the reporter's results, not ours.
+
+On a preview deployment, request `/_next/image?url=%2Fatlas-preview.jpg&w=640&q=75`. A `404` or
+another `4xx` passes; a resized image fails. `/atlas-preview.jpg` itself must still answer `200`.
+
 ## Components
 
 ```tsx

@@ -13,6 +13,10 @@ const nextConfig = (phase: string): NextConfig => {
 
   return {
     poweredByHeader: false,
+    images: {
+      unoptimized: true,
+      localPatterns: [{ pathname: '/__image-optimizer-disabled__', search: '' }],
+    },
     headers: () =>
       Promise.resolve([
         buildSecurityHeaderRule({ isDevelopment: isDevelopmentServer }),
