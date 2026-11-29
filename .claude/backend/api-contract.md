@@ -313,10 +313,37 @@ All of `/api/*` reaches one Python function, `apps/backend/api/index.py`, throug
 | `/api`              | `/api/index?__path=`             |
 | `/api/:__api_path*` | `/api/index?__path=:__api_path*` |
 
-The app's `RestoreForwardedPath` middleware strips the two **reserved** query parameters, `__path`
-and `__api_path`, and when the function sees `/api/index` it routes the path given by the first
-`__path`. Clients never send either; a client-sent `__path` cannot change the route, and a
-client-sent `__api_path` is discarded.
+`__path` and `__api_path` are **reserved**: only the rewrite adds them. The app's
+`RestoreForwardedPath` middleware strips exactly the parameters the rewrite added and nothing
+else (BRA-27):
+
+- the **first** `__path` is the rewrite's own, wherever it stands (Vercel puts it first; local
+  `next start` puts it where the client's query had a `__path`, or last);
+- right after it, the rewrite's `__api_path` is either **one** `__api_path` whose decoded value
+  equals the `__path` value exactly, or a run of one `__api_path` per segment of that `__path`, in
+  order and with equal values; anything else right after it is not the rewrite's (local
+  `next start` adds no `__api_path`). Vercel, observed on the production deploy
+  (`x-nextjs-rewritten-query`, shown decoded): `GET /api/health` →
+  `__path=health&__api_path=health`, `GET /api/nope/deep` → `__path=nope/deep&__api_path=nope/deep`.
+  The single value may arrive raw or percent-encoded (`nope%2Fdeep`); both are compared decoded.
+  The per-segment form is not observed and is still accepted; for a one-segment path the two forms
+  are the same;
+- when the function sees `/api/index` it routes the path in that `__path`; when it sees the
+  original path, the parameters are stripped only if the `__path` names that same path.
+
+Every other reserved parameter (a second `__path`, a client-sent `__api_path`, values that do not
+match) stays in the query and meets the endpoint's strict query validation like any unknown
+parameter: `422 validation_failed`, reason `unknown_field` (`invalid` when the name repeats), with
+`no-store`. So `GET /api/stats?__path=x` or `?__api_path=x` cannot create a cacheable entry, and a
+client-sent `__path` cannot change the route. `/api/health` validates no query, so there it is
+`200` with `no-store`.
+
+Recorded local shapes (`next start`, pinned in `api-rewrites.test.ts`): Next **replaces** a
+client-sent `__path` with its own and **keeps** a client-sent `__api_path`
+(`/api/stats?__api_path=x` → `/api/index?__api_path=x&__path=stats`, repeats comma-joined). What
+Vercel does with a client-sent reserved parameter is not recorded; the backend tests assume it is
+appended after the rewrite's own, as for any other client parameter. If it were replaced, the
+function could not see it, and the preview curls in the BRA-27 report are the check.
 
 **Finding from the first deploy.** Vercel appends every named parameter of a rewrite's source to
 the destination query, even when the destination already uses it. With the source written as
@@ -324,7 +351,7 @@ the destination query, even when the destination already uses it. With the sourc
 `/api/index?__path=reviews&path=reviews&lang=ru` (visible in `x-nextjs-rewritten-query`), and the
 app rejected `path` as an unknown parameter (`422`). Local `next start` and Next's config test
 helpers do not append it, which is why the local suite missed it. The source parameter is
-therefore named `__api_path`, a reserved name the middleware strips. Every other parameter name
+therefore named `__api_path`, a reserved name the middleware strips when the rewrite added it. Every other parameter name
 keeps its normal meaning: `GET /api/reviews?lang=ru&path=x` is still `422 unknown_field` on
 `path`. The backend tests replay Vercel's query shape, and a Vitest guard fails if a rewrite
 introduces any parameter name other than the two reserved ones.

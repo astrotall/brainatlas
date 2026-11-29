@@ -58,15 +58,21 @@ their exact paths; any other `/api/*` path would get Next's HTML 404. So:
 
 1. `next.config.ts` rewrites `/api` and `/api/:__api_path*` to `/api/index?__path=:__api_path*`
    (defined once in `src/shared/config/routes.ts` as `API_REWRITES`).
-2. `RestoreForwardedPath` (transport) removes **both reserved parameters**, `__path` and
-   `__api_path`, from the query. Only when the app sees `/api/index` or `/api/index.py` does it
-   rebuild the original path, from the **first** `__path`. If Vercel hands the function the
-   original path instead, the parameters are just dropped. Either way FastAPI routes the real
-   path, so 404 and 405 come from FastAPI in the error envelope.
+2. `RestoreForwardedPath` (transport) removes **only the reserved parameters the rewrite added**:
+   the first `__path`, and right after it either one `__api_path` equal to that whole path (the
+   shape observed on Vercel) or a run of `__api_path` holding that path's segments
+   one by one. When the app sees `/api/index` or `/api/index.py` it rebuilds the original path
+   from that `__path`. If Vercel hands the function the original path instead, they are removed
+   only when the `__path` names that path. Either way FastAPI routes the real path, so 404 and 405
+   come from FastAPI in the error envelope.
+3. Any other `__path` or `__api_path` is left in the query on purpose, so the endpoint's strict
+   query validation answers `422` with `no-store`, as for any unknown parameter. Stripping it
+   silently would let each client-sent value become a new CDN cache entry on the cached `GET`s
+   (BRA-27). Do not "clean up" leftover reserved parameters in the middleware.
 
 On Vercel a rewrite also appends each named source parameter to the destination query, even one
 the destination already uses (see `api-contract.md` → "Routing"). That is why the source parameter
-has a reserved name the middleware strips, instead of an ordinary one like `path` that the app
+has a reserved name the middleware strips when the rewrite added it, instead of an ordinary one like `path` that the app
 would reject as unknown.
 
 The path the function sees after a rewrite is not documented by Vercel; the middleware works for
