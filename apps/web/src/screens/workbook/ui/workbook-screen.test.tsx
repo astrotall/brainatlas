@@ -1,7 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkbookStore, WORKBOOK_TOPIC, WORKBOOK_TOPICS } from '@/entities/workbook';
 import { DEFAULT_LOCALE, STORAGE_KEY } from '@/shared/config';
 import { i18n } from '@/shared/i18n';
@@ -11,9 +12,11 @@ const t = i18n.getFixedT(DEFAULT_LOCALE, 'workbook');
 
 const renderScreen = (): void => {
   render(
-    <I18nextProvider i18n={i18n}>
-      <WorkbookScreen />
-    </I18nextProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <I18nextProvider i18n={i18n}>
+        <WorkbookScreen />
+      </I18nextProvider>
+    </QueryClientProvider>,
   );
 };
 
@@ -25,6 +28,14 @@ const savedTopic = (): unknown =>
 describe('WorkbookScreen', () => {
   beforeEach(() => {
     useWorkbookStore.setState({ hasHydrated: false });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('{"today":0,"total":0}'))),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('opens the topic the visitor had open last time', () => {

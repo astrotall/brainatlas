@@ -1,5 +1,6 @@
 export { classNames } from './class-names/class-names';
 export { useIsClient } from './client/use-is-client';
+export { formatCount } from './format/format-count';
 export { formatDate } from './format/format-date';
 export { formatOrdinal } from './format/format-ordinal';
 export { shuffle } from './random/shuffle';

@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { manrope } from '../src/app/styles/fonts';
@@ -17,6 +18,9 @@ export interface StorybookShellProps {
 export const StorybookShell = ({ theme, locale, children }: StorybookShellProps): ReactNode => {
   const activeTheme = useThemeStore((state) => state.theme);
   const activeLocale = useLanguageStore((state) => state.locale);
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
 
   useEffect(() => {
     useThemeStore.setState({ theme, hasHydrated: true });
@@ -36,10 +40,12 @@ export const StorybookShell = ({ theme, locale, children }: StorybookShellProps)
   }, [activeLocale]);
 
   return (
-    <I18nextProvider i18n={i18n}>
-      <div className={`${manrope.variable} min-h-screen bg-page font-sans text-ink`}>
-        {children}
-      </div>
-    </I18nextProvider>
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>
+        <div className={`${manrope.variable} min-h-screen bg-page font-sans text-ink`}>
+          {children}
+        </div>
+      </I18nextProvider>
+    </QueryClientProvider>
   );
 };

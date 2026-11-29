@@ -6,7 +6,7 @@ it.
 
 Zustand holds the theme (`features/switch-theme`), the language (`features/switch-language`) and
 the workbook progress (`entities/workbook`).
-TanStack Query owns the reviews list and the review submission; its `QueryClient` is created in
+TanStack Query owns the reviews list, the review submission and the visit counter; its `QueryClient` is created in
 `AppProviders`.
 This document is the contract both follow.
 
@@ -124,6 +124,13 @@ Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppPr
   retry never resends a spent token, while a client-side validation error keeps it. A `429`
   names the minutes from `Retry-After`; `links_not_allowed`, server `too_short` and
   `turnstile_failed` each get their own message; anything else is the generic failure.
+- The visit counter (`entities/visit`): `AppProviders` calls `useRecordVisit`, which sends
+  `POST /api/visit` once per page load (a module flag, so React's development double effect does
+  not count twice), bodiless and `keepalive`, ignoring the answer and never retrying, as the
+  contract asks. The footer reads `GET /api/stats` through `useVisitStats` and shows `—` until a
+  valid answer arrives or after any failure; counts are integers with `total ≥ today`, formatted
+  with `formatCount`. The CDN keeps the numbers up to about 30 minutes, so a fresh visit may not
+  show yet.
 - A submitted review is `pending`. Do not optimistically insert it into the approved list.
 - The form is `SubmitReview` in `features/submit-review`; it does not talk to the network. The
   caller passes `onSubmit`, a function returning a promise: the home page passes `usePostReview()`,

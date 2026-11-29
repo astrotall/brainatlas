@@ -7,6 +7,7 @@ import { I18nextProvider } from 'react-i18next';
 import { ScrollToTopButton } from '@/features/scroll-to-top';
 import { useLanguageSync } from '@/features/switch-language';
 import { useThemeSync } from '@/features/switch-theme';
+import { useRecordVisit } from '@/entities/visit';
 import { i18n } from '@/shared/i18n';
 import { createQueryClient } from '../config/query-client';
 
@@ -17,6 +18,7 @@ export interface AppProvidersProps {
 export const AppProviders = ({ children }: AppProvidersProps): ReactNode => {
   useThemeSync();
   useLanguageSync();
+  useRecordVisit();
   const [queryClient] = useState(createQueryClient);
 
   return (
