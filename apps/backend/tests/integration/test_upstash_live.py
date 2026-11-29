@@ -1,6 +1,7 @@
 import asyncio
 import os
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -110,3 +111,53 @@ def test_the_visit_scripts_count_and_fold_on_real_upstash() -> None:
         VisitOutcome.REQUESTS_EXCEEDED,
     ]
     assert counts == VisitCounts(today=2, total=3)
+
+
+def test_the_published_projection_builds_reads_and_heals_on_real_upstash() -> None:
+    prefix = f"dev:it-{uuid4().hex[:12]}"
+    keys = RedisKeys(prefix)
+    created = datetime.now(UTC).replace(microsecond=0)
+    texts = ["Отличный курс про мозг.", "🧠 a|b:c 12:x|\nвторая строка"]
+    reviews = [
+        StoredReview(
+            id=uuid4(),
+            rating=4 + number,
+            text=text,
+            lang=Language.RU,
+            status=ReviewStatus.PENDING,
+            created_at=created + timedelta(seconds=number),
+        )
+        for number, text in enumerate(texts)
+    ]
+
+    async def scenario() -> tuple[list[StoredReview], list[StoredReview], bool]:
+        evaluate = UpstashEvaluate(URL, TOKEN)
+        try:
+            store = RedisReviewStore(BoundedScriptRunner(evaluate, timeout_seconds=5), keys, 60)
+            for review in reviews:
+                await store.add_pending(review)
+                await store.approve(review.id, Language.EN, f"Translation | {review.rating}:")
+            first = list(await store.list_approved(10))
+            async with Redis(url=URL, token=TOKEN, allow_telemetry=False) as redis:
+                await redis.delete(keys.published())
+            rebuilt = list(await store.list_approved(10))
+            async with Redis(url=URL, token=TOKEN, allow_telemetry=False) as redis:
+                exists = await redis.exists(keys.published()) == 1
+            return first, rebuilt, exists
+        finally:
+            await evaluate.aclose()
+            await remove_keys(prefix)
+
+    first, rebuilt, exists = asyncio.run(scenario())
+
+    expected = [
+        replace(
+            review,
+            status=ReviewStatus.APPROVED,
+            translations={Language.EN: f"Translation | {review.rating}:"},
+        )
+        for review in reversed(reviews)
+    ]
+    assert first == expected
+    assert rebuilt == first
+    assert exists

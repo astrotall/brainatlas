@@ -24,6 +24,11 @@ from neuroctivity.domain.review import (
     ReviewSubmission,
     normalize_review_text,
 )
+from neuroctivity.transport.canonical_query import (
+    canonical_query,
+    redirect_responses,
+    require_canonical_query,
+)
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_responses
 from neuroctivity.transport.tags import Tag
 
@@ -155,6 +160,20 @@ def reject_repeated_query_parameters(request: Request) -> None:
         raise RequestValidationError(repeated)
 
 
+def canonical_list_query(query: ReviewListQuery) -> str:
+    parameters = [("lang", query.lang.value)]
+    if query.limit != DEFAULT_LIMIT:
+        parameters.append(("limit", str(query.limit)))
+    return canonical_query(parameters)
+
+
+def canonical_review_list_query(
+    query: Annotated[ReviewListQuery, Query()], request: Request
+) -> ReviewListQuery:
+    require_canonical_query(request, REVIEWS_PATH, canonical_list_query(query))
+    return query
+
+
 def review_endpoints(request: Request) -> ReviewEndpoints:
     endpoints: object = getattr(request.app.state, REVIEW_ENDPOINTS_STATE, None)
     if not isinstance(endpoints, ReviewEndpoints):
@@ -170,10 +189,15 @@ Endpoints = Annotated[ReviewEndpoints, Depends(review_endpoints)]
     REVIEWS_PATH,
     tags=[Tag.REVIEWS],
     dependencies=[Depends(reject_repeated_query_parameters)],
-    responses=error_responses(ErrorCode.VALIDATION_FAILED, ErrorCode.SERVICE_UNAVAILABLE),
+    responses={
+        **redirect_responses(),
+        **error_responses(ErrorCode.VALIDATION_FAILED, ErrorCode.SERVICE_UNAVAILABLE),
+    },
 )
 async def list_reviews(
-    query: Annotated[ReviewListQuery, Query()], endpoints: Endpoints, response: Response
+    query: Annotated[ReviewListQuery, Depends(canonical_review_list_query)],
+    endpoints: Endpoints,
+    response: Response,
 ) -> ReviewList:
     if endpoints.listing is None:
         raise DependencyUnavailableError(Dependency.CONFIGURATION)

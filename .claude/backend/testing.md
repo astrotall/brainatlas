@@ -51,7 +51,15 @@ are set; run it with `make test-integration` against a non-production database. 
 random prefix and deletes its keys in a `finally`. Every Upstash client it opens is closed inside
 the same `asyncio.run` (`UpstashEvaluate.aclose()`, `async with Redis(...)`): an unclosed one
 leaves its socket open, and `filterwarnings = ["error"]` turns that `ResourceWarning` into a
-failed run. Do not filter the warning; close the client.
+failed run. Do not filter the warning; close the client. Tests added since BRA-26 write under
+`dev:it-<random>`, so a real database only ever sees `dev` keys from them.
+
+Command cost is tested, not estimated: `CountingRedisRunner` (`tests/redis_runner.py`) wraps each
+script so fakeredis counts its `redis.call`s, and `tests/infrastructure/test_command_costs.py`
+asserts every row of the budget in [`engineering-guide.md`](engineering-guide.md) → "Command
+budget". The pre-BRA-26 scripts are kept verbatim in `tests/legacy_scripts.py`, so the "before"
+column is measured too and the coexistence tests run the real old code. A change that moves a cost
+updates the test and the table together.
 
 Shared helpers: `tests/fakes.py` (`Harness` wires the use cases to in-memory adapters with a fixed
 clock, sequential ids and a stub human check; `ModerationHarness` wires `Moderate` to the memory
@@ -106,6 +114,20 @@ no-store`. A sweep of client queries through every rewrite shape proves only the
   `__api_path` anywhere, skip the original-path check; and for the single-value form: not
   accepted, matched on its first segment only, matched as a prefix, tried before the per-segment
   form, or the per-segment form dropped.
+- Canonical query (BRA-26, `tests/transport/test_canonical_query.py`): every case of the table in
+  `api-contract.md` → "Canonical query form": percent-encoding of names and values in both hex
+  cases, order, the explicit default, empty segments, `GET` and `HEAD`, through the direct, Vercel
+  and `next start` shapes, each `308` with the exact `Location`, `no-store`, an empty body and no
+  store read; letter case, duplicates, unknown and reserved leftovers, empty and invalid values,
+  each still `422` without `Location`; a double-encoded value (`r%2575`) is decoded once and
+  stays `422`; one empty segment left by a rewrite (`__path=stats&__api_path=stats&`) is `200`,
+  never a redirect, so a canonical URL cannot redirect to itself. Two property sweeps: random renderings of valid requests
+  each reach exactly their own canonical URL, which answers `200` with no further redirect; and
+  over generated junk, only canonical URLs ever get a cacheable answer. The tests must keep killing
+  these mutants: keep the explicit default, put `limit` first, invert the comparison, compare the
+  decoded query instead of the raw one, `307` instead of `308`, drop `/api` from `Location`, skip
+  the stats redirect, let the redirect be cached, run it before the duplicate check, zero-pad the
+  limit, redirect stats before the unknown-parameter `422`.
 - The local proxy exists only for `next dev` with `NODE_ENV=development`; every other phase and
   `NODE_ENV` pair yields the deployed rewrites and identical headers (`api-rewrites.test.ts`).
 
@@ -124,6 +146,42 @@ no-store`. A sweep of client queries through every rewrite shape proves only the
 - A `pending` or `rejected` review never appears in `GET /api/reviews`, in any language.
 - The same Telegram update delivered twice changes state once.
 - A rejection that lands between the lookup and the approval wins (the scripts are the guard).
+- Approving or rejecting an **approved** review changes nothing: the hash, both indexes and
+  `reviews:published` are compared key by key before and after. A guard test lists every script
+  that writes; adding one fails it until the projection invariant is considered.
+
+### Review list projection (BRA-26)
+
+`tests/infrastructure/test_published_reviews.py`. The member is built in Lua and parsed in Python,
+so every test goes through both:
+
+- Round trip through the real store path (add, approve, list) for Cyrillic, 4-byte emoji, `|` and
+  `:` inside text and translation, a text that looks like a member, newlines, the maximum length
+  in bytes and in ASCII, raw NUL / RTL override / zero-width characters (a legacy hash is
+  untrusted), the empty original-language slot; plus 400 generated reviews encoded by
+  the Lua builder and parsed back, and a member measured in code points that must be refused.
+  The same round trip (407 reviews, including a rebuild) was run once on a real Redis 8.
+- Damaged members: empty, no colon, non-digit, signed or non-ASCII length, past the end, missing
+  separator, trailing separator, invalid UTF-8, a 5,000-digit length, too few or too many fields,
+  each field out of bounds, non-string members; and, so each check is tested on its own, a good
+  member with exactly one fault: one separator replaced, one length signed, a last field without
+  a colon. Each is skipped and logged once without any review text; the good ones stay. A
+  separate truncation check was removed: mutation showed the separator check already catches it.
+- Coexistence: the first read on a legacy-only layout equals the legacy read for limits 1–100;
+  order by time when ids sort the other way, on the read and on the approve path; equal-time
+  order; a migration over several `ZADD` batches; nothing approved builds nothing; a
+  missing or damaged legacy hash is skipped like before; a review approved by old code is missing
+  until the next new approve and back after it; `DEL` of the projection rebuilds it; old code
+  still reads everything new code approved.
+- The tests must keep killing these mutants: never migrate, re-read after an empty migration,
+  limit off by one, missing field not empty, another separator, length off by one, id without a
+  length, an odd batch size, the last batch dropped, the score lost; the member keeping `pending`
+  or missing the translation; heal never, always, or without `DEL`; no projection write; approve
+  on any status; parser accepting a missing colon, a signed length, a missing separator, any field
+  count; slicing `str` instead of bytes; failing the whole list on one
+  damaged member; field order changed; keys swapped; `str` members not read as UTF-8; and in
+  `acquire_windows`: TTL never set, TTL reset on every increment, limit off by one, a missing
+  counter read as 1 (killed by a window with a limit of one), a refused attempt that increments.
 
 ### Moderation webhook and the moderator's translation (BRA-7)
 
@@ -214,7 +272,8 @@ scripts on real Upstash.
 Unit and application tests must be deterministic. Inject, never reach for:
 
 - the clock (`now` is a parameter; the daily salt depends on it);
-- randomness, ids and the salt itself;
+- randomness, ids and the salt itself (property-style tests use a seeded `random.Random(seed)`,
+  never the global generator);
 - Redis, Turnstile and Telegram (fake ports);
 - the network.
 

@@ -176,6 +176,17 @@ def test_the_global_window_counts_every_client(backend: Backend) -> None:
     assert results[5].name == "global"
 
 
+def test_a_window_with_a_limit_of_one_admits_exactly_one(backend: Backend) -> None:
+    windows = ReviewLimits(per_hour=1, per_day=1, global_per_day=1).windows()
+
+    first = asyncio.run(backend.limiter.acquire("client", windows, T0))
+    second = asyncio.run(backend.limiter.acquire("client", windows, T0))
+
+    assert first is None
+    assert second is not None
+    assert second.name == "hour"
+
+
 def test_a_refused_attempt_consumes_nothing(backend: Backend) -> None:
     for _ in range(10):
         asyncio.run(backend.limiter.acquire("busy", WINDOWS, T0))

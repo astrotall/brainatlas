@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
 from neuroctivity.application.visits import ReadVisitStats, RecordVisit
 from neuroctivity.domain.visit import VisitRequest
+from neuroctivity.transport.canonical_query import redirect_responses, require_canonical_query
 from neuroctivity.transport.errors import ErrorCode, error_responses
 from neuroctivity.transport.reviews import ClientAddressReader
 from neuroctivity.transport.tags import Tag
@@ -50,6 +51,7 @@ def reject_query_parameters(request: Request) -> None:
     names = dict.fromkeys(name for name, _ in request.query_params.multi_items())
     if names:
         raise RequestValidationError([{"type": "extra_forbidden", "loc": ("query", name)} for name in names])
+    require_canonical_query(request, STATS_PATH, "")
 
 
 Endpoints = Annotated[VisitEndpoints, Depends(visit_endpoints)]
@@ -82,7 +84,10 @@ async def record_visit(endpoints: Endpoints, request: Request) -> None:
     STATS_PATH,
     tags=[Tag.STATS],
     dependencies=[Depends(reject_query_parameters)],
-    responses=error_responses(ErrorCode.VALIDATION_FAILED, ErrorCode.SERVICE_UNAVAILABLE),
+    responses={
+        **redirect_responses(),
+        **error_responses(ErrorCode.VALIDATION_FAILED, ErrorCode.SERVICE_UNAVAILABLE),
+    },
 )
 async def read_stats(endpoints: Endpoints, response: Response) -> VisitStats:
     if endpoints.stats is None:

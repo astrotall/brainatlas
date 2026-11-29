@@ -327,6 +327,18 @@
             },
             "description": "Successful Response"
           },
+          "308": {
+            "description": "permanent_redirect",
+            "headers": {
+              "Location": {
+                "description": "The same request in its one canonical query form",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/json": {
@@ -465,6 +477,18 @@
               }
             },
             "description": "Successful Response"
+          },
+          "308": {
+            "description": "permanent_redirect",
+            "headers": {
+              "Location": {
+                "description": "The same request in its one canonical query form",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {

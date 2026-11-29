@@ -48,7 +48,12 @@ VISIT_OUTCOMES = {
 }
 TRANSLATION_FIELD_PREFIX = "translation_"
 STATUS_FIELD = "status"
-CONTENT_FIELDS = ("rating", "text", "lang", *(f"{TRANSLATION_FIELD_PREFIX}{lang.value}" for lang in Language))
+CREATED_FIELD = "created_at"
+TRANSLATION_FIELDS = tuple(f"{TRANSLATION_FIELD_PREFIX}{lang.value}" for lang in Language)
+CONTENT_FIELDS = ("rating", "text", "lang", *TRANSLATION_FIELDS)
+MEMBER_FIELDS = (STATUS_FIELD, CREATED_FIELD, *CONTENT_FIELDS)
+MEMBER_SEPARATOR = b"|"
+LENGTH_SEPARATOR = b":"
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +73,14 @@ def as_text(value: object) -> str:
         return value
     message = f"expected a string, got {type(value).__name__}"
     raise MalformedRecordError(message)
+
+
+def as_bytes(value: object) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, str):
+        return value.encode()
+    raise MalformedRecordError(type(value).__name__)
 
 
 def as_int(value: object) -> int:
@@ -134,7 +147,7 @@ def parse_review(review_id: str, fields: Mapping[str, str]) -> StoredReview:
             text=bounded_text(fields["text"]),
             lang=Language(fields["lang"]),
             status=ReviewStatus(fields["status"]),
-            created_at=from_milliseconds(as_int(fields["created_at"])),
+            created_at=from_milliseconds(as_int(fields[CREATED_FIELD])),
             translations=translations(fields),
         )
     except (KeyError, ValueError) as error:
@@ -152,6 +165,43 @@ def parse_listing(answer: object) -> list[StoredReview]:
     return reviews
 
 
+def member_values(member: bytes) -> list[str]:
+    values: list[str] = []
+    start = 0
+    while True:
+        colon = member.find(LENGTH_SEPARATOR, start)
+        length = member[start:colon]
+        if colon < 0 or not length.isdigit():
+            message = "member length"
+            raise MalformedRecordError(message)
+        end = colon + 1 + int(length)
+        values.append(member[colon + 1 : end].decode())
+        if end == len(member):
+            return values
+        if member[end : end + 1] != MEMBER_SEPARATOR:
+            message = "member separator"
+            raise MalformedRecordError(message)
+        start = end + 1
+
+
+def parse_published_member(member: object) -> StoredReview:
+    try:
+        review_id, *values = member_values(as_bytes(member))
+        return parse_review(review_id, dict(zip(MEMBER_FIELDS, values, strict=True)))
+    except ValueError as error:
+        raise MalformedRecordError(type(error).__name__) from error
+
+
+def parse_published(answer: object) -> list[StoredReview]:
+    reviews: list[StoredReview] = []
+    for member in as_list(answer):
+        try:
+            reviews.append(parse_published_member(member))
+        except MalformedRecordError as error:
+            logger.warning("review_record_skipped", extra={"error": str(error)[:32]})
+    return reviews
+
+
 class RedisKeys:
     def __init__(self, prefix: str) -> None:
         self._prefix = prefix
@@ -161,6 +211,9 @@ class RedisKeys:
 
     def index(self, status: ReviewStatus) -> str:
         return f"{self._prefix}:reviews:{status.value}"
+
+    def published(self) -> str:
+        return f"{self._prefix}:reviews:published"
 
     def window(self, window: RateWindow, client: str, now: datetime) -> str:
         subject = window_subject(window, client)
@@ -276,10 +329,11 @@ class RedisReviewStore:
             raise DependencyUnavailableError(Dependency.STORE)
 
     async def list_approved(self, limit: int) -> list[StoredReview]:
-        keys = [self._keys.index(ReviewStatus.APPROVED)]
-        answer = await self._runner.run(LIST_APPROVED, keys, [str(limit), self._keys.review()])
+        keys = [self._keys.published(), self._keys.index(ReviewStatus.APPROVED)]
+        args = [str(limit), self._keys.review(), *MEMBER_FIELDS]
+        answer = await self._runner.run(LIST_APPROVED, keys, args)
         try:
-            return parse_listing(answer)
+            return parse_published(answer)
         except MalformedRecordError as error:
             logger.warning("review_listing_malformed", extra={"error": str(error)[:32]})
             raise DependencyUnavailableError(Dependency.STORE) from error
@@ -293,6 +347,7 @@ class RedisReviewStore:
             self._keys.review(review_id),
             self._keys.index(ReviewStatus.PENDING),
             self._keys.index(ReviewStatus.APPROVED),
+            self._keys.published(),
         ]
         args = [
             str(review_id),
@@ -300,6 +355,8 @@ class RedisReviewStore:
             ReviewStatus.APPROVED.value,
             f"{TRANSLATION_FIELD_PREFIX}{lang.value}",
             translation,
+            self._keys.review(),
+            *MEMBER_FIELDS,
         ]
         return parse_status(await self._runner.run(APPROVE_REVIEW, keys, args))
 

@@ -54,7 +54,7 @@ ignore = [
 allowed-confusables = ["а", "б", "в", "г", "е", "к", "м", "н", "о", "р", "с", "т", "у", "х", "і"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106", "PLR2004"]
+"tests/**" = ["S101", "S105", "S106", "S311", "PLR2004"]
 "api/*.py" = ["INP001"]
 "!src/neuroctivity/domain/**" = ["TID251"]
 

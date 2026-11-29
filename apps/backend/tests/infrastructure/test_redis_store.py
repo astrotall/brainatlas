@@ -112,15 +112,17 @@ def test_every_rate_counter_gets_a_ttl() -> None:
     assert all(0 < ttl <= 86400 for ttl in ttls.values())
 
 
-def test_a_counter_left_without_a_ttl_is_given_one() -> None:
+def test_only_the_first_increment_of_a_window_sets_its_ttl() -> None:
     runner = FakeRedisRunner()
+    limiter = RedisRateLimiter(runner, KEYS)
     hour_key = KEYS.window(WINDOWS[0], "client", T0)
-    runner.redis.set(hour_key, 1)
+    asyncio.run(limiter.acquire("client", WINDOWS, T0))
+    runner.redis.expire(hour_key, 7200)
 
-    asyncio.run(RedisRateLimiter(runner, KEYS).acquire("client", WINDOWS, T0))
+    asyncio.run(limiter.acquire("client", WINDOWS, T0))
 
     assert runner.redis.get(hour_key) == b"2"
-    assert 0 < runner.redis.ttl(hour_key) <= 3600
+    assert 3600 < runner.redis.ttl(hour_key) <= 7200
 
 
 def test_a_claimed_token_expires_after_its_lifetime() -> None:
