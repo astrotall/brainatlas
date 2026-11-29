@@ -1,9 +1,6 @@
 export const PUBLIC_DIRECTORY = 'public';
 
 export const PUBLIC_FILE = {
-  HOME: 'index.html',
-  WORKBOOK: 'workbook.html',
-  KIRA: 'kira.html',
   ATLAS: 'mozg-3d-atlas-2.html',
   ATLAS_PREVIEW: 'atlas-preview.jpg',
   FREESURFER_LICENSE: 'LICENSE-freesurfer.txt',

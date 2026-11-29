@@ -1,4 +1,3 @@
-import { PUBLIC_FILE, toPublicPath } from './public-files';
 import { ROUTE } from './routes';
 
 export interface ResponseHeader {
@@ -17,11 +16,7 @@ export interface SecurityHeadersOptions {
 
 export const ALL_PATHS = '/:path*';
 
-export const TURNSTILE_ROUTES: readonly string[] = [
-  ROUTE.ROOT,
-  ROUTE.HOME,
-  toPublicPath(PUBLIC_FILE.HOME),
-];
+export const TURNSTILE_ROUTES: readonly string[] = [ROUTE.ROOT];
 
 const CSP_HEADER = 'Content-Security-Policy';
 

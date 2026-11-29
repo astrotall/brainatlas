@@ -4,16 +4,12 @@ import { LEGACY_REWRITES } from './routes';
 import type { HeaderRule } from './security-headers';
 
 export const CACHE_CONTROL = {
-  REVALIDATE: 'public, max-age=0, must-revalidate',
   MODERATE: 'public, max-age=3600, stale-while-revalidate=86400',
 } as const;
 
 export type CacheControl = (typeof CACHE_CONTROL)[keyof typeof CACHE_CONTROL];
 
 export const PUBLIC_FILE_CACHE: Readonly<Record<PublicFile, CacheControl>> = {
-  [PUBLIC_FILE.HOME]: CACHE_CONTROL.REVALIDATE,
-  [PUBLIC_FILE.WORKBOOK]: CACHE_CONTROL.REVALIDATE,
-  [PUBLIC_FILE.KIRA]: CACHE_CONTROL.REVALIDATE,
   [PUBLIC_FILE.ATLAS]: CACHE_CONTROL.MODERATE,
   [PUBLIC_FILE.ATLAS_PREVIEW]: CACHE_CONTROL.MODERATE,
   [PUBLIC_FILE.FREESURFER_LICENSE]: CACHE_CONTROL.MODERATE,

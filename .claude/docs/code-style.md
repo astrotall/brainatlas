@@ -23,8 +23,8 @@ Normative. Match this exactly; do not introduce personal variations.
 
   ```ts
   export const PUBLIC_FILE = {
-    HOME: 'index.html',
     ATLAS: 'mozg-3d-atlas-2.html',
+    THEME_INIT: 'theme-init.js',
   } as const;
 
   export type PublicFile = (typeof PUBLIC_FILE)[keyof typeof PUBLIC_FILE];

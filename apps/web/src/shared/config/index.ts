@@ -17,12 +17,14 @@ export {
   API_REWRITE_PARAM,
   API_REWRITES,
   buildRewrites,
+  LEGACY_REDIRECTS,
   LEGACY_REWRITES,
   LOCAL_API_ORIGIN,
   LOCAL_API_REWRITES,
+  RETIRED_PAGE_PATH,
   ROUTE,
 } from './routes';
-export type { LegacyRewrite, Rewrite, RewriteOptions } from './routes';
+export type { LegacyRewrite, Redirect, Rewrite, RewriteOptions } from './routes';
 export {
   ALL_PATHS,
   buildSecurityHeaderRule,

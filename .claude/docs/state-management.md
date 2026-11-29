@@ -25,19 +25,20 @@ components read it through a query hook.
 
 ## localStorage keys
 
-The keys are fixed by the legacy pages, and existing visitors already have values under them:
+The keys were fixed by the legacy pages, and existing visitors already have values under them:
 
-| Key                        | Holds                          | Format                        |
-| -------------------------- | ------------------------------ | ----------------------------- |
-| `conn_lang`                | `ru` or `en`                   | plain string                  |
-| `neuroctivity-theme`       | the theme choice               | plain string                  |
-| `neuroctivity-workbook-v1` | workbook notes and best scores | as written by `workbook.html` |
+| Key                        | Holds                          | Format                                    |
+| -------------------------- | ------------------------------ | ----------------------------------------- |
+| `conn_lang`                | `ru` or `en`                   | plain string                              |
+| `neuroctivity-theme`       | the theme choice               | plain string                              |
+| `neuroctivity-workbook-v1` | workbook notes and best scores | JSON, as the old `workbook.html` wrote it |
 
-- The keys come from `STORAGE_KEY` in `src/shared/config`. A test checks the legacy pages still
-  use the same literals.
+- The keys come from `STORAGE_KEY` in `src/shared/config`. A test checks that the files in
+  `public/` that still read them (the atlas reads `conn_lang`, `theme-init.js` reads the theme) use
+  the same literals.
 - Language and theme stay **plain strings**. Zustand's `persist` middleware wraps values in JSON
-  (`{"state":…,"version":…}`) by default, which would break the legacy pages reading the same key
-  and lose every visitor's setting. Use a custom storage adapter that reads and writes the raw
+  (`{"state":…,"version":…}`) by default, which would break the atlas and `theme-init.js` reading
+  the same key and lose every visitor's setting. Use a custom storage adapter that reads and writes the raw
   string, and parse what it reads with Zod (an unknown value falls back to the default). That
   adapter is `createRawStringStorage` in `shared/lib`; use it for any persisted store.
 - The workbook is the one exception. `neuroctivity-workbook-v1` stays the legacy JSON
@@ -51,7 +52,7 @@ The keys are fixed by the legacy pages, and existing visitors already have value
 - A store that writes by hand still hydrates in an effect, and any action that runs before
   hydration reads storage first, so an early click cannot overwrite saved notes with defaults.
 - Reading `localStorage` can throw (private mode, disabled storage). Catch it and fall back to
-  the default, as the legacy pages do.
+  the default.
 
 ## Hydration and the theme flash
 

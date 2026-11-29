@@ -7,15 +7,11 @@ import { STORAGE_KEY } from './storage-keys';
 import type { StorageKey } from './storage-keys';
 
 const KEY_READERS: ReadonlyArray<readonly [StorageKey, PublicFile]> = [
-  [STORAGE_KEY.LANGUAGE, PUBLIC_FILE.HOME],
   [STORAGE_KEY.LANGUAGE, PUBLIC_FILE.ATLAS],
-  [STORAGE_KEY.THEME, PUBLIC_FILE.HOME],
-  [STORAGE_KEY.THEME, PUBLIC_FILE.WORKBOOK],
-  [STORAGE_KEY.THEME, PUBLIC_FILE.KIRA],
-  [STORAGE_KEY.WORKBOOK, PUBLIC_FILE.WORKBOOK],
+  [STORAGE_KEY.THEME, PUBLIC_FILE.THEME_INIT],
 ];
 
-describe('legacy localStorage keys', () => {
+describe('localStorage keys shared with public files', () => {
   it.each(KEY_READERS)('keeps %s as a plain string literal in %s', async (key, file) => {
     const page = await readFile(join(process.cwd(), PUBLIC_DIRECTORY, file), 'utf8');
 

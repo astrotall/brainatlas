@@ -4,12 +4,13 @@ Static, bilingual neuroscience learning site for secondary-school students and l
 
 ## Pages
 
-The pages and other public files live in `apps/web/public/` and are served from the site root exactly as they are.
+The pages are Next.js routes in `apps/web`; the atlas and the licence texts are files in `apps/web/public/`, served from the site root exactly as they are.
 
-- `index.html` — course topics, interactive atlas entry point, and the curated external resource library.
-- `workbook.html` — bilingual searchable topic guide, topic-specific quizzes with explanations, and private local notes with text export.
+- `/` — course topics, the atlas entry point, and the curated external resource library.
+- `/workbook` — bilingual searchable topic guide, topic-specific quizzes with explanations, and private local notes with text export.
+- `/kira` — short, self-contained neuroscience quiz. Answers are not saved.
+- `/licenses` — the licence texts of the atlas data.
 - `mozg-3d-atlas-2.html` — the interactive 3D brain atlas: 28 structures, 13 animated processes (memory, stress physiology, reward prediction error, sleep, vision, speech, movement, pain, attention, circadian rhythm, plasticity, hunger, breathing), 9 neurotransmitters, a "find the structure" trainer, search, and reference cards (what is real on the model, limits of the model, licences). Opens with `?mode=<id>` to start on a given topic, for example `?mode=p:memory` or `?mode=c:dopamine`.
-- `kira.html` — short, self-contained neuroscience quiz. Answers are not saved.
 - `LICENSE-freesurfer.txt` — required licence for the modified surface data.
 - `LICENSE-atlas-data.txt` — notices for the other atlas data (MNI152 template, CBIG, three.js).
 
@@ -25,9 +26,9 @@ The brain atlas always uses a dark interface and 3D viewport for consistent cont
 
 Attribution: "This product includes FreeSurfer developed by CorTechs Labs, Inc. and The General Hospital Corporation. FreeSurfer © The General Hospital Corporation (Boston, MA)." The full FreeSurfer Software License Agreement is included in `LICENSE-freesurfer.txt`, as required. The atlas itself also shows all notices under "About the model → Licences".
 
-## Embedding on the homepage
+## Embedding the atlas
 
-The hero of `index.html` embeds the atlas in an iframe with `?embed=1&mode=p:memory`. In embed mode the atlas hides its interface, keeps the camera still and lets the visitor rotate the model. Security headers and cache rules are set in `next.config.ts`; the Content-Security-Policy allows only same-origin framing, except that the home page also allows Cloudflare Turnstile's script and iframe (`https://challenges.cloudflare.com` in `script-src` and `frame-src`) (see [`.claude/docs/security-headers.md`](.claude/docs/security-headers.md)). If a host blocks the frame, the page detects it and shows `atlas-preview.jpg`, a rendered still of the model, in its place.
+The atlas supports an embed mode, `?embed=1&mode=p:memory`: it hides its interface, keeps the camera still and lets the visitor rotate the model. The new home page does not embed it yet (the brain block is a later task); `atlas-preview.jpg` is the rendered still meant to replace the frame when a host blocks it. Security headers and cache rules are set in `next.config.ts`; the Content-Security-Policy allows only same-origin framing, except that the home page also allows Cloudflare Turnstile's script and iframe (`https://challenges.cloudflare.com` in `script-src` and `frame-src`) (see [`.claude/docs/security-headers.md`](.claude/docs/security-headers.md)).
 
 ## Development
 
@@ -53,7 +54,7 @@ Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLA
 
 ## What is public
 
-Exactly the files in `apps/web/public/`, at the site root: the seven legacy files and `theme-init.js`, which applies the saved theme before the first paint. `/` and the short forms `/index`, `/workbook`, `/kira` and `/mozg-3d-atlas-2` are rewrites to the `.html` files, so both forms keep working with their query strings. Everything else in the repository returns 404.
+The Next.js pages (`/`, `/workbook`, `/kira`, `/licenses`) and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts and `theme-init.js`, which applies the saved theme before the first paint. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 
