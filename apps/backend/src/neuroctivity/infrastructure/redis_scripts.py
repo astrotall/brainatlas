@@ -18,16 +18,41 @@ return 1
 """,
 )
 
+PUBLISHED_MEMBER = """
+local function published_member(id, values)
+  local parts = {#id .. ':' .. id}
+  for i = 1, #values do
+    local value = values[i] or ''
+    parts[i + 1] = #value .. ':' .. value
+  end
+  return table.concat(parts, '|')
+end
+
+local function rebuild_published(published, approved, prefix, names)
+  local ids = redis.call('ZRANGE', approved, 0, -1, 'WITHSCORES')
+  local batch = {}
+  for i = 1, #ids, 2 do
+    batch[#batch + 1] = ids[i + 1]
+    batch[#batch + 1] = published_member(ids[i], redis.call('HMGET', prefix .. ids[i], unpack(names)))
+    if #batch >= 256 then
+      redis.call('ZADD', published, unpack(batch))
+      batch = {}
+    end
+  end
+  if #batch > 0 then redis.call('ZADD', published, unpack(batch)) end
+  return #ids
+end
+"""
+
 LIST_APPROVED = Script(
     "list_approved",
-    """
-local ids = redis.call('ZREVRANGE', KEYS[1], 0, tonumber(ARGV[1]) - 1)
-local out = {}
-for _, id in ipairs(ids) do
-  table.insert(out, id)
-  table.insert(out, redis.call('HGETALL', ARGV[2] .. id))
-end
-return out
+    PUBLISHED_MEMBER
+    + """
+local last = tonumber(ARGV[1]) - 1
+local members = redis.call('ZREVRANGE', KEYS[1], 0, last)
+if #members > 0 then return members end
+if rebuild_published(KEYS[1], KEYS[2], ARGV[2], {unpack(ARGV, 3)}) == 0 then return members end
+return redis.call('ZREVRANGE', KEYS[1], 0, last)
 """,
 )
 
@@ -64,14 +89,25 @@ return redis.call('HGETALL', KEYS[1])
 
 APPROVE_REVIEW = Script(
     "approve_review",
-    """
-local status = redis.call('HGET', KEYS[1], 'status')
+    PUBLISHED_MEMBER
+    + """
+local names = {unpack(ARGV, 7)}
+local values = redis.call('HMGET', KEYS[1], unpack(names))
+local status = values[1]
 if not status then return '' end
 if status ~= ARGV[2] then return status end
-local created = redis.call('HGET', KEYS[1], 'created_at')
 redis.call('HSET', KEYS[1], 'status', ARGV[3], ARGV[4], ARGV[5])
+values[1] = ARGV[3]
+for i = 1, #names do
+  if names[i] == ARGV[4] then values[i] = ARGV[5] end
+end
 redis.call('ZREM', KEYS[2], ARGV[1])
-redis.call('ZADD', KEYS[3], created, ARGV[1])
+redis.call('ZADD', KEYS[3], values[2], ARGV[1])
+redis.call('ZADD', KEYS[4], values[2], published_member(ARGV[1], values))
+if redis.call('ZCARD', KEYS[3]) ~= redis.call('ZCARD', KEYS[4]) then
+  redis.call('DEL', KEYS[4])
+  rebuild_published(KEYS[4], KEYS[3], ARGV[6], names)
+end
 return status
 """,
 )

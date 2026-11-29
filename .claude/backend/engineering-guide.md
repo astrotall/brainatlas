@@ -198,6 +198,15 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   `status` and `created_at` stay, with a 30-day TTL, so a repeated or stale tap can still answer
   "already rejected" (privacy over audit: rejected content has no reason to exist).
 - Only `approved` reviews are readable through the public API.
+- **Nothing removes or edits an approved review.** `approved` has no outgoing transition:
+  `approve_review` and `reject_review` return the current status untouched when it is not
+  `pending` (tested on the hash, both indexes and the projection), `create_review` refuses an
+  existing id, and no other script touches `review:*` or `reviews:*`
+  (`test_the_scripts_that_write_are_exactly_the_reviewed_ones` lists the writing scripts). The
+  public list reads a projection of approved reviews (`reviews:published`, see "Redis") that is
+  only correct because of this. **Any future code that edits or removes an approved review**
+  (unpublish, a translation fix, GDPR erasure) **must update `reviews:published` in the same
+  script**, and extend the writing-scripts test.
 
 ## Moderation through Telegram (BRA-7)
 
@@ -383,6 +392,7 @@ counter alike, and previews share the same database.
 | ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `review:{uuid}`                       | hash   | `rating`, `text`, `lang`, `status`, `created_at` (ms), `translation_ru`/`_en`; a rejected review keeps only `status` + `created_at`, TTL 30 days |
 | `reviews:pending`, `reviews:approved` | zset   | review ids scored by `created_at`; approval moves an id from one to the other                                                                    |
+| `reviews:published`                   | zset   | the public list's projection (BRA-26): one member per approved review holding every display field, scored by `created_at`; rebuildable           |
 | `tg:prompt:{chat}:{message}`          | hash   | `review`, `card_chat`, `card_message` of a translation prompt, TTL 7 days                                                                        |
 | `tg:update:{update_id}`               | string | single-use claim of a Telegram update, TTL 24 h                                                                                                  |
 | `rl:{hour,day}:{client}:{n}`          | string | per-client counter for window number `n`, TTL one window                                                                                         |
@@ -392,10 +402,14 @@ counter alike, and previews share the same database.
 | `visits:meta`                         | hash   | `day` (the open day), `closed` (sum of the final counts of every folded day); permanent                                                          |
 | `rl:visit:{client}:{n}`               | hash   | `requests`, `visitors` of one address in clock hour `n`, TTL one hour                                                                            |
 
-- `create_review` refuses to overwrite an existing id. `list_approved` reads the newest ids from
-  the approved index and their hashes in one call.
+- `create_review` refuses to overwrite an existing id. `list_approved` reads the newest members
+  of `reviews:published` with one `ZREVRANGE`, whatever the number of reviews (BRA-26; it used to
+  read one hash per review). If the projection is empty it builds it from `reviews:approved` and
+  the hashes first, in the same script (see "Approved-list projection").
 - `approve_review` / `reject_review` act only on `pending` and return the status they found (empty
   for a missing review); `list_pending` returns the count and the oldest ids with their hashes.
+  `approve_review` reads the review with one `HMGET`, writes the hash and both indexes as before,
+  and adds the review's member to `reviews:published`.
 - `acquire_windows` checks every window first and increments only if all have room, so a refused
   attempt changes nothing. After `INCR` it sets the TTL whenever the key has none, which also
   repairs a key left without one.
@@ -407,6 +421,124 @@ counter alike, and previews share the same database.
   semantics and run through the same contract tests; they serve `make run` and the unit tests.
 
 - No magic numbers: timeouts, limits, TTLs and text bounds are named values.
+
+### Approved-list projection (BRA-26)
+
+`reviews:published` holds one member per approved review: the id, then `status`, `created_at`,
+`rating`, `text`, `lang`, `translation_ru`, `translation_en` (the order of `MEMBER_FIELDS`), each
+written as `<byte length>:<bytes>` and joined with `|`. It is built **in Lua** by
+`published_member` (no `cjson`: Upstash does not document it) and parsed in Python by
+`member_values`, which slices **bytes**, never `str`, because Lua's `#` counts bytes. A `|` or `:`
+inside a text needs no escaping. An empty slot is no translation. A member that does not parse
+exactly, or whose fields break the stored-review bounds, is skipped and logged as
+`review_record_skipped`, like a damaged hash. The id comes first and all ids have one length, so
+reviews with the same `created_at` keep the old order (reverse lexicographic by id), and the
+answer is byte-identical to the old read. One set serves both languages; `publish()` still picks
+the text.
+
+The hashes and `reviews:approved` stay the **source of truth** (moderation, rollback, rebuild).
+The projection is derived from them and can be deleted at any time:
+
+- **Read:** `ZREVRANGE` on the projection. Empty → build it from `reviews:approved` and one `HMGET`
+  per review (`ZADD` in batches of 128), then read. With no approved review at all, nothing is
+  built.
+- **Approve** writes the old layout exactly as before (so old code keeps working) **and** the
+  projection, then compares `ZCARD` of both sets. Approved reviews are never removed (see the
+  state machine), so equal sizes mean equal content; when they differ the projection is deleted
+  and rebuilt in the same script.
+
+**Rollout and rollback runbook.**
+
+1. Deploy. No migration step: the first list read (or the first approve) builds the projection
+   atomically from the old layout, once (`n + 4` commands plus one per 128 reviews).
+2. **Window:** a review approved by **old code** after the projection exists (an in-flight
+   request on the previous deployment, or anything approved while rolled back) is **missing from
+   the public list until the next approve by new code**, which heals the projection, or until the
+   projection is deleted (step 4). It is never lost: the old layout has it.
+3. **Rollback** = redeploy the previous version. It reads and writes only the old layout, which
+   is complete; it never touches `reviews:published`.
+4. **Before rolling forward again**, in the Upstash console (Data Browser → CLI), with the
+   environment's prefix (production: the `REDIS_KEY_PREFIX` of Production):
+
+   ```
+   DEL <REDIS_KEY_PREFIX>:reviews:published
+   ```
+
+   The next read rebuilds it from the old layout. Deleting it is always safe.
+
+**Follow-ups.** BRA-29 drops the legacy read path once the projection is the only reader, and
+replaces the five `HDEL`s of `reject_review` with one. BRA-28 covers the visit counter's cost, the
+reviews list's cache lifetime, a Vercel Firewall rule on `/api/visit` and the behaviour at the
+plan limit.
+
+### Command budget (BRA-26)
+
+Upstash bills `EVAL` as one command plus one per `redis.call`
+(https://upstash.com/docs/redis/overall/billing). Every count below is the path the script
+actually takes, asserted in `tests/infrastructure/test_command_costs.py` (a fakeredis runner that
+counts each `redis.call`) and measured once with `INFO commandstats` on a real Redis 8; both agree.
+
+| Operation                                                   |  Before BRA-26 |                    Now |
+| ----------------------------------------------------------- | -------------: | ---------------------: |
+| `GET /api/reviews`, one revalidation, n approved            |   `2 + n` (52) |                  **2** |
+| `GET /api/reviews`, nothing approved                        |              2 |                      3 |
+| `GET /api/reviews`, first read after the deploy (migration) |              — | `n + 4 + ⌈n/128⌉` once |
+| submit: `claim_token` + `acquire_windows` + `create_review` |          16–19 |              unchanged |
+| approve (`approve_review`)                                  |              6 |                      8 |
+| approve on a settled or missing review                      |              2 |                      2 |
+| reject (`reject_review`) / lookup / `/pending` with k cards | 10 / 2 / 3 + k |              unchanged |
+| a full approve round (tap 7 + reply 14) / reject round      |        19 / 12 |                21 / 12 |
+| visit (`record_visit`)                                      |       2–7 (+4) |              unchanged |
+| stats (`read_visit_stats`)                                  |              3 |              unchanged |
+
+**Monthly estimate**, 2,000 page views a day, 30 days. Assumptions, revise with real traffic:
+3 pages per visitor (visit cost 5.7 a page view, see "Visit counter"); every page view loads the
+review list (an upper bound until BRA-9 decides); 80% `ru`, 20% `en`; traffic spread over 14
+active hours (840 minutes); one CDN region; 50 approved reviews; 10 submitted and moderated
+reviews a day.
+
+- **Review list without caching** (every page view reads Redis): before
+  `2,000 × 52 = 104,000` a day ≈ **3.1M** a month; now `2,000 × 2 = 4,000` a day = **120K**.
+- **Review list with the CDN** (`s-maxage=60`): a key revalidates at most once a minute, and only
+  in a minute with a request. `ru`: `1,600 / 840 = 1.9` requests a minute,
+  `P(≥ 1) = 1 − e^−1.9 = 0.85`, `840 × 0.85 ≈ 714` revalidations a day; `en`: `0.48` a minute,
+  `0.38`, `≈ 318`. Together `≈ 1,030` a day, `≈ 30,900` a month: before `× 52` ≈ **1.6M**; now
+  `× 2` ≈ **62K**.
+- **CDN ceiling**: `2 languages × 1,440 minutes` = 2,880 revalidations a day per region, now
+  `× 2 × 30` ≈ **173K** a month. It needs at least 2,880 list requests a day, so it is reached
+  with more traffic, more regions or more than one list fetch per page view.
+- Visits `2,000 × 5.7 × 30` ≈ 342K; stats `288 × 3 × 30` ≈ 26K (one region); submits
+  `10 × 18 × 30` ≈ 5K; moderation `10 × 21 × 30` ≈ 6K.
+
+| Scenario, per month           | Reviews list | Visits | Stats | Submit + moderation | Total      |
+| ----------------------------- | -----------: | -----: | ----: | ------------------: | ---------- |
+| before, CDN, realistic        |         1.6M |   342K |   26K |                 11K | ≈ 2.0M     |
+| now, no caching               |         120K |   342K |   26K |                 11K | ≈ 499K     |
+| now, CDN, realistic           |          62K |   342K |   26K |                 11K | **≈ 441K** |
+| now, CDN ceiling (worst case) |         173K |   342K |   26K |                 11K | **≈ 552K** |
+
+The worst case **exceeds the 500K free plan**, and the no-cache case is at its edge. What is left
+is the visit counter (78% of the realistic total) and the cache lifetimes: BRA-28, not this
+change.
+
+**Bandwidth.** The free plan includes 10 GB of bandwidth a month and 250 MB of data
+(https://upstash.com/docs/redis/overall/billing, https://upstash.com/pricing/redis). The docs do
+not say whether requests and responses both count. `upstash-redis` asks for base64-encoded
+responses (its default `rest_encoding`), so a response is about 4/3 of the stored bytes. The
+largest member is `8,091` bytes: id 36, status 8, time 13, rating 1, lang 2, a 1,000-character
+text and a 1,000-character translation in 4-byte characters (4,000 each; only one translation slot
+is ever filled), and 31 bytes of length prefixes and separators.
+
+| One list revalidation                          | Stored bytes | Over REST (×4/3) | A month at 30,900 revalidations |
+| ---------------------------------------------- | -----------: | ---------------: | ------------------------------: |
+| 100 members of the maximum size (`limit=100`)  |       809 KB |          1.08 MB |                     **≈ 33 GB** |
+| 50 members of the maximum size (default limit) |       405 KB |           540 KB |                     **≈ 17 GB** |
+| 50 realistic members (≈ 1 KB each)             |        51 KB |            68 KB |                        ≈ 2.1 GB |
+
+The old read returned the same texts plus the field names, so the projection does not add
+bandwidth. But a list of long reviews would exceed the 10 GB at the current cache lifetime, which
+is one more reason for BRA-28. The script source is sent with every `EVAL` (about 1 KB for
+`list_approved`), about 31 MB a month at the realistic rate.
 
 ## Visit counter (BRA-8)
 
@@ -451,15 +583,7 @@ and is never below `today`.
 
 Estimate, revise with real traffic: with 3 pages per visitor (7 + 5 + 5) a page view costs about
 5.7 commands; stats cost at most `288 × 3 = 864` a day per CDN region (one revalidation per 5 min).
-
-| Page views per day | Visits per month | Stats per month (1 region, 24 h) | Total per month |
-| -----------------: | ---------------: | -------------------------------: | --------------: |
-|              1,000 |             170K |                              26K |      about 196K |
-|              2,000 |             340K |                              26K |      about 366K |
-|              2,500 |             425K |                              26K |      about 451K |
-
-The plan is 2,000 page views a day, which leaves about 130K commands a month for reviews and
-moderation (their cost is BRA-26).
+The monthly total with reviews and moderation is in "Command budget (BRA-26)".
 
 **Worst case per address.** Within both caps one address can spend at most
 `780 repeats × 5 + 119 new × 6 + 7 ≈ 4,600` commands an hour (about 111K a day), and every request
@@ -467,7 +591,14 @@ over the request cap costs 2 more. Refusing in Redis can never be free, so a sus
 one address (1 request a second ≈ 10K commands an hour) can still exhaust the monthly budget in
 days. The caps bound inflation (at most 120 new visitors per address an hour); only something in
 front of the function, such as a Vercel Firewall rate-limit rule on `/api/visit`, bounds the
-budget.
+budget. Per Vercel's docs (checked for BRA-26, nothing configured), WAF rate limiting is available
+on Hobby: one rate-limit rule per project within three custom rules, keyed by IP or JA4, fixed
+windows of 10 s to 10 min, actions 429 / deny / challenge / log, 1,000,000 allowed requests
+included, counters per region; mitigated traffic does not count as CDN requests or data transfer
+(https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting,
+https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing). The docs do not say whether
+blocked requests count as function invocations, or what happens past the included requests on
+Hobby. Configuring it is BRA-28.
 
 ## Statelessness
 
@@ -513,7 +644,8 @@ expensive and visible; review still checks the principles themselves.
 2. **Linter, warnings are errors** — every ruff finding fails the build. The only rule families
    switched off are `D` (docstrings: the repo carries no comments), `CPY` (copyright headers) and
    the two that conflict with the formatter (`COM812`, `ISC001`). Tests additionally allow
-   `assert` and magic values; `api/*.py` allows `INP001`, because an `__init__.py` in `api/` would
+   `assert`, magic values and seeded pseudo-random generators (`S311`, for reproducible property
+   tests); `api/*.py` allows `INP001`, because an `__init__.py` in `api/` would
    itself become a function.
 3. **Static types** — mypy `strict`, `disallow_any_explicit`, `disallow_any_unimported`, with the
    pydantic plugin. `make guard` fails on any `# type: ignore`, `# mypy: ignore-errors`, `# noqa`,

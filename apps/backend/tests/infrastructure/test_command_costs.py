@@ -1,0 +1,209 @@
+import asyncio
+from datetime import timedelta
+from uuid import UUID
+
+import pytest
+
+from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit
+from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.visit import VisitLimits
+from neuroctivity.infrastructure.redis_store import (
+    RedisKeys,
+    RedisPromptBook,
+    RedisReviewStore,
+    RedisUpdateLedger,
+    RedisVisitCounter,
+)
+from tests.fakes import T0
+from tests.legacy_scripts import LEGACY_APPROVE_REVIEW, LEGACY_LIST_APPROVED
+from tests.redis_runner import CountingRedisRunner
+
+KEYS = RedisKeys("dev")
+VISIT_LIMITS = VisitLimits(requests_per_hour=3, visitors_per_hour=2)
+
+
+def pending(number: int) -> StoredReview:
+    return StoredReview(
+        id=UUID(int=number),
+        rating=5,
+        text="Хороший курс.",
+        lang=Language.RU,
+        status=ReviewStatus.PENDING,
+        created_at=T0 + timedelta(minutes=number),
+    )
+
+
+def store_for(runner: CountingRedisRunner) -> RedisReviewStore:
+    return RedisReviewStore(runner, KEYS, 60)
+
+
+def with_approved(runner: CountingRedisRunner, count: int) -> None:
+    store = store_for(runner)
+    for number in range(1, count + 1):
+        asyncio.run(store.add_pending(pending(number)))
+        asyncio.run(store.approve(UUID(int=number), Language.EN, "Good course."))
+    runner.take()
+
+
+def with_legacy_approved(runner: CountingRedisRunner, count: int) -> None:
+    store = store_for(runner)
+    for number in range(1, count + 1):
+        asyncio.run(store.add_pending(pending(number)))
+        keys = [
+            KEYS.review(UUID(int=number)),
+            KEYS.index(ReviewStatus.PENDING),
+            KEYS.index(ReviewStatus.APPROVED),
+        ]
+        args = [str(UUID(int=number)), "pending", "approved", "translation_en", "Good course."]
+        asyncio.run(runner.run(LEGACY_APPROVE_REVIEW, keys, args))
+    runner.take()
+
+
+def list_cost(runner: CountingRedisRunner, limit: int = 50) -> int:
+    asyncio.run(store_for(runner).list_approved(limit))
+    [(_, cost)] = runner.take()
+    return cost
+
+
+def legacy_list_cost(runner: CountingRedisRunner, limit: int = 50) -> int:
+    keys = [KEYS.index(ReviewStatus.APPROVED)]
+    asyncio.run(runner.run(LEGACY_LIST_APPROVED, keys, [str(limit), KEYS.review()]))
+    [(_, cost)] = runner.take()
+    return cost
+
+
+@pytest.mark.parametrize(("approved", "limit"), [(1, 50), (50, 50), (100, 100), (300, 100)])
+def test_a_list_revalidation_costs_two_commands_whatever_the_number_of_reviews(
+    approved: int, limit: int
+) -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, approved)
+
+    assert list_cost(runner, limit) == 2
+
+
+@pytest.mark.parametrize(("approved", "before"), [(1, 3), (20, 22), (50, 52)])
+def test_the_legacy_list_cost_two_plus_one_per_review(approved: int, before: int) -> None:
+    runner = CountingRedisRunner()
+    with_legacy_approved(runner, approved)
+
+    assert legacy_list_cost(runner) == before
+
+
+def test_a_list_without_any_approved_review_costs_three() -> None:
+    runner = CountingRedisRunner()
+
+    assert list_cost(runner) == 3
+    assert list_cost(runner) == 3
+
+
+@pytest.mark.parametrize(("legacy", "migration"), [(1, 6), (50, 55), (128, 133), (129, 135), (300, 307)])
+def test_the_one_off_migration_costs_n_plus_four_plus_one_per_batch_then_two(
+    legacy: int, migration: int
+) -> None:
+    runner = CountingRedisRunner()
+    with_legacy_approved(runner, legacy)
+
+    assert list_cost(runner) == migration
+    assert list_cost(runner) == 2
+
+
+def approve_cost(runner: CountingRedisRunner, number: int) -> int:
+    store = store_for(runner)
+    asyncio.run(store.add_pending(pending(number)))
+    runner.take()
+    asyncio.run(store.approve(UUID(int=number), Language.EN, "Good course."))
+    [(_, cost)] = runner.take()
+    return cost
+
+
+def test_an_approve_costs_eight() -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 3)
+
+    assert approve_cost(runner, 9) == 8
+
+
+def test_an_approve_that_heals_the_projection_pays_for_the_rebuild_once() -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 2)
+    with_legacy_approved_extra(runner, 3)
+
+    assert approve_cost(runner, 9) == 8 + 1 + 1 + 4 + 1
+    assert approve_cost(runner, 10) == 8
+
+
+def with_legacy_approved_extra(runner: CountingRedisRunner, number: int) -> None:
+    asyncio.run(store_for(runner).add_pending(pending(number)))
+    keys = [
+        KEYS.review(UUID(int=number)),
+        KEYS.index(ReviewStatus.PENDING),
+        KEYS.index(ReviewStatus.APPROVED),
+    ]
+    args = [str(UUID(int=number)), "pending", "approved", "translation_en", "Late."]
+    asyncio.run(runner.run(LEGACY_APPROVE_REVIEW, keys, args))
+    runner.take()
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_a_decision_on_a_settled_or_missing_review_costs_two(decision: str) -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 1)
+    store = store_for(runner)
+
+    for review_id in (UUID(int=1), UUID(int=99)):
+        if decision == "approve":
+            asyncio.run(store.approve(review_id, Language.EN, "Again."))
+        else:
+            asyncio.run(store.reject(review_id))
+
+    assert [cost for _, cost in runner.take()] == [2, 2]
+
+
+def test_the_moderation_reads_and_writes_cost_what_the_budget_says() -> None:
+    runner = CountingRedisRunner()
+    store = store_for(runner)
+    for number in range(1, 4):
+        asyncio.run(store.add_pending(pending(number)))
+    runner.take()
+
+    asyncio.run(store.lookup(UUID(int=1)))
+    asyncio.run(store.reject(UUID(int=1)))
+    asyncio.run(store.list_pending(10))
+    prompt = MessageRef(chat_id=1, message_id=2)
+    asyncio.run(RedisPromptBook(runner, KEYS, 60).remember(prompt, PromptEntry(UUID(int=2), prompt)))
+    asyncio.run(RedisPromptBook(runner, KEYS, 60).find(prompt))
+    asyncio.run(RedisUpdateLedger(runner, KEYS, 60).claim(7))
+
+    assert runner.take() == [
+        ("read_hash", 2),
+        ("reject_review", 10),
+        ("list_pending", 5),
+        ("remember_prompt", 3),
+        ("read_hash", 2),
+        ("claim_token", 2),
+    ]
+
+
+def visit(visitor: str, day: str, client: str = "client") -> RecordedVisit:
+    return RecordedVisit(day=day, visitor=visitor, client=client, now=T0, limits=VISIT_LIMITS)
+
+
+def test_the_visit_counter_costs_are_unchanged() -> None:
+    runner = CountingRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    visits = [
+        visit("a", "2026-11-28"),
+        visit("a", "2026-11-28"),
+        visit("b", "2026-11-28"),
+        visit("c", "2026-11-28"),
+        visit("d", "2026-11-29", client="other"),
+        visit("e", "2026-11-29", client="other"),
+        visit("f", "2026-11-29", client="other"),
+    ]
+
+    for recorded in visits:
+        asyncio.run(counter.record(recorded))
+    asyncio.run(counter.counts("2026-11-29"))
+
+    assert [cost for _, cost in runner.take()] == [8, 5, 6, 2, 7 + 4, 6, 3, 3]
