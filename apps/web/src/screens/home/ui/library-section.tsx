@@ -17,7 +17,7 @@ export const LibrarySection = (): ReactNode => {
       <div className="grid gap-14 md:grid-cols-2">
         {LIBRARY_GROUPS.map((group) => {
           const links: ResourceLink[] = group.links.map((link) => {
-            const description = t(`library.links.${link.id}.description`);
+            const description = t(`library.links.${link.id}.description`, { defaultValue: '' });
             return {
               id: link.id,
               href: link.href,
