@@ -59,6 +59,8 @@ The HTML is generated at build time, so the server cannot know a visitor's theme
 - **Language:** the static HTML is rendered in the default locale. A client leaf reads
   `conn_lang` after hydration and switches. Never read `localStorage` during render — the server
   output and the first client render must match.
+- Randomised content (quiz order) renders only on the client, behind `useIsClient` from
+  `shared/lib`, so the server HTML and the first client render match.
 - Components that depend on persisted client state render a stable placeholder until the store
   has hydrated, rather than guessing and correcting.
 

@@ -1,6 +1,9 @@
 export { classNames } from './class-names/class-names';
+export { useIsClient } from './client/use-is-client';
 export { formatDate } from './format/format-date';
 export { formatOrdinal } from './format/format-ordinal';
+export { shuffle } from './random/shuffle';
+export type { RandomSource } from './random/shuffle';
 export {
   createRawStringStorage,
   readStoredString,
