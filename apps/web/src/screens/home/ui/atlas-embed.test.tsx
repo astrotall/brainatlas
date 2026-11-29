@@ -38,12 +38,12 @@ describe('AtlasEmbed', () => {
     await i18n.changeLanguage(DEFAULT_LOCALE);
   });
 
-  it('frames the atlas in embed mode over its preview, with a link to the full atlas', () => {
+  it('frames the atlas in embed mode with no backdrop, and links to the full atlas', () => {
     renderEmbed();
 
     expect(frame()).toHaveAttribute('src', ATLAS_EMBED_URL);
     expect(frame()).toHaveAttribute('allow', 'fullscreen');
-    expect(screen.getByAltText(t('hero.atlasPreviewAlt'))).toBeInTheDocument();
+    expect(screen.queryByAltText(t('hero.atlasPreviewAlt'))).toBeNull();
     expect(screen.getByRole('link', { name: t('hero.openFullAtlas') })).toHaveAttribute(
       'href',
       ROUTE.ATLAS,
@@ -84,6 +84,7 @@ describe('AtlasEmbed', () => {
     }
 
     expect(frame()).toBeNull();
+    expect(screen.getByAltText(t('hero.atlasPreviewAlt'))).toBeInTheDocument();
   });
 
   it('falls back to the preview when the atlas never loads', () => {
