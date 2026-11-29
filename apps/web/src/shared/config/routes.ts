@@ -8,7 +8,7 @@ export const ROUTE = {
   LICENSES: '/licenses',
 } as const;
 
-const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=6';
+const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=7';
 
 export const ATLAS_EMBED_URL = `${ROUTE.ATLAS}?${ATLAS_EMBED_QUERY}`;
 
