@@ -28,7 +28,6 @@ Review.translated
 Review.created_at
 
 ReviewListQuery.lang
-ReviewListQuery.limit
 
 VisitStats.today
 VisitStats.total

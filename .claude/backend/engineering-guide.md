@@ -262,6 +262,10 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    the same script and not counted (BRA-23), so the total is what can be shown. Only the page that
    is read is checked; orphans further back are counted until a `/pending` reaches them. A damaged
    or decided hash is kept and counted: it holds data, and deleting it is not the read path's call.
+   The script returns how many ids it removed, and a call that removed any logs one
+   `pending_orphan_removed` warning with `count` only (BRA-35), at no extra Redis command. If the
+   script ran but its answer never arrived, the removal is not logged: that call is logged as
+   `moderation_store_unavailable`.
 
 **Known gap: copied cards keep the text (BRA-34, follow-up).** Each `/pending` sends a fresh copy
 of every pending card, and a card's message id is not stored. A reject edits only the card that was
@@ -904,14 +908,28 @@ When Upstash is over the free plan, every command fails with `ERR max requests l
 (https://upstash.com/docs/redis/troubleshooting/max_requests_limit). The docs do not say whether
 the failed commands are billed or when the limit resets. Each endpoint then:
 
-| Endpoint                               | Answer                                                                                                                                                                       |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/visit`                      | **`204`, not counted** (fail-open), logged once as `visit_not_recorded` with `operation` and `error`; one call, no retry. The same for a transport error or the 2 s timeout. |
-| `GET /api/reviews`                     | the CDN keeps serving the last list (`stale-if-error=604800`); with no cached entry, `503 service_unavailable`, `no-store`                                                   |
-| `GET /api/stats`                       | the CDN keeps serving the last numbers (`stale-if-error=86400`); with no cached entry, `503`, `no-store`                                                                     |
-| `POST /api/reviews`                    | `503` after Turnstile (fails closed)                                                                                                                                         |
-| Telegram webhook                       | `200`; the moderator is told to try again                                                                                                                                    |
-| `GET /api/health`, `/api/openapi.json` | unaffected (no Redis)                                                                                                                                                        |
+| Endpoint                               | Answer                                                                                                                     | Logged once as                                |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `POST /api/visit`                      | **`204`, not counted** (fail-open); one call, no retry. The same for a transport error or the 2 s timeout.                 | `visit_not_recorded`                          |
+| `GET /api/reviews`                     | the CDN keeps serving the last list (`stale-if-error=604800`); with no cached entry, `503 service_unavailable`, `no-store` | `service_unavailable`, `list_approved`        |
+| `GET /api/stats`                       | the CDN keeps serving the last numbers (`stale-if-error=86400`); with no cached entry, `503`, `no-store`                   | `service_unavailable`, `read_visit_stats`     |
+| `POST /api/reviews`                    | `503` after Turnstile (fails closed)                                                                                       | `service_unavailable`, `claim_token`          |
+| Telegram webhook                       | `200`; the moderator is told to try again                                                                                  | `moderation_store_unavailable`, `claim_token` |
+| `GET /api/health`, `/api/openapi.json` | unaffected (no Redis)                                                                                                      | nothing                                       |
+
+The name after the event is the line's `operation` (the script that failed).
+
+**When Turnstile cannot answer** (BRA-35), `POST /api/reviews` is `503` before any Redis command and
+writes one `service_unavailable` line with `dependency: human_check`, `operation: siteverify` and:
+
+| Failure                                  | `reason`           | Also in the line                   |
+| ---------------------------------------- | ------------------ | ---------------------------------- |
+| timeout (3 s) or network error           | `transport_error`  | `error`: the exception type        |
+| a status other than `200`                | `http_status`      | `detail`: the status               |
+| an answer that does not match the schema | `malformed_answer` | `error`: `ValidationError`         |
+| a configuration or provider error code   | `provider_error`   | `detail`: the codes, 64 characters |
+
+A token the provider rejects is not an outage: `403`, logged at `info` as `turnstile_rejected`.
 
 The counter fails open because it is a vanity number the site never waits for, and failing open
 writes nothing, so it is not a way around a limit. It fails open **only** when the store is
@@ -969,15 +987,20 @@ Configured once, in `create_app`, before the wiring writes its startup warnings
   client hash secret), client hashes, IP addresses or address groups, `User-Agent`s, review text,
   translations, moderator messages, Telegram error descriptions, Redis or provider replies and
   exception messages. `tests/test_log_privacy.py` drives the real handler (outage on a visit, any
-  other Redis failure, a failed submit, damaged records, an unhandled error, moderation) and
-  asserts none of them reaches stdout or stderr, raw or JSON-escaped.
-- **One line per failure.** A Redis failure is raised with `operation` (the script) and `error`
-  (the exception type) and logged once where it is handled: `visit_not_recorded` (the fail-open
-  visit), `service_unavailable` (any endpoint's `503`, with `dependency`) or
-  `moderation_store_unavailable` (the webhook, with `update_id`). The runner's own
-  `redis_unavailable` line is retired: search for `operation` or the event above instead. During
-  an outage at 2,000 page views a day this halves the visit lines, about 4,000 → 2,000 a day.
-  Nothing is throttled or de-duplicated in the function: it keeps no state between requests.
+  other Redis failure, a failed submit, a Turnstile outage, damaged records in a listing and on
+  lookup, removed orphan ids, an unhandled error, moderation) and asserts none of them reaches
+  stdout or stderr, raw or JSON-escaped.
+- **One line per failure.** A dependency failure is raised with what the log needs and written by
+  whoever handles it, never where it is raised: `visit_not_recorded` (the fail-open visit),
+  `service_unavailable` (any endpoint's `503`, with `dependency`) or
+  `moderation_store_unavailable` (the webhook, with `update_id`). The fields travel in the error's
+  `log_fields`: a Redis failure carries `operation` (the script) and `error` (the exception type);
+  a Turnstile outage adds `reason` and `detail` (see the plan-limit section); a damaged review
+  found on lookup adds `reason: review_record_malformed` and `review_id` (BRA-35). The former
+  `redis_unavailable`, `turnstile_unavailable` and `review_record_malformed` events are retired:
+  search for `operation`, `dependency` or `reason` instead. During an outage at 2,000 page views a
+  day this halves the visit lines, about 4,000 → 2,000 a day. Nothing is throttled or de-duplicated
+  in the function: it keeps no state between requests.
 
 **Not verified** (needs a preview deploy): that each line appears in Vercel's runtime logs with its
 fields, and which level Vercel shows for stdout and stderr.

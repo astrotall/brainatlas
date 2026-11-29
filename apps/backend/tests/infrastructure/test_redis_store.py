@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 
-from neuroctivity.application.errors import DependencyUnavailableError
+from neuroctivity.application.errors import Dependency, DependencyUnavailableError, StoreUnreachableError
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit, VisitCounts, VisitOutcome
 from neuroctivity.config import MAX_VISIT_LIMIT_PER_HOUR
 from neuroctivity.domain.rate_limit import ReviewLimits
@@ -295,39 +295,79 @@ def test_an_empty_transition_answer_means_the_review_does_not_exist(answer: obje
 
 
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "cause"),
     [
-        "not a list",
-        ["status"],
-        ["status", "archived"],
-        ["rating", "5"],
-        ["status", "pending", "rating", "5"],
-        [*GOOD_FIELDS[:-4], "status", "pending", "created_at", "soon"],
-        [1, 2],
+        ("not a list", "MalformedRecordError"),
+        (["status"], "MalformedRecordError"),
+        (["status", "archived"], "ValueError"),
+        (["rating", "5"], "KeyError"),
+        (["status", "pending", "rating", "5"], "MalformedRecordError"),
+        ([*GOOD_FIELDS[:-4], "status", "pending", "created_at", "soon"], "MalformedRecordError"),
+        ([1, 2], "MalformedRecordError"),
+        ([b"status", b"\xff"], "UnicodeDecodeError"),
     ],
 )
-def test_a_lookup_of_a_damaged_record_fails_closed_without_logging_its_content(
-    answer: object, caplog: pytest.LogCaptureFixture
+def test_a_lookup_of_a_damaged_record_fails_closed_and_leaves_the_log_line_to_the_handler(
+    answer: object, cause: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
 
-    with pytest.raises(DependencyUnavailableError):
+    with caplog.at_level(logging.DEBUG), pytest.raises(DependencyUnavailableError) as raised:
         asyncio.run(store.lookup(REVIEW.id))
 
-    assert "Хороший" not in caplog.text
+    assert raised.value.dependency is Dependency.STORE
+    assert not isinstance(raised.value, StoreUnreachableError)
+    assert raised.value.log_fields == {
+        "operation": "read_hash",
+        "error": cause,
+        "reason": "review_record_malformed",
+        "review_id": str(REVIEW.id),
+    }
+    assert [record for record in caplog.records if record.name.startswith("neuroctivity")] == []
 
 
-@pytest.mark.parametrize("answer", ["x", [], ["-1"], ["many"], [None]])
-def test_an_unexpected_pending_listing_fails_closed(answer: object) -> None:
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "x",
+        [],
+        [0],
+        [-1, 0],
+        [0, -1],
+        [-1, 1],
+        ["many", 0],
+        [0, "many"],
+        [None, 0],
+        [0, None],
+        [True, 0],
+        [0, True],
+        [b"\xff", 0],
+    ],
+)
+def test_an_unexpected_pending_listing_fails_closed(answer: object, caplog: pytest.LogCaptureFixture) -> None:
     store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
 
-    with pytest.raises(DependencyUnavailableError):
+    with caplog.at_level(logging.DEBUG), pytest.raises(DependencyUnavailableError):
         asyncio.run(store.list_pending(10))
+
+    assert [record for record in caplog.records if record.name.startswith("neuroctivity")] == []
+
+
+@pytest.mark.parametrize("removed", [1, "1", b"1"])
+def test_a_removed_count_in_any_integer_form_is_logged_as_a_number(
+    removed: object, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = RedisReviewStore(CannedRunner([0, removed]), KEYS, TOMBSTONE_SECONDS)
+
+    with caplog.at_level(logging.DEBUG):
+        asyncio.run(store.list_pending(10))
+
+    assert orphan_lines(caplog) == [("pending_orphan_removed", logging.WARNING, 1)]
 
 
 def test_a_pending_listing_skips_records_that_are_not_pending_or_are_damaged() -> None:
     pending_fields = [field if field != "approved" else "pending" for field in GOOD_FIELDS]
-    answer = [3, str(UUID(int=1)), pending_fields, str(UUID(int=2)), GOOD_FIELDS, "bad-id", pending_fields]
+    answer = [3, 0, str(UUID(int=1)), pending_fields, str(UUID(int=2)), GOOD_FIELDS, "bad-id", pending_fields]
     store = RedisReviewStore(CannedRunner(answer), KEYS, TOMBSTONE_SECONDS)
 
     page = asyncio.run(store.list_pending(10))
@@ -524,6 +564,14 @@ def pending_index(runner: FakeRedisRunner) -> list[str]:
     return [as_text(member) for member in runner.redis.zrange(KEYS.index(ReviewStatus.PENDING), 0, -1)]
 
 
+def orphan_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, int, object]]:
+    return [
+        (record.message, record.levelno, vars(record).get("count"))
+        for record in caplog.records
+        if record.name.startswith("neuroctivity")
+    ]
+
+
 @pytest.mark.parametrize("orphans", [[1], [2], [3], [1, 3], [1, 2, 3]])
 def test_an_orphan_pending_id_is_removed_and_no_longer_counted(
     orphans: list[int], caplog: pytest.LogCaptureFixture
@@ -535,35 +583,46 @@ def test_an_orphan_pending_id_is_removed_and_no_longer_counted(
     with caplog.at_level(logging.DEBUG):
         page = asyncio.run(store.list_pending(10))
 
-    assert [record.message for record in caplog.records if record.name.startswith("neuroctivity")] == []
+    assert orphan_lines(caplog) == [("pending_orphan_removed", logging.WARNING, len(orphans))]
 
     kept = [UUID(int=number) for number in (1, 2, 3) if number not in orphans]
     assert [review.id for review in page.reviews] == kept
     assert page.total == len(kept)
     assert pending_index(runner) == [str(review_id) for review_id in kept]
-    assert asyncio.run(store.list_pending(10)) == page
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        assert asyncio.run(store.list_pending(10)) == page
+    assert orphan_lines(caplog) == []
 
 
-def test_only_the_page_that_was_read_is_cleaned_and_the_rest_is_counted_until_read() -> None:
+def test_only_the_page_that_was_read_is_cleaned_and_the_rest_is_counted_until_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     runner, store = store_with_pending(4)
     for number in (1, 4):
         runner.redis.delete(KEYS.review(UUID(int=number)))
 
-    first = asyncio.run(store.list_pending(2))
-    second = asyncio.run(store.list_pending(10))
+    with caplog.at_level(logging.DEBUG):
+        first = asyncio.run(store.list_pending(2))
+        second = asyncio.run(store.list_pending(10))
 
+    assert orphan_lines(caplog) == [("pending_orphan_removed", logging.WARNING, 1)] * 2
     assert ([review.id for review in first.reviews], first.total) == ([UUID(int=2)], 3)
     assert ([review.id for review in second.reviews], second.total) == ([UUID(int=2), UUID(int=3)], 2)
     assert pending_index(runner) == [str(UUID(int=2)), str(UUID(int=3))]
 
 
-def test_a_damaged_or_decided_record_in_the_pending_index_is_kept_not_removed() -> None:
+def test_a_damaged_or_decided_record_in_the_pending_index_is_kept_not_removed(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     runner, store = store_with_pending(3)
     runner.redis.hset(KEYS.review(UUID(int=1)), "rating", "seven")
     runner.redis.hset(KEYS.review(UUID(int=2)), "status", "rejected")
 
-    page = asyncio.run(store.list_pending(10))
+    with caplog.at_level(logging.DEBUG):
+        page = asyncio.run(store.list_pending(10))
 
+    assert [message for message, _, _ in orphan_lines(caplog)] == ["review_record_skipped"]
     assert [review.id for review in page.reviews] == [UUID(int=3)]
     assert page.total == 3
     assert len(pending_index(runner)) == 3

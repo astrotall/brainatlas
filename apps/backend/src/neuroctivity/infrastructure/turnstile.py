@@ -6,9 +6,10 @@ from http import HTTPStatus
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
-from neuroctivity.application.errors import Dependency, DependencyUnavailableError, HumanCheckFailedError
+from neuroctivity.application.errors import HumanCheckFailedError, HumanCheckUnavailableError
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+SITEVERIFY_OPERATION = "siteverify"
 MAX_ERROR_CODES_LOGGED = 5
 TOKEN_ERROR_CODES = frozenset({"missing-input-response", "invalid-input-response", "timeout-or-duplicate"})
 TEST_SECRET_KEYS = frozenset(
@@ -39,9 +40,10 @@ class SiteverifyAnswer(BaseModel):
     hostname: str | None = None
 
 
-def unavailable(reason: Outcome, detail: str = "") -> DependencyUnavailableError:
-    logger.warning("turnstile_unavailable", extra={"reason": reason.value, "detail": detail})
-    return DependencyUnavailableError(Dependency.HUMAN_CHECK)
+def unavailable(
+    reason: Outcome, cause: str | None = None, detail: str | None = None
+) -> HumanCheckUnavailableError:
+    return HumanCheckUnavailableError(SITEVERIFY_OPERATION, reason.value, cause, detail)
 
 
 def rejected(reason: Outcome, codes: Collection[str] = ()) -> HumanCheckFailedError:
@@ -62,7 +64,7 @@ class TurnstileVerifier:
         if not answer.success:
             codes = set(answer.error_codes)
             if codes - TOKEN_ERROR_CODES:
-                raise unavailable(Outcome.PROVIDER_ERROR, ",".join(sorted(codes))[:64])
+                raise unavailable(Outcome.PROVIDER_ERROR, detail=",".join(sorted(codes))[:64])
             raise rejected(Outcome.REJECTED_BY_PROVIDER, codes)
         if self._hostnames and answer.hostname not in self._hostnames:
             raise rejected(Outcome.HOSTNAME)
@@ -75,8 +77,8 @@ class TurnstileVerifier:
         except httpx.HTTPError as error:
             raise unavailable(Outcome.TRANSPORT_ERROR, type(error).__name__) from None
         if response.status_code != HTTPStatus.OK:
-            raise unavailable(Outcome.HTTP_STATUS, str(response.status_code))
+            raise unavailable(Outcome.HTTP_STATUS, detail=str(response.status_code))
         try:
             return SiteverifyAnswer.model_validate_json(response.content)
-        except ValidationError:
-            raise unavailable(Outcome.MALFORMED_ANSWER) from None
+        except ValidationError as error:
+            raise unavailable(Outcome.MALFORMED_ANSWER, type(error).__name__) from None

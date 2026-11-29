@@ -19,6 +19,7 @@ LOGGED_FIELDS = (
     "window",
     "limit",
     "shown",
+    "count",
     "variables",
 )
 
