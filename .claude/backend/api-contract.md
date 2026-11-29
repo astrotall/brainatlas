@@ -358,6 +358,13 @@ and private-use characters, as Python's `str.isprintable()` defines them. `limit
 | the canonical-query `308`    | `no-store`                                                                |
 | everything else, every error | `no-store`                                                                |
 
+These are the headers the function sends. Vercel's CDN consumes the shared-cache directives and
+forwards only `Cache-Control: public` to the browser (observed in production with Vercel
+Services), so a browser does not cache the list or the stats by itself and every page load asks the
+CDN. The CDN does cache `GET`: `x-vercel-cache: HIT` with an `age` that grows up to `s-maxage`.
+A `HEAD` request is not served from that cache (`MISS`, `age: 0`), so check caching with `GET`
+(`curl -s -o /dev/null -D -`), not `curl -I`.
+
 The lifetimes (BRA-28) follow from how often the data changes and from the Redis budget:
 
 - **Freshness.** A review approved now is visible to every visitor within **`s-maxage` +
