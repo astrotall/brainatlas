@@ -116,7 +116,7 @@ no-store`. A sweep of client queries through every rewrite shape proves only the
   form, or the per-segment form dropped.
 - Canonical query (BRA-26, `tests/transport/test_canonical_query.py`): every case of the table in
   `api-contract.md` → "Canonical query form": percent-encoding of names and values in both hex
-  cases, order, the explicit default, empty segments, `GET` and `HEAD`, through the direct, Vercel
+  cases, empty segments, `GET` and `HEAD`, through the direct, Vercel
   and `next start` shapes, each `308` with the exact `Location`, `no-store`, an empty body and no
   store read; letter case, duplicates, unknown and reserved leftovers, empty and invalid values,
   each still `422` without `Location`; a double-encoded value (`r%2575`) is decoded once and
@@ -124,10 +124,25 @@ no-store`. A sweep of client queries through every rewrite shape proves only the
   never a redirect, so a canonical URL cannot redirect to itself. Two property sweeps: random renderings of valid requests
   each reach exactly their own canonical URL, which answers `200` with no further redirect; and
   over generated junk, only canonical URLs ever get a cacheable answer. The tests must keep killing
-  these mutants: keep the explicit default, put `limit` first, invert the comparison, compare the
-  decoded query instead of the raw one, `307` instead of `308`, drop `/api` from `Location`, skip
-  the stats redirect, let the redirect be cached, run it before the duplicate check, zero-pad the
-  limit, redirect stats before the unknown-parameter `422`.
+  these mutants: invert the comparison, compare the decoded query instead of the raw one, `307`
+  instead of `308`, drop `/api` from `Location`, skip the stats redirect, let the redirect be
+  cached, run it before the duplicate check, redirect stats before the unknown-parameter `422`.
+- Cache keys (BRA-31, `test_canonical_query.py`, `test_command_costs.py`): every `limit` form that
+  was `200` or `308` (values 1–100 in both languages, reordered, encoded, with empty segments) is
+  `422 unknown_field`, `no-store`, without `Location` and without a store read, for `GET` and
+  `HEAD` through every rewrite shape; through the counting runner `limit` 0–101 in both languages costs 0
+  commands and each of the two canonical URLs costs 2. Two census sweeps over generated junk,
+  former limits and renderings: exactly two URLs get a cacheable list answer, exactly one a
+  cacheable stats answer. The list always holds the 50 newest (60 approved → 50, 49 → 49; 300 →
+  50 for 2 commands), and a store answering more than the page is a `500`, never cached. The path
+  variants of "Cache keys" in the engineering guide that are `404` (trailing slash, case, double
+  slash, dot segments raw and encoded, path parameters, forwarded variants) are pinned on the
+  ASGI scope for `GET` and `HEAD`; the known `200` gaps of BRA-33 are deliberately not pinned. A
+  cacheable answer carries no `Vary` and is the same whatever `Origin`, `Accept-Language`,
+  `Cookie` or `Accept-Encoding` says. The tests must keep killing these mutants: `extra="ignore"`
+  on the list query, `limit` accepted and ignored, page size 49 or 51, `limit=50` redirected
+  (`308`), an explicit `limit` in the canonical form, the use case bypassing the page size, the
+  published `maxItems` dropped, `redirect_slashes=True`.
 - The local proxy exists only for `next dev` with `NODE_ENV=development`; every other phase and
   `NODE_ENV` pair yields the deployed rewrites and identical headers (`api-rewrites.test.ts`).
 

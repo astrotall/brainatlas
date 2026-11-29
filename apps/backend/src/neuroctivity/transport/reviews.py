@@ -1,4 +1,3 @@
-import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from neuroctivity.domain.review import (
     MAX_TEXT_LENGTH,
     MIN_RATING,
     MIN_TEXT_LENGTH,
+    REVIEW_PAGE_SIZE,
     Language,
     PublishedReview,
     ReviewStatus,
@@ -34,12 +34,8 @@ from neuroctivity.transport.tags import Tag
 
 REVIEWS_PATH = "/reviews"
 REVIEW_ENDPOINTS_STATE = "review_endpoints"
-MIN_LIMIT = 1
-MAX_LIMIT = 100
-DEFAULT_LIMIT = 50
 MIN_TOKEN_LENGTH = 1
 MAX_TOKEN_LENGTH = 2048
-CANONICAL_INTEGER = re.compile(r"[1-9][0-9]{0,8}")
 LIST_CACHE_CONTROL = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 VERCEL_FORWARDED_FOR = "x-vercel-forwarded-for"
 TEXT_DESCRIPTION = (
@@ -77,13 +73,6 @@ def normalize_text_input(value: object) -> object:
 def reject_links(value: str) -> str:
     if contains_link(value):
         raise PydanticCustomError(FieldReason.LINKS_NOT_ALLOWED.value, "Links are not allowed")
-    return value
-
-
-def require_canonical_integer(value: object) -> object:
-    if isinstance(value, str) and not CANONICAL_INTEGER.fullmatch(value):
-        message = "expected a plain decimal integer"
-        raise ValueError(message)
     return value
 
 
@@ -139,16 +128,19 @@ class Review(BaseModel):
 class ReviewList(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    items: Annotated[list[Review], Field(description="Approved reviews only, newest first")]
+    items: Annotated[
+        list[Review],
+        Field(
+            max_length=REVIEW_PAGE_SIZE,
+            description=f"Approved reviews only, newest first, at most {REVIEW_PAGE_SIZE}",
+        ),
+    ]
 
 
 class ReviewListQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     lang: Language
-    limit: Annotated[int, Field(ge=MIN_LIMIT, le=MAX_LIMIT), BeforeValidator(require_canonical_integer)] = (
-        DEFAULT_LIMIT
-    )
 
 
 def reject_repeated_query_parameters(request: Request) -> None:
@@ -161,10 +153,7 @@ def reject_repeated_query_parameters(request: Request) -> None:
 
 
 def canonical_list_query(query: ReviewListQuery) -> str:
-    parameters = [("lang", query.lang.value)]
-    if query.limit != DEFAULT_LIMIT:
-        parameters.append(("limit", str(query.limit)))
-    return canonical_query(parameters)
+    return canonical_query([("lang", query.lang.value)])
 
 
 def canonical_review_list_query(
@@ -201,7 +190,7 @@ async def list_reviews(
 ) -> ReviewList:
     if endpoints.listing is None:
         raise DependencyUnavailableError(Dependency.CONFIGURATION)
-    reviews = await endpoints.listing(query.lang, query.limit)
+    reviews = await endpoints.listing(query.lang)
     response.headers["Cache-Control"] = LIST_CACHE_CONTROL
     return ReviewList(items=[Review.of(review) for review in reviews])
 

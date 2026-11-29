@@ -208,10 +208,11 @@
         "additionalProperties": false,
         "properties": {
           "items": {
-            "description": "Approved reviews only, newest first",
+            "description": "Approved reviews only, newest first, at most 50",
             "items": {
               "$ref": "#/components/schemas/Review"
             },
+            "maxItems": 50,
             "title": "Items",
             "type": "array"
           }
@@ -301,18 +302,6 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Language"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
             }
           }
         ],

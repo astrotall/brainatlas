@@ -166,7 +166,7 @@ export interface components {
         ReviewList: {
             /**
              * Items
-             * @description Approved reviews only, newest first
+             * @description Approved reviews only, newest first, at most 50
              */
             items: components["schemas"]["Review"][];
         };
@@ -230,7 +230,6 @@ export interface operations {
         parameters: {
             query: {
                 lang: components["schemas"]["Language"];
-                limit?: number;
             };
             header?: never;
             path?: never;

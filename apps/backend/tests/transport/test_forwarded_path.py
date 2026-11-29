@@ -99,7 +99,7 @@ def test_restores_the_path_when_the_function_sees_the_rewrite_destination(
     ("url", "status"),
     [
         ("/api/index?__path=reviews&lang=ru", HTTPStatus.OK),
-        ("/api/index?lang=ru&limit=5&__path=reviews", HTTPStatus.OK),
+        ("/api/index?lang=en&__path=reviews", HTTPStatus.OK),
         ("/api/index?__path=stats", HTTPStatus.OK),
         ("/api/index?__path=openapi.json", HTTPStatus.OK),
     ],
@@ -165,7 +165,7 @@ def test_strips_the_parameters_naming_the_path_the_function_already_sees(
 
 VERCEL_FORWARDED = [
     ("/api/index?__path=reviews&__api_path=reviews&lang=ru", HTTPStatus.OK),
-    ("/api/index?__path=reviews&__api_path=reviews&lang=ru&limit=5", HTTPStatus.OK),
+    ("/api/index?__path=reviews&__api_path=reviews&lang=en", HTTPStatus.OK),
     ("/api/index?__path=health&__api_path=health", HTTPStatus.OK),
     ("/api/index?__path=stats&__api_path=stats", HTTPStatus.OK),
     ("/api/index?__path=openapi.json&__api_path=openapi.json", HTTPStatus.OK),
@@ -190,7 +190,7 @@ def test_strips_the_parameters_vercel_adds_for_the_rewrite(
         ("/api/index?__path=stats&__api_path=stats", STATS_CACHE),
         ("/api/index?__path=reviews&__api_path=reviews&lang=ru", REVIEWS_CACHE),
         ("/api/index?__path=stats", STATS_CACHE),
-        ("/api/index?lang=ru&limit=5&__path=reviews", REVIEWS_CACHE),
+        ("/api/index?lang=en&__path=reviews", REVIEWS_CACHE),
     ],
 )
 def test_head_through_the_rewrite_matches_get(client: TestClient, url: str, cache: str) -> None:
@@ -382,7 +382,7 @@ CLIENT_SEGMENTS = [
     "lang=ru",
     "x=1",
 ]
-DEFINED_QUERIES = {"stats": [""], "reviews": ["lang=ru", "lang=en", "lang=ru&limit=5"]}
+DEFINED_QUERIES = {"stats": [""], "reviews": ["lang=ru", "lang=en"]}
 REWRITE_SHAPES = [
     "/api/index?__path={name}&__api_path={name}&{client}",
     "/api/{name}?__path={name}&__api_path={name}&{client}",

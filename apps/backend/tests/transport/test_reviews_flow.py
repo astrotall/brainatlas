@@ -14,7 +14,7 @@ from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.infrastructure.memory import MemoryReviewStore
 from neuroctivity.main import create_app
 from neuroctivity.transport.reviews import ReviewEndpoints, peer_client_address
-from tests.fakes import CLIENT_ADDRESS, Harness
+from tests.fakes import CLIENT_ADDRESS, Harness, pending_review
 from tests.logs import logged_text
 from tests.transport.openapi import assert_documented, assert_error, field_reasons
 
@@ -228,3 +228,20 @@ def test_a_store_outage_on_the_list_is_503_and_never_cached() -> None:
     response = TestClient(create_app(Settings(), endpoints)).get(LIST_URL)
 
     assert_error(response, HTTPStatus.SERVICE_UNAVAILABLE, "service_unavailable")
+
+
+class OversizedStore(MemoryReviewStore):
+    async def list_approved(self, limit: int) -> list[StoredReview]:
+        return [
+            replace(pending_review(number), status=ReviewStatus.APPROVED) for number in range(1, limit + 2)
+        ]
+
+
+def test_a_store_answer_longer_than_the_page_is_a_500_and_never_cached() -> None:
+    endpoints = replace(Harness().endpoints(), listing=ListReviews(OversizedStore()))
+    client = TestClient(create_app(Settings(), endpoints), raise_server_exceptions=False)
+
+    response = client.get(LIST_URL)
+
+    assert_error(response, HTTPStatus.INTERNAL_SERVER_ERROR, "internal")
+    assert response.headers["cache-control"] == "no-store"
