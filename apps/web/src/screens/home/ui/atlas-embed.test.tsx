@@ -43,6 +43,7 @@ describe('AtlasEmbed', () => {
 
     expect(frame()).toHaveAttribute('src', ATLAS_EMBED_URL);
     expect(frame()).toHaveAttribute('allow', 'fullscreen');
+    expect(frame()).toHaveClass('scheme-normal', 'bg-transparent');
     expect(screen.queryByAltText(t('hero.atlasPreviewAlt'))).toBeNull();
     expect(screen.getByRole('link', { name: t('hero.openFullAtlas') })).toHaveAttribute(
       'href',
