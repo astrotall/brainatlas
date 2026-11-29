@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cleanup();
   delete window.turnstile;
   remove.mockClear();
   await i18n.changeLanguage(DEFAULT_LOCALE);
