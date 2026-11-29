@@ -86,3 +86,9 @@ export const LIBRARY_GROUPS = [
 export const REVIEWS_SHOWN = 12;
 
 export const REVIEW_SKELETONS = 3;
+
+export const ATLAS_CANVAS_ID = 'brain3d';
+
+export const ATLAS_EMBED_TIMEOUT_MS = 10_000;
+
+export const ATLAS_PREVIEW_SIZE = { width: 880, height: 632 } as const;

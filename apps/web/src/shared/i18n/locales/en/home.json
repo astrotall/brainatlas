@@ -8,7 +8,10 @@
     "lead": "Learn about neurons, the senses, memory, sleep and movement through clear explanations, an interactive atlas and scientific sources.",
     "start": "Start learning →",
     "openAtlas": "Open the 3D atlas",
-    "openBook": "Open the workbook"
+    "openBook": "Open the workbook",
+    "atlasFrameTitle": "Interactive translucent 3D brain model",
+    "atlasPreviewAlt": "Translucent 3D brain model: the cortex and deep structures",
+    "openFullAtlas": "Open full atlas ↗"
   },
   "map": {
     "title": "Build a map of knowledge, from a single cell to the whole brain",
