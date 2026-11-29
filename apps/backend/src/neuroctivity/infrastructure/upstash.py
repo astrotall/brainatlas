@@ -1,6 +1,5 @@
 import asyncio
 import json
-import logging
 from collections.abc import Awaitable, Callable, Sequence
 
 import httpx
@@ -9,8 +8,6 @@ from upstash_redis.errors import UpstashError
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError, StoreUnreachableError
 from neuroctivity.infrastructure.redis_scripts import Script
-
-logger = logging.getLogger(__name__)
 
 REDIS_FAILURES = (
     UpstashError,
@@ -57,7 +54,7 @@ class BoundedScriptRunner:
             async with asyncio.timeout(self._timeout_seconds):
                 return await self._evaluate(script.source, list(keys), list(args))
         except REDIS_FAILURES as error:
-            logger.warning("redis_unavailable", extra={"script": script.name, "error": type(error).__name__})
+            cause = type(error).__name__
             if is_unreachable(error):
-                raise StoreUnreachableError from None
-            raise DependencyUnavailableError(Dependency.STORE) from None
+                raise StoreUnreachableError(script.name, cause) from None
+            raise DependencyUnavailableError(Dependency.STORE, script.name, cause) from None

@@ -415,6 +415,9 @@ NOT_FOUND_PATHS = {
     "path-parameter": b"/api/{name};x=1",
     "encoded-path-parameter": b"/api/{name}%3Bx=1",
     "empty-path-parameter": b"/api/{name};",
+    "encoded-non-ascii-suffix": b"/api/{name}%D1%84",
+    "encoded-non-ascii-segment": b"/api/%D1%84/{name}",
+    "encoded-non-ascii-name": b"/api/%D1%84%D0%BE",
 }
 CACHED_QUERIES = {"reviews": b"?lang=ru", "stats": b""}
 NOT_FOUND_TARGETS = [
@@ -455,6 +458,9 @@ def test_a_path_variant_of_a_cached_endpoint_is_a_404_that_is_never_cached(
         "x/../{name}",
         "{name}.",
         "{name};x=1",
+        "{name}%D1%84",
+        "%D1%84/{name}",
+        "{name}ф",
     ],
 )
 def test_a_forwarded_path_variant_of_a_cached_endpoint_is_a_404_that_is_never_cached(

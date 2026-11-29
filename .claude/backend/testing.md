@@ -1,6 +1,6 @@
 # Backend testing guide
 
-How to test the API in `backend/`. It prescribes _what_ to test and _what not to_; the runner is
+How to test the API in `apps/backend/`. It prescribes _what_ to test and _what not to_; the runner is
 pytest with coverage, run through `make test` and `make coverage-gate`.
 
 ## The one principle: test the boundaries, not the happy path
@@ -86,6 +86,28 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - Unknown or extra fields are rejected; so is an unknown or repeated query parameter.
 - A body over 16 KiB, a body that is not JSON, a non-JSON content type and an absent body each
   yield `422 validation_failed` with a `body` field, never a 500.
+- Strict JSON (BRA-20, `tests/transport/test_request_parsing.py`): UTF-16 / UTF-32 in every byte
+  order, a UTF-8 BOM (also doubled), Latin-1 and CP1251 bodies, and a repeated key (different or
+  equal values, spelled with an escape, the last field, an unknown field, nested, inside an array)
+  are each `422` on `body` with no Turnstile call and nothing stored; a BOM inside a string value
+  and keys that differ only in case are not refused; the visit counter still ignores its body.
+- An oversized body on an unknown path is `404`, with a wrong method `405` with the exact `Allow`;
+  on a known route it is still `422 too_long`. `LimitBodySize` hands an unrouted request on without
+  reading the body.
+- Echoed unknown names (query and body): each unprintable class (C0, DEL, C1, bidi, zero-width,
+  BOM, line and paragraph separators, private use, no-break space, tag characters) becomes U+FFFD;
+  Cyrillic, emoji and the space are kept; the name is still cut to 64 (cutting before or after the
+  replacement is the same, one code point for one); a lone surrogate is never a `500`; a seeded
+  sweep of random code points only ever echoes printable names.
+- Parser limits: 8,000 nested arrays, an integer past Python's digit limit, `NaN` / `Infinity` and a
+  UTF-16 body declared with `charset=utf-16` are each a `422`, never a `500`; the forwarded shapes of
+  `/api/reviews` keep its size limit.
+- **Mutation checks for BRA-20** (run by hand, every one must turn a test red): the strict route
+  not installed; repeated keys allowed; no `object_pairs_hook`; decoding with `errors="replace"`
+  or as `utf-8-sig`; `json.loads` on the bytes; the route check always true, always false, or
+  accepting a partial (method) match; names not sanitised, sanitised but not cut, only ASCII
+  controls replaced, whitespace kept, non-ASCII replaced too, unprintable characters dropped
+  instead of replaced. Cutting before or after the replacement is an equivalent mutant.
 - No validation error echoes the submitted value.
 - Bad input yields `422 validation_failed` in the documented error envelope, never a 500.
 
@@ -136,8 +158,8 @@ no-store`. A sweep of client queries through every rewrite shape proves only the
   cacheable stats answer. The list always holds the 50 newest (60 approved → 50, 49 → 49; 300 →
   50 for 2 commands), and a store answering more than the page is a `500`, never cached. The path
   variants of "Cache keys" in the engineering guide that are `404` (trailing slash, case, double
-  slash, dot segments raw and encoded, path parameters, forwarded variants) are pinned on the
-  ASGI scope for `GET` and `HEAD`; the known `200` gaps of BRA-33 are deliberately not pinned. A
+  slash, dot segments raw and encoded, path parameters, encoded non-ASCII paths, forwarded
+  variants) are pinned on the ASGI scope for `GET` and `HEAD`; the known `200` gaps of BRA-33 are deliberately not pinned. A
   cacheable answer carries no `Vary` and is the same whatever `Origin`, `Accept-Language`,
   `Cookie` or `Accept-Encoding` says. The tests must keep killing these mutants: `extra="ignore"`
   on the list query, `limit` accepted and ignored, page size 49 or 51, `limit=50` redirected
@@ -217,6 +239,19 @@ so every test goes through both:
   edited → the approval still stands; a failing bot never changes the visitor's `202`.
 - **`/pending`:** oldest first, at most 10, the full count reported, decided reviews excluded, the
   5 s budget checked after each card (so at least one card is sent).
+- **Orphan pending ids (BRA-23, `test_redis_store.py`):** an id without its hash, first, middle,
+  last, several or all, is removed from the index and not counted, and the next read is identical;
+  only the page read is cleaned, orphans beyond it stay counted until read; a damaged hash and a
+  decided status in the index are kept and counted; no key but the pending index changes. Cost
+  (`test_command_costs.py`): `3 + k`, plus 1 per orphan removed, and the next read is back to `3 + k`.
+- **Identical translation (BRA-23):** the original exactly, in another case, with invisible
+  characters and surrounding whitespace, with tabs for spaces → `SAME_AS_ORIGINAL`, still pending,
+  card untouched, and the same prompt then accepts a real translation. A review of emoji, digits or
+  symbols alone can keep its text; one character more or less, or extra words, is a translation.
+  Domain: casefold (`ß` / `SS`), NFC against NFD and CJK count as identical; inner double spaces do
+  not.
+- **Interrupted update (BRA-23, accepted):** an update whose use case raised an unexpected error is
+  dropped as a duplicate when Telegram retries it: no store or chat call, logged `duplicate`.
 - **Logs:** no token (assert with DEBUG logging, `httpx` included), no webhook secret, no Telegram
   error description, no review text, no translation, no moderator message.
 - **Mutation checks** (run by hand, every one must turn a test red): secret check always true;
@@ -225,7 +260,12 @@ so every test goes through both:
   original language; the translation logged; the minimum lowered to 1; the text rules skipped;
   `>=` → `>` in the budget; the webhook body limit dropped; a rejected card repeating the text;
   `httpx` logs left at INFO; "not modified" tolerated on every method; the prompt key without the
-  chat; the lookup→approve race reported as approved.
+  chat; the lookup→approve race reported as approved. For BRA-23 also: the identical check skipped,
+  refused but approved anyway, or answered with another notice; the texts compared without
+  normalization, case-sensitively, with `lower()` instead of `casefold()`, or as a substring; the
+  letter condition dropped, inverted or requiring all letters; the orphan never removed, still
+  counted, still listed (killed by "no `review_record_skipped` for an orphan"), its hash deleted
+  instead of its index entry, a damaged hash removed too, or the whole index scanned.
 
 ### Visit counter (BRA-8)
 
@@ -257,7 +297,8 @@ scripts on real Upstash.
   `BoundedScriptRunner` and Redis adapters, the plan-limit reply (exact and with Upstash's
   `Limit: …, Usage: …` suffix), the daily-limit reply, a connection error, a read timeout, an
   `OSError`, a non-JSON body and the 2 s timeout → `POST /api/visit` is `204`, `no-store`, after
-  **one** call, logged `redis_unavailable` + `visit_not_recorded` and never the reply text. Every
+  **one** call, logged once as `visit_not_recorded` with `operation` and `error` and never the
+  reply text. Every
   other Redis reply (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`, a decoding error, the quota
   text without its `ERR` prefix), a `KeyError` / `TypeError` from the client and an answer of the
   wrong shape → still `503`; a programming error → `500`. At the plan limit the stats, the list and
@@ -295,6 +336,33 @@ scripts on real Upstash.
   design: `math.floor` dropped from the visitor part (the request part is always below 2³², so
   `V + r/2³² ≥ C` exactly when `V ≥ C`) and `TimeoutError` dropped from the unreachable failures
   (it is an `OSError`).
+
+### Logging (BRA-22)
+
+- `tests/infrastructure/test_logs.py`: `LOG_LEVEL` default `warning`, any case accepted, a
+  malformed value fails without echoing it; one handler however often the app is created, root and
+  third-party loggers untouched; WARNING and above on stderr, the rest on stdout; records below the
+  level dropped; one JSON line with only listed fields; an unlisted field, a `%s` argument and an
+  exception message never written; newlines, U+2028, NUL, bidi and emoji stay on one ASCII line; a
+  value JSON cannot encode is written as text; a closed stream is reported by `logging`, never
+  raised. The allowlist test parses `src` and requires the logged keys and `LOGGED_FIELDS` to be
+  equal.
+- `tests/test_log_privacy.py`: through the real handler, the IP, `User-Agent`, client secret,
+  review text, token, translation, webhook secret, Redis replies and exception messages never reach
+  stdout or stderr, also JSON-escaped; a failed visit and every other Redis failure write exactly
+  one line with `operation` and `error`.
+- `conftest.py` sets `LOG_LEVEL=debug` for every test, so the DEBUG privacy assertions elsewhere
+  see everything, and restores the package logger after each test.
+- **Mutation checks** (run by hand, every one must turn a test red): the runner logging again; the
+  detail dropped from either failure kind; `visit_not_recorded`, `service_unavailable` or
+  `moderation_store_unavailable` without their fields; `log_fields` keeping empty values or
+  renaming a key; the allowlist bypassed; the message interpolated; the exception message written,
+  its type or its frames dropped; `ensure_ascii` off; `default=str` dropped; every level on stderr,
+  or WARNING on stdout; a stream `ValueError` not handled; the level ignored; a handler added per
+  app; the handler on the root logger; no formatter; the default level changed; the level read
+  case-sensitively; `configure_logging` not called, or called after the wiring; `unhandled_error`
+  without its type; an unlisted key logged directly or through `**kwargs`; a listed key nobody
+  logs.
 
 ### Privacy and output safety
 

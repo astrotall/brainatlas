@@ -27,11 +27,20 @@ class RateLimitedError(ApplicationError):
 
 
 class DependencyUnavailableError(ApplicationError):
-    def __init__(self, dependency: Dependency) -> None:
+    def __init__(
+        self, dependency: Dependency, operation: str | None = None, cause: str | None = None
+    ) -> None:
         super().__init__(dependency.value)
         self.dependency = dependency
+        self.operation = operation
+        self.cause = cause
+
+    @property
+    def log_fields(self) -> dict[str, str]:
+        fields = {"operation": self.operation, "error": self.cause}
+        return {name: value for name, value in fields.items() if value is not None}
 
 
 class StoreUnreachableError(DependencyUnavailableError):
-    def __init__(self) -> None:
-        super().__init__(Dependency.STORE)
+    def __init__(self, operation: str | None = None, cause: str | None = None) -> None:
+        super().__init__(Dependency.STORE, operation, cause)

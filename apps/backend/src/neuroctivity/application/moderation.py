@@ -22,6 +22,7 @@ from neuroctivity.domain.review import (
     ReviewStatus,
     RuleViolation,
     StoredReview,
+    is_untranslated,
     other_language,
     validated_translation,
 )
@@ -154,8 +155,10 @@ class Moderate:
                 logger.info("telegram_update_ignored", extra={"reason": "duplicate"})
                 return
             await self._dispatch(update)
-        except DependencyUnavailableError:
-            logger.warning("moderation_store_unavailable", extra={"update_id": update.update_id})
+        except DependencyUnavailableError as error:
+            logger.warning(
+                "moderation_store_unavailable", extra={"update_id": update.update_id, **error.log_fields}
+            )
             await self._tell(update.chat_id, Notice.TEMPORARY_ERROR, None)
         except NotificationFailedError:
             logger.warning("moderator_chat_failed", extra={"update_id": update.update_id})
@@ -230,6 +233,9 @@ class Moderate:
             translation = validated_translation(message.text)
         except ReviewRuleError as error:
             await self._reply(message, VIOLATION_NOTICES[error.violation])
+            return
+        if is_untranslated(translation, found.text):
+            await self._reply(message, Notice.SAME_AS_ORIGINAL)
             return
         previous = await self._ports.store.approve(found.id, other_language(found.lang), translation)
         if previous is not ReviewStatus.PENDING:

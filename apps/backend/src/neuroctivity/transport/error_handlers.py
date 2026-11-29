@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 from starlette.routing import compile_path
 
 from neuroctivity.application.errors import (
+    Dependency,
     DependencyUnavailableError,
     HumanCheckFailedError,
     RateLimitedError,
@@ -30,6 +31,7 @@ from neuroctivity.transport.errors import (
 
 MAX_FIELD_ERRORS = 20
 MAX_FIELD_NAME_LENGTH = 64
+UNPRINTABLE_REPLACEMENT = "\ufffd"
 BODY_FIELD = "body"
 METHOD_SEPARATOR = ", "
 
@@ -46,11 +48,15 @@ REASONS_BY_ERROR_TYPE: Mapping[str, FieldReason] = {
 }
 
 
+def printable(name: str) -> str:
+    return "".join(char if char.isprintable() else UNPRINTABLE_REPLACEMENT for char in name)
+
+
 def field_name(location: Sequence[object]) -> str:
     source, *parts = location
     if not parts or isinstance(parts[0], int):
         return str(source)
-    return ".".join(str(part) for part in parts)[:MAX_FIELD_NAME_LENGTH]
+    return printable(".".join(str(part) for part in parts)[:MAX_FIELD_NAME_LENGTH])
 
 
 def to_field_error(kind: str, location: Sequence[object]) -> FieldError:
@@ -110,8 +116,11 @@ def handle_rate_limited(_request: Request, error: Exception) -> JSONResponse:
 
 
 def handle_unavailable(_request: Request, error: Exception) -> JSONResponse:
-    dependency = error.dependency.value if isinstance(error, DependencyUnavailableError) else "client_address"
-    logger.warning("service_unavailable", extra={"dependency": dependency})
+    if isinstance(error, DependencyUnavailableError):
+        fields = {"dependency": error.dependency.value, **error.log_fields}
+    else:
+        fields = {"dependency": Dependency.CLIENT_ADDRESS.value}
+    logger.warning("service_unavailable", extra=fields)
     return error_response(ErrorCode.SERVICE_UNAVAILABLE)
 
 

@@ -1,4 +1,5 @@
 from neuroctivity.application.moderation import Command
+from neuroctivity.config import LogLevel
 from neuroctivity.domain.review import Language, ReviewStatus
 from neuroctivity.infrastructure.upstash import UpstashEvaluate
 from neuroctivity.transport.errors import FieldError
@@ -9,6 +10,8 @@ Language.RU
 Language.EN
 ReviewStatus.REJECTED
 Command.START
+LogLevel.DEBUG
+LogLevel.ERROR
 
 FieldError.field
 

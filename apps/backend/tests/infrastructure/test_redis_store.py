@@ -1,6 +1,8 @@
 import asyncio
+import logging
 from collections.abc import Sequence
 from dataclasses import replace
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
@@ -504,3 +506,75 @@ def test_stats_read_the_open_day_and_the_closed_sum() -> None:
 
     assert asyncio.run(RedisVisitCounter(runner, KEYS).counts("2026-11-28")) == VisitCounts(today=2, total=7)
     assert runner.calls == [("read_visit_stats", ["prod:visits:meta"], ["2026-11-28", "prod:visits:day:"])]
+
+
+def pending_number(number: int) -> StoredReview:
+    return replace(REVIEW, id=UUID(int=number), created_at=T0 + timedelta(minutes=number))
+
+
+def store_with_pending(count: int) -> tuple[FakeRedisRunner, RedisReviewStore]:
+    runner = FakeRedisRunner()
+    store = RedisReviewStore(runner, KEYS, TOMBSTONE_SECONDS)
+    for number in range(1, count + 1):
+        asyncio.run(store.add_pending(pending_number(number)))
+    return runner, store
+
+
+def pending_index(runner: FakeRedisRunner) -> list[str]:
+    return [as_text(member) for member in runner.redis.zrange(KEYS.index(ReviewStatus.PENDING), 0, -1)]
+
+
+@pytest.mark.parametrize("orphans", [[1], [2], [3], [1, 3], [1, 2, 3]])
+def test_an_orphan_pending_id_is_removed_and_no_longer_counted(
+    orphans: list[int], caplog: pytest.LogCaptureFixture
+) -> None:
+    runner, store = store_with_pending(3)
+    for number in orphans:
+        runner.redis.delete(KEYS.review(UUID(int=number)))
+
+    with caplog.at_level(logging.DEBUG):
+        page = asyncio.run(store.list_pending(10))
+
+    assert [record.message for record in caplog.records if record.name.startswith("neuroctivity")] == []
+
+    kept = [UUID(int=number) for number in (1, 2, 3) if number not in orphans]
+    assert [review.id for review in page.reviews] == kept
+    assert page.total == len(kept)
+    assert pending_index(runner) == [str(review_id) for review_id in kept]
+    assert asyncio.run(store.list_pending(10)) == page
+
+
+def test_only_the_page_that_was_read_is_cleaned_and_the_rest_is_counted_until_read() -> None:
+    runner, store = store_with_pending(4)
+    for number in (1, 4):
+        runner.redis.delete(KEYS.review(UUID(int=number)))
+
+    first = asyncio.run(store.list_pending(2))
+    second = asyncio.run(store.list_pending(10))
+
+    assert ([review.id for review in first.reviews], first.total) == ([UUID(int=2)], 3)
+    assert ([review.id for review in second.reviews], second.total) == ([UUID(int=2), UUID(int=3)], 2)
+    assert pending_index(runner) == [str(UUID(int=2)), str(UUID(int=3))]
+
+
+def test_a_damaged_or_decided_record_in_the_pending_index_is_kept_not_removed() -> None:
+    runner, store = store_with_pending(3)
+    runner.redis.hset(KEYS.review(UUID(int=1)), "rating", "seven")
+    runner.redis.hset(KEYS.review(UUID(int=2)), "status", "rejected")
+
+    page = asyncio.run(store.list_pending(10))
+
+    assert [review.id for review in page.reviews] == [UUID(int=3)]
+    assert page.total == 3
+    assert len(pending_index(runner)) == 3
+    assert runner.redis.hget(KEYS.review(UUID(int=1)), "text") is not None
+
+
+def test_the_orphan_cleanup_touches_nothing_but_the_pending_index() -> None:
+    runner, store = store_with_pending(2)
+    runner.redis.delete(KEYS.review(UUID(int=1)))
+    before = {key: runner.redis.dump(key) for key in runner.redis.keys("*") if b"pending" not in key}
+
+    asyncio.run(store.list_pending(10))
+
+    assert {key: runner.redis.dump(key) for key in runner.redis.keys("*") if b"pending" not in key} == before

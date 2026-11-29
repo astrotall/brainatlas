@@ -40,7 +40,9 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 Every `GET` also answers `HEAD` with the same status and headers and an empty body. Any other
 path under `/api` is `404 not_found`; a known path with the wrong method is
 `405 method_not_allowed` with an `Allow` header listing the methods it accepts (`HEAD` included
-wherever `GET` is). Trailing slashes are not redirected: `/api/health/` is `404`.
+wherever `GET` is). Trailing slashes are not redirected: `/api/health/` is `404`. The path is
+matched before the body is read, so an unknown path or a wrong method is `404` / `405` whatever the
+size of the body (BRA-20).
 
 ## Reviews
 
@@ -97,10 +99,15 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
 | `lang`           | `ru` or `en`: the UI language at submit time, declared language of `text` |
 | `turnstileToken` | string, `1`–`2048` characters, from the Turnstile widget                  |
 
-- Content type `application/json` (a `charset` parameter and `+json` types are accepted). Any
+- Content type `application/json` (a `charset` parameter and `+json` types are accepted; the body
+  is read as UTF-8 whatever the `charset` says). Any
   other type is `422` with `fields: [{"field": "body", "reason": "invalid"}]`.
 - The body is at most **16 KiB**; a larger one is `422` with `reason: "too_long"` on `body`,
   before it is parsed.
+- The body is **UTF-8 without a byte order mark**, and **no key appears twice** in any object, at
+  any depth (BRA-20). UTF-16, UTF-32, a leading BOM, any other encoding and a repeated key (also one
+  spelled with escapes, `"\u0072ating"`) are `422` with `reason: "invalid"` on `body`, before
+  Turnstile. A repeated key is never resolved by taking one of the values.
 - Unknown fields are rejected (`reason: "unknown_field"`).
 - Length is counted in code points: `[...text].length` in JavaScript, not `text.length`. An emoji
   outside the BMP counts as one. The limits apply **after normalization**, and the stored text is
@@ -311,7 +318,11 @@ Every error, including `404`, `405`, validation, and unhandled exceptions, has o
 
 `fields` appears only on `validation_failed`, at most 20 entries. `field` is the request key the
 entry refers to (`rating`, `text`, `lang`, `turnstileToken`, `body` for the body as a
-whole, or the unknown key itself, truncated to 64 characters).
+whole, or the unknown key itself, truncated to 64 characters). In an echoed name every character
+that is not printable is replaced by U+FFFD `�` (BRA-20): control characters, format characters
+such as bidi overrides and zero-width characters, separators other than the plain space, surrogates
+and private-use characters, as Python's `str.isprintable()` defines them. `limit%00` is echoed as
+`limit�`. Letters of any script, digits, symbols, emoji and the space are echoed as sent.
 
 | Code                  | Status | When                                                            |
 | --------------------- | ------ | --------------------------------------------------------------- |
@@ -408,6 +419,10 @@ parameter: `422 validation_failed`, reason `unknown_field` (`invalid` when the n
 `no-store`. So `GET /api/stats?__path=x` or `?__api_path=x` cannot create a cacheable entry, and a
 client-sent `__path` cannot change the route. `/api/health` validates no query, so there it is
 `200` with `no-store`.
+
+The rewrite source does not match another letter case: `/API/reviews` never reaches the function
+and gets Next's HTML 404, not the error envelope (accepted in BRA-20; see `engineering-guide.md` →
+"Cache keys"). A client sends the lowercase paths of this file.
 
 Recorded local shapes (`next start`, pinned in `api-rewrites.test.ts`): Next **replaces** a
 client-sent `__path` with its own and **keeps** a client-sent `__api_path`

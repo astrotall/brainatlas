@@ -359,3 +359,24 @@ def test_one_address_could_spend_4621_commands_an_hour_with_the_legacy_script() 
         legacy_record(runner, recorded)
 
     assert busiest_hour_cost(record, runner) == [7 + 119 * 6 + 780 * 5, 2]
+
+
+@pytest.mark.parametrize(
+    ("pending_count", "orphans", "cost"), [(0, 0, 3), (3, 0, 6), (10, 0, 13), (3, 1, 7), (3, 3, 9)]
+)
+def test_pending_costs_three_plus_one_per_card_and_one_more_per_orphan_removed(
+    pending_count: int, orphans: int, cost: int
+) -> None:
+    runner = CountingRedisRunner()
+    store = store_for(runner)
+    for number in range(1, pending_count + 1):
+        asyncio.run(store.add_pending(pending(number)))
+    for number in range(1, orphans + 1):
+        runner.redis.delete(KEYS.review(UUID(int=number)))
+    runner.take()
+
+    page = asyncio.run(store.list_pending(10))
+    again = asyncio.run(store.list_pending(10))
+
+    assert page.total == again.total == pending_count - orphans
+    assert runner.take() == [("list_pending", cost), ("list_pending", cost - 2 * orphans)]

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -180,6 +181,87 @@ def test_a_translation_at_the_limits_is_accepted(text: str) -> None:
     approve_with(harness, text)
 
     assert approved_translation(harness) == {Language.EN: text}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        REVIEW.text,
+        REVIEW.text.upper(),
+        f"  {REVIEW.text}\u200b \n",
+        REVIEW.text.replace(" ", "\t"),
+    ],
+    ids=["exact", "other-case", "invisible-and-whitespace", "tabs-for-spaces"],
+)
+def test_a_translation_identical_to_the_original_is_refused_and_the_prompt_stays_usable(text: str) -> None:
+    harness = ModerationHarness()
+    harness.add(REVIEW)
+    harness.tap(Decision.APPROVE, REVIEW.id)
+    prompt = harness.last_prompt()
+
+    harness.reply(text, reply_to=prompt)
+
+    assert harness.chat.notices()[-1] is Notice.SAME_AS_ORIGINAL
+    assert harness.store.reviews[str(REVIEW.id)].status is ReviewStatus.PENDING
+    assert harness.chat.named("show_verdict") == []
+
+    harness.reply(TRANSLATION, reply_to=prompt)
+
+    assert approved_translation(harness) == {Language.EN: TRANSLATION}
+
+
+@pytest.mark.parametrize(
+    "original",
+    ["👍👍👍👍👍👍👍👍👍👍", "10/10 !!! 5+ 👍", "🧠🧠🧠🧠🧠 ★★★★★"],
+    ids=["emoji", "digits-and-symbols", "emoji-and-stars"],
+)
+def test_a_review_without_letters_can_keep_its_text_as_the_translation(original: str) -> None:
+    review = replace(REVIEW, text=original)
+    harness = ModerationHarness()
+    harness.add(review)
+
+    approve_with(harness, original, review)
+
+    assert approved_translation(harness) == {Language.EN: original}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [REVIEW.text[:-1], f"{REVIEW.text}!", f"{REVIEW.text} (translated)"],
+    ids=["one-character-shorter", "one-character-longer", "with-more"],
+)
+def test_a_translation_that_differs_from_the_original_by_anything_is_accepted(text: str) -> None:
+    harness = ModerationHarness()
+    harness.add(REVIEW)
+
+    approve_with(harness, text)
+
+    assert approved_translation(harness) == {Language.EN: text}
+
+
+class ExplodingStore(MemoryReviewStore):
+    async def reject(self, review_id: UUID) -> ReviewStatus | None:
+        del review_id
+        message = "killed mid-update"
+        raise RuntimeError(message)
+
+
+def test_an_update_that_failed_unexpectedly_is_not_processed_again_on_telegrams_retry(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harness = ModerationHarness(store_port=ExplodingStore())
+    harness.add(REVIEW)
+    tap = Tap(callback_id="c", card=CARD, data=decision_token(Decision.REJECT, REVIEW.id))
+
+    with pytest.raises(RuntimeError):
+        harness.run(tap, update_id=41)
+    harness.store_port = None
+    with caplog.at_level(logging.INFO):
+        harness.run(tap, update_id=41)
+
+    assert harness.store.reviews[str(REVIEW.id)].status is ReviewStatus.PENDING
+    assert harness.chat.calls == []
+    assert [vars(record).get("reason") for record in caplog.records] == ["duplicate"]
 
 
 def test_a_reply_without_text_asks_for_text_and_keeps_the_prompt() -> None:
@@ -442,7 +524,24 @@ def test_an_unavailable_store_tells_the_moderator_to_retry(event: Tap | Message)
 class UnavailableLedger:
     async def claim(self, update_id: int) -> bool:
         del update_id
-        raise DependencyUnavailableError(Dependency.STORE)
+        raise DependencyUnavailableError(Dependency.STORE, "claim_token", "ConnectError")
+
+
+def test_a_store_failure_is_one_warning_with_the_update_and_the_cause(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harness = ModerationHarness(ledger_port=UnavailableLedger())
+
+    with caplog.at_level(logging.DEBUG):
+        harness.tap(Decision.REJECT, REVIEW.id)
+
+    warnings = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert [record.message for record in warnings] == ["moderation_store_unavailable"]
+    assert {name: vars(warnings[0])[name] for name in ("operation", "error")} == {
+        "operation": "claim_token",
+        "error": "ConnectError",
+    }
+    assert isinstance(vars(warnings[0])["update_id"], int)
 
 
 def test_an_unavailable_update_ledger_tells_the_moderator_to_retry_and_does_nothing_else() -> None:

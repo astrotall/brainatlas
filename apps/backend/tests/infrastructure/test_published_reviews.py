@@ -439,6 +439,7 @@ WRITING_SCRIPTS = {
     "claim_token",
     "approve_review",
     "reject_review",
+    "list_pending",
     "record_visit",
     "remember_prompt",
 }

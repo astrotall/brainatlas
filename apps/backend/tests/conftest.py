@@ -1,12 +1,17 @@
+import logging
+from collections.abc import Iterator
+
 import pytest
 from fastapi.testclient import TestClient
 
 from neuroctivity.config import Settings
+from neuroctivity.infrastructure.logs import PACKAGE_LOGGER
 from neuroctivity.main import create_app
 from tests.fakes import CLIENT_ADDRESS, Harness
 
 SETTINGS_VARIABLES = (
     "API_DOCS_ENABLED",
+    "LOG_LEVEL",
     "VERCEL",
     "VERCEL_ENV",
     "STORAGE_BACKEND",
@@ -35,6 +40,16 @@ CLIENT_HEADERS = {"x-vercel-forwarded-for": CLIENT_ADDRESS}
 def isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in SETTINGS_VARIABLES:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("LOG_LEVEL", "debug")
+
+
+@pytest.fixture(autouse=True)
+def restored_package_logger() -> Iterator[None]:
+    logger = logging.getLogger(PACKAGE_LOGGER)
+    level, handlers = logger.level, list(logger.handlers)
+    yield
+    logger.setLevel(level)
+    logger.handlers[:] = handlers
 
 
 @pytest.fixture

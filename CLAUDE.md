@@ -67,7 +67,7 @@ Do not revisit these without an explicit instruction from the user.
 │   │   ├── src/                 Feature-Sliced Design: app, screens, widgets, features, entities, shared
 │   │   ├── public/              Published as-is at the site root (the registered files only)
 │   │   └── next.config.ts, eslint.config.ts, steiger.config.ts, tsconfig.json, vitest.config.ts
-│   └── api/                     @neuroctivity/backend — the Python API
+│   └── backend/                 @neuroctivity/backend — the Python API
 │       ├── api/index.py         One Python Vercel Function: `app = create_app()`
 │       ├── src/neuroctivity/    domain / application / infrastructure / transport, main.py
 │       ├── tests/

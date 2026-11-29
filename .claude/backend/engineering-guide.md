@@ -1,6 +1,6 @@
 # Backend engineering guide
 
-How the API in `backend/` is written. It prescribes structure, principles and practices; the
+How the API in `apps/backend/` is written. It prescribes structure, principles and practices; the
 companion files in this folder are normative where they are more specific:
 
 - [`api-contract.md`](api-contract.md) — the endpoints, shapes and error codes.
@@ -164,7 +164,11 @@ or Telegram.
 The system boundary is where trust changes. Validate hard there, trust freely inside.
 
 - **Inbound:** every body, query parameter and header is validated before any work starts.
-  Unknown fields are rejected. Text is trimmed before length checks. Bad input →
+  Unknown fields are rejected. A JSON body is parsed strictly (`transport/strict_json.py`, the
+  reviews router's `route_class`): UTF-8 only, no byte order mark, no repeated key (BRA-20); the
+  standard parser would guess UTF-16/32, accept a BOM and keep the last of two values. Unknown
+  names echoed in an error have every unprintable character replaced (`error_handlers.printable`).
+  Text is trimmed before length checks. Bad input →
   `422 validation`, never a 500.
 - **Turnstile first:** a write without a verified token is rejected before it touches Redis or
   the rate limiter's budget for valid requests.
@@ -186,6 +190,11 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   same normalization, at most 1000 code points, no links) except the minimum, which is **2**
   characters, because a short review can have a shorter translation. A translation that breaks a
   rule is refused and the moderator is asked again; the review stays pending.
+- A translation **identical to the original** is refused the same way, with its own notice
+  (`Notice.SAME_AS_ORIGINAL`, BRA-23): `is_untranslated` compares both texts after the shared
+  normalization and `casefold()`. It applies only when the original contains a letter: a review of
+  emoji, digits or symbols alone (`👍👍👍👍👍👍👍👍👍👍`, `10/10 !!!`) reads the same in both
+  languages, and refusing it would make it impossible to approve.
 
 ## The review lifecycle: a state machine
 
@@ -211,7 +220,8 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 - **Nothing removes or edits an approved review.** `approved` has no outgoing transition:
   `approve_review` and `reject_review` return the current status untouched when it is not
   `pending` (tested on the hash, both indexes and the projection), `create_review` refuses an
-  existing id, and no other script touches `review:*` or `reviews:*`
+  existing id, and no other script touches `review:*` or `reviews:*` except `list_pending`, which
+  removes from `reviews:pending` only an id that has no hash at all (BRA-23)
   (`test_the_scripts_that_write_are_exactly_the_reviewed_ones` lists the writing scripts). The
   public list reads a projection of approved reviews (`reviews:published`, see "Redis") that is
   only correct because of this. **Any future code that edits or removes an approved review**
@@ -241,13 +251,46 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    card is edited to the approved state (buttons removed) and the bot confirms. A reply to a prompt
    is always a translation, even when it starts with `/`; commands count only outside prompt
    replies. Text that is not a reply, a reply to something else or to an expired prompt, a
-   non-text reply, a second reply and a reply after a decision each get a short notice and change
-   nothing.
+   non-text reply, a second reply, a reply after a decision and a translation identical to the
+   original each get a short notice and change nothing.
 4. **Reject** runs `reject_review` and edits the card to "rejected" **without the review text**.
 5. **`/pending`** re-sends the 10 oldest pending reviews as fresh cards, then "N pending, M shown".
    It checks a 5 s budget after each card, so it always makes progress and stops before the
    function's time runs out. Old cards keep working: every tap reads the current state, and a tap
-   on a decided review clears that card's buttons.
+   on a decided review clears that card's buttons. An id in the pending index whose hash is gone (an
+   **orphan**: deleted by hand, or left by an interrupted older write) is removed from the index in
+   the same script and not counted (BRA-23), so the total is what can be shown. Only the page that
+   is read is checked; orphans further back are counted until a `/pending` reaches them. A damaged
+   or decided hash is kept and counted: it holds data, and deleting it is not the read path's call.
+
+**Known gap: copied cards keep the text (BRA-34, follow-up).** Each `/pending` sends a fresh copy
+of every pending card, and a card's message id is not stored. A reject edits only the card that was
+tapped, so the other copies keep the review text and their buttons. Impact is low: the text stays
+only in the moderator's own private chat, which already showed it, and a tap on a copy reads the
+current state and clears that copy. The design recorded in BRA-34: one live card per review
+(`tg:card:{review}` swapped with `SET … GET` whenever a card is sent, the previous copy edited to a
+stub without text or buttons, the key taken with `GETDEL` on a decision), about +2 commands per
+submit, per card re-sent and per decision.
+
+**Interrupted update: accepted, not fixed (BRA-23).** The `update_id` is claimed before the use
+case runs. If the function is killed mid-update (timeout, crash), Telegram retries the update and
+the retry is dropped as a duplicate; the moderator taps or replies again. The claim is not released
+on failure:
+
+- A killed function runs no more code, so it cannot release anything.
+- A failure the use case catches (Redis, Telegram) already answers `200` and tells the moderator to
+  retry, so Telegram does not resend it; releasing there would change nothing.
+- Releasing on an unexpected exception would make Telegram redeliver a deterministic bug until it
+  gives up, each time costing an invocation and Redis commands.
+- The only real fix is a two-phase claim (a short "in progress" claim, then the 24 h one after
+  success): +2 commands per update, and correct only if its TTL is longer than the function's
+  maximum duration and shorter than Telegram's first retry, neither of which is documented.
+
+The trade-off is double processing against a lost tap. Double processing would be harmless,
+because every action is guarded by the status machine (a second reject says "already rejected", a
+second approve tap sends another prompt). A lost tap costs the moderator one more tap, and the card
+keeps its buttons until a decision. Pinned by
+`test_an_update_that_failed_unexpectedly_is_not_processed_again_on_telegrams_retry`.
 
 **Webhook checks, in order** (`transport/telegram.py`): missing configuration → `503`; the
 `X-Telegram-Bot-Api-Secret-Token` header compared with `hmac.compare_digest` → a wrong or missing
@@ -329,7 +372,9 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 Outermost first: `ApplyResponseDefaults` (`Cache-Control: no-store` unless the route set one,
 `X-Content-Type-Options: nosniff`) → `AnswerHeadAsGet` → `ContainUnhandledErrors` →
 `RestoreForwardedPath` → `LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
-updates can carry a 4096-character message; rejects before parsing). HEAD runs the GET route
+updates can carry a 4096-character message; rejects before parsing). `LimitBodySize` applies only
+to a request that fully matches a route (path and method); any other request goes on with its body
+unread, so the router answers `404` / `405` as it would for a small body (BRA-20). HEAD runs the GET route
 and drops the body, so headers and status are identical.
 
 ## Resilience
@@ -369,6 +414,7 @@ Names only; `.env.example` lists them, values live in Vercel.
 | `STORAGE_BACKEND`                                                              | optional             | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                       |
 | `CLIENT_IP_SOURCE`                                                             | optional             | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                  |
 | `API_DOCS_ENABLED`                                                             | local only           | never set on Vercel                                                                                                  |
+| `LOG_LEVEL`                                                                    | optional             | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"             |
 | `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                |
 | `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                  |
 | `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderator's own user id (private chat with the bot)                                              |
@@ -400,8 +446,9 @@ month (https://upstash.com/pricing/redis); past it every command fails with
 `ERR max requests limit exceeded`, and previews share the same database. What each endpoint does
 then is in "Behaviour at the plan limit".
 
-`BoundedScriptRunner` sorts failures into two kinds, both logged as `redis_unavailable` with the
-exception type only:
+`BoundedScriptRunner` sorts failures into two kinds. It logs neither: both are raised carrying the
+script name and the exception type (`operation`, `cause`), and the one log line is written where
+the failure is handled (see "Logging"):
 
 - **unreachable** (`StoreUnreachableError`): a transport error, the 2 s timeout, a body that is not
   JSON, or an Upstash reply that **starts with** `ERR max requests limit exceeded` or
@@ -433,7 +480,8 @@ sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailab
   read one hash per review). If the projection is empty it builds it from `reviews:approved` and
   the hashes first, in the same script (see "Approved-list projection").
 - `approve_review` / `reject_review` act only on `pending` and return the status they found (empty
-  for a missing review); `list_pending` returns the count and the oldest ids with their hashes.
+  for a missing review); `list_pending` returns the count and the oldest ids with their hashes,
+  and removes any id of that page whose hash is missing (one `ZREM` each, BRA-23).
   `approve_review` reads the review with one `HMGET`, writes the hash and both indexes as before,
   and adds the review's member to `reviews:published`.
 - `acquire_windows` reads every window with one `MGET` and increments only if all have room, so a
@@ -532,6 +580,7 @@ before, never more.
 | approve (`approve_review`)                                   |               6 |                      8 |            8 |
 | approve on a settled or missing review                       |               2 |                      2 |            2 |
 | reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged |    unchanged |
+| `/pending`, each orphan id it removes (BRA-23)               |               — |                      — |       **+1** |
 | a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |    unchanged |
 | visit (`record_visit`), see "Visit counter"                  |        2–7 (+4) |              unchanged | **2–6 (+4)** |
 | stats (`read_visit_stats`)                                   |               3 |              unchanged |            3 |
@@ -659,7 +708,8 @@ ones go through the rewrite shape:
 | query spelled differently            | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                                             | `308` to canonical (BRA-26)                     | no                              |
 | unknown, removed or repeated param   | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=x`                                                      | `422` (BRA-26, BRA-27, BRA-31)                  | no                              |
 | trailing slash                       | `/api/reviews/`, `/api/stats//`                                                                      | `404` (`redirect_slashes=False`)                | no                              |
-| path case                            | `/api/Reviews`, `/API/stats`                                                                         | `404`                                           | no                              |
+| path case                            | `/api/Reviews`, `/API/stats`                                                                         | `404`; `/API/…` see below                       | no                              |
+| encoded non-ASCII path               | `/api/%D1%84`, `/api/reviews%D1%84`, `/api/index?__path=reviews%D1%84`                               | `404`                                           | no                              |
 | double slash                         | `//api/reviews`, `/api//stats`                                                                       | `404`                                           | no                              |
 | dot segments, raw or encoded         | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`                           | `404` at the function                           | no                              |
 | path parameter                       | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                                              | `404`                                           | no                              |
@@ -679,6 +729,18 @@ per region. A fix in the function would compare the raw path, but how Vercel's P
 fills `raw_path`, and which URL the function sees for a direct request, is not documented. A
 wrong guess would turn the canonical URLs into redirect loops, so it waits for a preview deploy.
 The tests pin the `404` rows, not these `200`s.
+
+**Accepted (BRA-20), not fixed:**
+
+- **`/API/…` in another case** never reaches the function: the rewrite source `/api/:__api_path*`
+  does not match it, so the edge answers Next's own HTML 404, not the error envelope. It costs no
+  function call and no Redis command, and it is not a cacheable API answer. Making it consistent
+  would mean a rewrite in `apps/web` (`routes.ts`), which is frontend; the function's own `404` for
+  `/api/Reviews` and `/API/stats` is pinned on the ASGI scope.
+- **A percent-encoded non-ASCII path** (`/api/%D1%84`) stays encoded after forwarding. No route
+  has a non-ASCII path, so every such spelling is a `404` (pinned, direct and forwarded). Decoding
+  it would live in `transport/forwarded_path.py`, which BRA-33 reworks after the Vercel deploy, so
+  it is left as it is.
 
 **Not verified** (Vercel-only): whether the CDN normalises encoding, dot segments, slashes or case
 before its cache lookup; whether `HEAD` shares the `GET` entry (at most a factor of 2 otherwise);
@@ -842,14 +904,14 @@ When Upstash is over the free plan, every command fails with `ERR max requests l
 (https://upstash.com/docs/redis/troubleshooting/max_requests_limit). The docs do not say whether
 the failed commands are billed or when the limit resets. Each endpoint then:
 
-| Endpoint                               | Answer                                                                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/visit`                      | **`204`, not counted** (fail-open), logged `redis_unavailable` + `visit_not_recorded`; one call, no retry. The same for a transport error or the 2 s timeout. |
-| `GET /api/reviews`                     | the CDN keeps serving the last list (`stale-if-error=604800`); with no cached entry, `503 service_unavailable`, `no-store`                                    |
-| `GET /api/stats`                       | the CDN keeps serving the last numbers (`stale-if-error=86400`); with no cached entry, `503`, `no-store`                                                      |
-| `POST /api/reviews`                    | `503` after Turnstile (fails closed)                                                                                                                          |
-| Telegram webhook                       | `200`; the moderator is told to try again                                                                                                                     |
-| `GET /api/health`, `/api/openapi.json` | unaffected (no Redis)                                                                                                                                         |
+| Endpoint                               | Answer                                                                                                                                                                       |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/visit`                      | **`204`, not counted** (fail-open), logged once as `visit_not_recorded` with `operation` and `error`; one call, no retry. The same for a transport error or the 2 s timeout. |
+| `GET /api/reviews`                     | the CDN keeps serving the last list (`stale-if-error=604800`); with no cached entry, `503 service_unavailable`, `no-store`                                                   |
+| `GET /api/stats`                       | the CDN keeps serving the last numbers (`stale-if-error=86400`); with no cached entry, `503`, `no-store`                                                                     |
+| `POST /api/reviews`                    | `503` after Turnstile (fails closed)                                                                                                                                         |
+| Telegram webhook                       | `200`; the moderator is told to try again                                                                                                                                    |
+| `GET /api/health`, `/api/openapi.json` | unaffected (no Redis)                                                                                                                                                        |
 
 The counter fails open because it is a vanity number the site never waits for, and failing open
 writes nothing, so it is not a way around a limit. It fails open **only** when the store is
@@ -872,6 +934,53 @@ and names a 500 as an example of an error; that it also covers a 503 is **not ve
   (https://upstash.com/docs/redis/howto/upgrade-database); whether the URL and token stay the same
   is not stated, so check `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel after
   upgrading. Previews share the database and its bill.
+
+## Logging (BRA-22)
+
+Configured once, in `create_app`, before the wiring writes its startup warnings
+(`infrastructure/logs.py` → `configure_logging`). Standard library only.
+
+- **Scope.** One handler on the `neuroctivity` logger, level from `LOG_LEVEL`. The root logger and
+  third-party loggers keep Python's defaults (`httpx` and `httpcore` stay raised to WARNING, because
+  their INFO lines carry the bot token in the URL). The package logger still propagates, so
+  pytest's `caplog` sees every record, and nothing is printed twice under uvicorn.
+- **Default `warning`.** Before BRA-22 Python's last-resort handler printed warnings only, as the
+  bare event name. The default keeps that volume and adds the detail fields. `info` adds one line
+  per submit, decision, skipped visit and ignored update; use it to debug, not as a standing
+  setting.
+- **Format: one JSON object per line**, ASCII only (`json.dumps` escapes everything else, so a
+  value can never break a line):
+  `{"level": "warning", "logger": "neuroctivity.application.visits", "event": "visit_not_recorded", "operation": "record_visit", "error": "ReadTimeout"}`.
+  WARNING and above go to stderr, the rest to stdout; the stream is looked up per line. Vercel
+  adds its own timestamp and request id.
+- **The event is the message template** (`record.msg`), never the interpolated message, so an
+  argument passed with `%s` is not written. Log a fixed snake_case event name and put the detail in
+  `extra`.
+- **Only listed fields are written.** `LOGGED_FIELDS` in `infrastructure/logs.py` is the allowlist;
+  any other `extra` key is dropped. `tests/infrastructure/test_logs.py` reads every `extra=` in
+  `src` (dict literals, spreads, `**kwargs` passed through, `error.log_fields`) and fails when a
+  key is logged but not listed, or listed but never logged. A new field is a conscious change: it
+  goes into the list in the same change, and it must hold an id, a name, a type, a count or a
+  fixed reason, never visitor data.
+- **Exceptions** are written as their type (`exception`) and their stack frames (`traceback`),
+  never `str(exception)`; `unhandled_error` also carries the type in `error`. `RedactedError` stays
+  in the middleware for any other handler that prints messages.
+- **Never logged:** secrets and tokens (Turnstile, Telegram, Upstash, the webhook secret, the
+  client hash secret), client hashes, IP addresses or address groups, `User-Agent`s, review text,
+  translations, moderator messages, Telegram error descriptions, Redis or provider replies and
+  exception messages. `tests/test_log_privacy.py` drives the real handler (outage on a visit, any
+  other Redis failure, a failed submit, damaged records, an unhandled error, moderation) and
+  asserts none of them reaches stdout or stderr, raw or JSON-escaped.
+- **One line per failure.** A Redis failure is raised with `operation` (the script) and `error`
+  (the exception type) and logged once where it is handled: `visit_not_recorded` (the fail-open
+  visit), `service_unavailable` (any endpoint's `503`, with `dependency`) or
+  `moderation_store_unavailable` (the webhook, with `update_id`). The runner's own
+  `redis_unavailable` line is retired: search for `operation` or the event above instead. During
+  an outage at 2,000 page views a day this halves the visit lines, about 4,000 → 2,000 a day.
+  Nothing is throttled or de-duplicated in the function: it keeps no state between requests.
+
+**Not verified** (needs a preview deploy): that each line appears in Vercel's runtime logs with its
+fields, and which level Vercel shows for stdout and stderr.
 
 ## Statelessness
 

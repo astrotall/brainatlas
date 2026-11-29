@@ -1,4 +1,7 @@
 import pytest
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from neuroctivity.transport.forwarded_path import RestoreForwardedPath
@@ -10,6 +13,13 @@ from neuroctivity.transport.middleware import (
 )
 
 HTTP_SCOPE: Scope = {"type": "http", "method": "POST", "path": "/api/reviews", "headers": []}
+
+
+def accept(_request: Request) -> Response:
+    return Response()
+
+
+ROUTES = [Route("/api/reviews", accept, methods=["POST"])]
 
 
 class Recorder:
@@ -46,7 +56,7 @@ def wrappers(app: ASGIApp) -> list[ASGIApp]:
         ApplyResponseDefaults(app),
         AnswerHeadAsGet(app),
         ContainUnhandledErrors(app),
-        LimitBodySize(app, max_bytes=8),
+        LimitBodySize(app, max_bytes=8, routes=ROUTES),
         RestoreForwardedPath(app),
     ]
 
@@ -74,7 +84,7 @@ async def test_joins_a_chunked_body_and_then_forwards_the_disconnect() -> None:
         ]
     )
 
-    await LimitBodySize(recorder, max_bytes=8)(HTTP_SCOPE, receive, collector([]))
+    await LimitBodySize(recorder, max_bytes=8, routes=ROUTES)(HTTP_SCOPE, receive, collector([]))
 
     assert recorder.received == [
         {"type": "http.request", "body": b"abcdefgh", "more_body": False},
@@ -93,7 +103,7 @@ async def test_stops_reading_a_chunked_body_as_soon_as_it_passes_the_limit() -> 
         ]
     )
 
-    await LimitBodySize(recorder, max_bytes=8)(HTTP_SCOPE, receive, collector(sent))
+    await LimitBodySize(recorder, max_bytes=8, routes=ROUTES)(HTTP_SCOPE, receive, collector(sent))
 
     assert recorder.scopes == []
     assert sent[0]["status"] == 422
@@ -107,7 +117,35 @@ async def test_never_runs_the_application_for_a_client_that_left_mid_body() -> N
         [{"type": "http.request", "body": b"ab", "more_body": True}, {"type": "http.disconnect"}]
     )
 
-    await LimitBodySize(recorder, max_bytes=8)(HTTP_SCOPE, receive, collector(sent))
+    await LimitBodySize(recorder, max_bytes=8, routes=ROUTES)(HTTP_SCOPE, receive, collector(sent))
 
     assert recorder.scopes == []
     assert sent == []
+
+
+class Answerer:
+    def __init__(self) -> None:
+        self.paths: list[str] = []
+
+    async def __call__(self, scope: Scope, _receive: Receive, send: Send) -> None:
+        self.paths.append(scope["path"])
+        await send({"type": "done"})
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {**HTTP_SCOPE, "path": "/api/nope"},
+        {**HTTP_SCOPE, "method": "PUT"},
+        {**HTTP_SCOPE, "path": "/api/reviews/"},
+    ],
+)
+async def test_hands_a_request_without_a_route_on_without_reading_its_body(scope: Scope) -> None:
+    answerer = Answerer()
+    sent: list[Message] = []
+
+    await LimitBodySize(answerer, max_bytes=8, routes=ROUTES)(scope, scripted([]), collector(sent))
+
+    assert answerer.paths == [scope["path"]]
+    assert sent == [{"type": "done"}]

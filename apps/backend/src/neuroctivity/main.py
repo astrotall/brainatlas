@@ -3,6 +3,7 @@ from fastapi.routing import APIRoute
 
 from neuroctivity.application.health import CheckHealth
 from neuroctivity.config import Settings
+from neuroctivity.infrastructure.logs import configure_logging
 from neuroctivity.transport import health, reviews, telegram, visits
 from neuroctivity.transport.error_handlers import register_error_handlers
 from neuroctivity.transport.forwarded_path import API_PREFIX
@@ -30,6 +31,7 @@ def create_app(
     visit_endpoints: VisitEndpoints | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
+    configure_logging(settings.log_level.value)
     app = FastAPI(
         title=SERVICE_TITLE,
         version=SERVICE_VERSION,
