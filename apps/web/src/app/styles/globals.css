@@ -55,6 +55,9 @@
   --color-logo-green: #34d399;
   --color-logo-blue: #4c7dff;
   --color-logo-violet: #b56cff;
+  --color-atlas: #2a2c31;
+
+  --aspect-atlas: 880 / 632;
 
   --text-giant: 7.5rem;
   --text-giant--line-height: 1;

@@ -28,7 +28,7 @@ Attribution: "This product includes FreeSurfer developed by CorTechs Labs, Inc. 
 
 ## Embedding the atlas
 
-The atlas supports an embed mode, `?embed=1&mode=p:memory`: it hides its interface, keeps the camera still and lets the visitor rotate the model. The new home page does not embed it yet (the brain block is a later task); `atlas-preview.jpg` is the rendered still meant to replace the frame when a host blocks it. Security headers and cache rules are set in `next.config.ts`; the Content-Security-Policy allows only same-origin framing, except that the home page also allows Cloudflare Turnstile's script and iframe (`https://challenges.cloudflare.com` in `script-src` and `frame-src`) (see [`.claude/docs/security-headers.md`](.claude/docs/security-headers.md)).
+The atlas supports an embed mode, `?embed=1&mode=p:memory`: it hides its interface, keeps the camera still and lets the visitor rotate the model. The home page's first screen embeds it this way (`ATLAS_EMBED_URL`) over `atlas-preview.jpg`, a rendered still of the model. If the frame is blocked, loads something other than the atlas, or the atlas does not appear within 10 seconds, the frame is removed and the still stays; the link to the full atlas always works. Switching the interface language reloads the frame, because the atlas reads `conn_lang` once when it starts. Security headers and cache rules are set in `next.config.ts`; the Content-Security-Policy allows only same-origin framing, except that the home page also allows Cloudflare Turnstile's script and iframe (`https://challenges.cloudflare.com` in `script-src` and `frame-src`) (see [`.claude/docs/security-headers.md`](.claude/docs/security-headers.md)).
 
 ## Development
 
