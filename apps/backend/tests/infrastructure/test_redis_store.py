@@ -7,11 +7,13 @@ import pytest
 
 from neuroctivity.application.errors import DependencyUnavailableError
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit, VisitCounts, VisitOutcome
+from neuroctivity.config import MAX_VISIT_LIMIT_PER_HOUR
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_scripts import Script
 from neuroctivity.infrastructure.redis_store import (
+    VISITOR_UNIT,
     RedisKeys,
     RedisPromptBook,
     RedisRateLimiter,
@@ -24,6 +26,7 @@ from neuroctivity.infrastructure.redis_store import (
     to_milliseconds,
 )
 from tests.fakes import T0
+from tests.legacy_scripts import legacy_window_key, record_legacy_visit
 from tests.redis_runner import FakeRedisRunner
 
 KEYS = RedisKeys("prod")
@@ -368,7 +371,7 @@ def record(counter: RedisVisitCounter, visitor: str, day: str = "2026-11-28") ->
 def test_visit_keys_carry_the_prefix_the_client_and_the_hour() -> None:
     assert KEYS.visit_meta() == "prod:visits:meta"
     assert KEYS.visit_day("2026-11-28") == "prod:visits:day:2026-11-28"
-    assert KEYS.visit_limit("client", T0) == f"prod:rl:visit:client:{int(T0.timestamp()) // 3600}"
+    assert KEYS.visit_limit("client", T0) == f"prod:rl:visit-hour:client:{int(T0.timestamp()) // 3600}"
 
 
 def test_the_address_window_expires_with_its_hour_and_the_open_day_never_expires() -> None:
@@ -404,6 +407,79 @@ def test_a_request_over_the_cap_touches_nothing_but_its_own_counter() -> None:
 
     after = {key: runner.redis.dump(key) for key in runner.redis.scan_iter("prod:visits:*")}
     assert after == before
+
+
+def window_value(runner: FakeRedisRunner) -> int:
+    return int(runner.redis.get(KEYS.visit_limit("client", T0)) or 0)
+
+
+def test_the_address_window_is_one_integer_of_visitors_and_requests_with_its_ttl_set_once() -> None:
+    runner = FakeRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    record(counter, "a")
+    runner.redis.expire(KEYS.visit_limit("client", T0), 100)
+
+    record(counter, "a")
+
+    assert runner.redis.type(KEYS.visit_limit("client", T0)) == b"string"
+    assert window_value(runner) == VISITOR_UNIT + 2
+    assert 0 < runner.redis.ttl(KEYS.visit_limit("client", T0)) <= 100
+
+
+def test_a_refused_request_adds_a_request_and_never_a_visitor() -> None:
+    runner = FakeRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    record(counter, "a")
+    record(counter, "b")
+
+    assert record(counter, "c") is VisitOutcome.REQUESTS_EXCEEDED
+    assert window_value(runner) == 2 * VISITOR_UNIT + 3
+
+
+def test_the_packed_counter_has_headroom_for_the_largest_configurable_caps() -> None:
+    assert MAX_VISIT_LIMIT_PER_HOUR < VISITOR_UNIT
+    assert (MAX_VISIT_LIMIT_PER_HOUR + 1) * VISITOR_UNIT < 2**53
+
+
+def at_the_maxima(runner: FakeRedisRunner, visitors: int, requests: int, visitor: str) -> VisitOutcome:
+    runner.redis.set(KEYS.visit_limit("client", T0), visitors * VISITOR_UNIT + requests, ex=3600)
+    limits = VisitLimits(
+        requests_per_hour=MAX_VISIT_LIMIT_PER_HOUR, visitors_per_hour=MAX_VISIT_LIMIT_PER_HOUR
+    )
+    visit = RecordedVisit(day="2026-11-28", visitor=visitor, client="client", now=T0, limits=limits)
+    return asyncio.run(RedisVisitCounter(runner, KEYS).record(visit))
+
+
+def test_the_packed_counter_is_exact_at_the_largest_configurable_caps() -> None:
+    runner = FakeRedisRunner()
+    top = MAX_VISIT_LIMIT_PER_HOUR
+
+    assert at_the_maxima(runner, top - 1, top - 1, "a") is VisitOutcome.COUNTED
+    assert window_value(runner) == top * VISITOR_UNIT + top
+    assert at_the_maxima(runner, top, top - 1, "b") is VisitOutcome.VISITORS_EXCEEDED
+    assert at_the_maxima(runner, top - 1, top, "c") is VisitOutcome.REQUESTS_EXCEEDED
+    assert window_value(runner) == (top - 1) * VISITOR_UNIT + top + 1
+
+
+def test_a_flood_of_two_billion_requests_in_an_hour_never_turns_into_a_visitor() -> None:
+    runner = FakeRedisRunner()
+
+    assert at_the_maxima(runner, 0, 2**31, "a") is VisitOutcome.REQUESTS_EXCEEDED
+    assert window_value(runner) == 2**31 + 1
+
+
+def test_a_legacy_hash_window_and_the_packed_window_never_collide_and_share_the_day() -> None:
+    runner = FakeRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    legacy = RecordedVisit(day="2026-11-28", visitor="a", client="client", now=T0, limits=VISIT_LIMITS)
+    record_legacy_visit(runner, "prod", legacy)
+
+    assert record(counter, "a") is VisitOutcome.REPEATED
+    assert record(counter, "b") is VisitOutcome.COUNTED
+
+    assert runner.redis.hgetall(legacy_window_key("prod", legacy)) == {b"requests": b"1", b"visitors": b"1"}
+    assert window_value(runner) == VISITOR_UNIT + 2
+    assert asyncio.run(counter.counts("2026-11-28")) == VisitCounts(today=2, total=2)
 
 
 @pytest.mark.parametrize("answer", [2, -3, "x", True, None, [1]])

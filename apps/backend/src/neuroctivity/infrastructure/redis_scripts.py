@@ -141,10 +141,11 @@ return out
 RECORD_VISIT = Script(
     "record_visit",
     """
-local requests = redis.call('HINCRBY', KEYS[1], 'requests', 1)
-if requests == 1 then redis.call('EXPIRE', KEYS[1], ARGV[5]) end
-if requests > tonumber(ARGV[3]) then return -1 end
-if tonumber(redis.call('HGET', KEYS[1], 'visitors') or '0') >= tonumber(ARGV[4]) then return -2 end
+local window = redis.call('INCR', KEYS[1])
+if window == 1 then redis.call('EXPIRE', KEYS[1], ARGV[5]) end
+local visitor_unit = tonumber(ARGV[8])
+if window % visitor_unit > tonumber(ARGV[3]) then return -1 end
+if math.floor(window / visitor_unit) >= tonumber(ARGV[4]) then return -2 end
 local day = ARGV[1]
 local open = redis.call('HGET', KEYS[2], 'day')
 if open and open > day and open <= ARGV[7] then day = open end
@@ -156,7 +157,7 @@ if open ~= day then
   redis.call('HSET', KEYS[2], 'day', day)
 end
 local added = redis.call('PFADD', ARGV[6] .. day, ARGV[2])
-if added == 1 then redis.call('HINCRBY', KEYS[1], 'visitors', 1) end
+if added == 1 then redis.call('INCRBY', KEYS[1], ARGV[8]) end
 return added
 """,
 )

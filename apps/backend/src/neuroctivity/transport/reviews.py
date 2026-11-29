@@ -40,7 +40,7 @@ DEFAULT_LIMIT = 50
 MIN_TOKEN_LENGTH = 1
 MAX_TOKEN_LENGTH = 2048
 CANONICAL_INTEGER = re.compile(r"[1-9][0-9]{0,8}")
-LIST_CACHE_CONTROL = "public, s-maxage=60, stale-while-revalidate=300"
+LIST_CACHE_CONTROL = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 VERCEL_FORWARDED_FOR = "x-vercel-forwarded-for"
 TEXT_DESCRIPTION = (
     "Counted in Unicode code points after normalization: trimmed, NFC, control and invisible "

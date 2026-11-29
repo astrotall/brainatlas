@@ -14,7 +14,7 @@ from neuroctivity.transport.errors import RouteNotImplementedError
 from tests.transport.openapi import assert_error
 
 PRIVATE_TEXT = "private-review-text"
-CACHED = "public, s-maxage=60, stale-while-revalidate=300"
+CACHED = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 
 
 class Strict(BaseModel):

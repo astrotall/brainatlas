@@ -164,8 +164,10 @@ One school network shares one IPv4 address and therefore one budget.
 
 ### Failure behaviour
 
-- Redis unreachable, slow (2 s) or answering something unexpected: `POST` and `GET` are `503`
-  (fail closed). A failure after the rate limit was taken leaves that attempt counted.
+- Redis unreachable, slow (2 s), over its plan limit or answering something unexpected: `POST` and
+  `GET` are `503` (fail closed), with `no-store`. A failure after the rate limit was taken leaves
+  that attempt counted. A cached list keeps being served by the CDN while it fails
+  (`stale-if-error`, see "Headers and caching").
 - Missing configuration: the endpoints that need it are `503`, `/api/health` and
   `/api/openapi.json` keep working, and the missing variable names are logged at startup.
   Missing Telegram configuration does **not** affect `POST /api/reviews`: the review is stored as
@@ -213,7 +215,8 @@ below and the filters.
 | `User-Agent` of a crawler (`…bot/`, `…bot;`, `…bot-`, spider, crawl, headless, lighthouse) | `204`, not counted         |
 | `Sec-Fetch-Site` present and not `same-origin`                                             | `204`, not counted         |
 | over a per-address cap (below)                                                             | `429` + `Retry-After`      |
-| no usable client address, missing configuration, Redis failure                             | `503`                      |
+| Redis unreachable, over its plan limit, or slower than 2 s (BRA-28, fail-open)             | `204`, not counted         |
+| no usable client address, missing configuration, any other Redis error or a wrong answer   | `503`                      |
 | body over 16 KiB                                                                           | `422` (`body`, `too_long`) |
 | `GET`, `HEAD`, `OPTIONS`                                                                   | `405`, `Allow: POST`       |
 
@@ -228,12 +231,12 @@ below and the filters.
 | Cap, per address, per clock hour | Default | Variable                       | Over it                            |
 | -------------------------------- | ------- | ------------------------------ | ---------------------------------- |
 | requests                         | 900     | `VISIT_REQUEST_LIMIT_PER_HOUR` | `429`, checked first, 2 commands   |
-| new visitors added               | 120     | `VISIT_VISITOR_LIMIT_PER_HOUR` | `429`, nothing counted, 3 commands |
+| new visitors added               | 120     | `VISIT_VISITOR_LIMIT_PER_HOUR` | `429`, nothing counted, 2 commands |
 
-Repeats spend the request cap, never the visitor cap. A class of 30 pupils loading 20 pages each
-in one hour is 600 requests and at most 30 visitors: never limited. Over a cap, later page loads of
-that hour are not counted; the page itself is unaffected. `Retry-After` is the seconds until the
-hour ends.
+Each cap is at most 1,000,000; a larger value fails at startup. Repeats spend the request cap,
+never the visitor cap. A class of 30 pupils loading 20 pages each in one hour is 600 requests and
+at most 30 visitors: never limited. Over a cap, later page loads of that hour are not counted; the
+page itself is unaffected. `Retry-After` is the seconds until the hour ends.
 
 ### `GET /api/stats`
 
@@ -244,12 +247,13 @@ hour ends.
   rotates, so a returning visitor counts again on a new day. Label it accordingly ("visits", not
   "unique people").
 - Both are HyperLogLog estimates, about ±0.8% each day.
-- Cached `public, s-maxage=300, stale-while-revalidate=300`: **the footer numbers can be up to
-  about ten minutes old**, and `today` can still show the previous day's number for that long
-  after midnight UTC. `total` never drops at midnight.
+- Cached `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400` (BRA-28):
+  **the footer numbers can be up to about 30 minutes old**, and `today` can still show the
+  previous day's number for that long after midnight UTC. `total` never drops at midnight. While
+  Redis fails, the CDN may keep serving the last numbers for up to a day.
 - Any query parameter is `422 unknown_field`, so a query cannot be used to bust the cache. A query
   string with no parameter at all (`/api/stats?&`) is `308` to `/api/stats`. Missing storage
-  configuration or a Redis failure is `503`, never cached.
+  configuration or a Redis failure is `503`, never cached (`no-store`).
 
 ## Canonical query form (BRA-26)
 
@@ -331,12 +335,33 @@ whole, or the unknown key itself, truncated to 64 characters).
 
 ## Headers and caching
 
-| Response                     | `Cache-Control`                                    |
-| ---------------------------- | -------------------------------------------------- |
-| `GET /api/reviews` `200`     | `public, s-maxage=60, stale-while-revalidate=300`  |
-| `GET /api/stats` `200`       | `public, s-maxage=300, stale-while-revalidate=300` |
-| the canonical-query `308`    | `no-store`                                         |
-| everything else, every error | `no-store`                                         |
+| Response                     | `Cache-Control`                                                           |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `GET /api/reviews` `200`     | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800` |
+| `GET /api/stats` `200`       | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400`  |
+| the canonical-query `308`    | `no-store`                                                                |
+| everything else, every error | `no-store`                                                                |
+
+The lifetimes (BRA-28) follow from how often the data changes and from the Redis budget:
+
+- **Freshness.** A review approved now is visible to every visitor within **`s-maxage` +
+  `stale-while-revalidate` = 30 minutes** at most, usually within 15 plus the time to the next
+  request. A moderator decides every review by hand, so it already waits much longer than that.
+  The stats are at most 30 minutes old in the same way.
+- **Cost.** Each cache key revalidates at most once per `s-maxage` per CDN region: at most 96 a
+  day per language (192 for both) and 96 for the stats, against 1,440 and 288 before. The Redis
+  and bandwidth arithmetic is in `engineering-guide.md` → "Command budget".
+- **Outages.** `stale-if-error` lets the CDN serve the last good list for up to 7 days and the
+  last numbers for 1 day instead of an error; no approval can happen while Redis fails, so a stale
+  list is the true list. Vercel documents it for Functions; that it covers a `503` (Vercel names a
+  500 as its example) is not verified.
+- **Rejected: invalidating the CDN after each approval.** It is possible on Hobby through
+  `POST /v1/edge-cache/invalidate-by-tags` with a `Vercel-Cache-Tag` header on the list, but only
+  with a Vercel access token in the function's environment. The docs show tokens scoped to an
+  account or team, not to one endpoint, so a leaked function environment would hand over the
+  account. There is no Python `invalidateByTag`, and it cannot be checked until the monorepo deploy
+  is wired.
+- Each `limit` value is its own cache key; BRA-31 tracks restricting it.
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security
 headers from `next.config.ts` apply to `/api/*` like any other path. The CSP is not loosened for

@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 from datetime import timedelta
 from uuid import UUID
 
@@ -18,7 +19,12 @@ from neuroctivity.infrastructure.redis_store import (
     RedisVisitCounter,
 )
 from tests.fakes import T0
-from tests.legacy_scripts import LEGACY_ACQUIRE_WINDOWS, LEGACY_APPROVE_REVIEW, LEGACY_LIST_APPROVED
+from tests.legacy_scripts import (
+    LEGACY_ACQUIRE_WINDOWS,
+    LEGACY_APPROVE_REVIEW,
+    LEGACY_LIST_APPROVED,
+    record_legacy_visit,
+)
 from tests.redis_runner import CountingRedisRunner
 
 KEYS = RedisKeys("dev")
@@ -233,25 +239,87 @@ def test_a_typical_submit_costs_thirteen() -> None:
     assert runner.take() == [("claim_token", 2), ("acquire_windows", 7), ("create_review", 4)]
 
 
-def visit(visitor: str, day: str, client: str = "client") -> RecordedVisit:
-    return RecordedVisit(day=day, visitor=visitor, client=client, now=T0, limits=VISIT_LIMITS)
+def visit(
+    visitor: str, day: str, client: str = "client", limits: VisitLimits = VISIT_LIMITS
+) -> RecordedVisit:
+    return RecordedVisit(day=day, visitor=visitor, client=client, now=T0, limits=limits)
 
 
-def test_the_visit_counter_costs_are_unchanged() -> None:
+def legacy_record(runner: CountingRedisRunner, recorded: RecordedVisit) -> None:
+    record_legacy_visit(runner, "dev", recorded)
+
+
+COST_SEQUENCE = [
+    visit("a", "2026-11-28"),
+    visit("a", "2026-11-28"),
+    visit("b", "2026-11-28"),
+    visit("c", "2026-11-28"),
+    visit("d", "2026-11-29", client="other"),
+    visit("e", "2026-11-29", client="other"),
+    visit("f", "2026-11-29", client="other"),
+]
+
+
+def test_the_packed_window_costs_one_command_less_on_every_path_past_the_request_cap() -> None:
     runner = CountingRedisRunner()
     counter = RedisVisitCounter(runner, KEYS)
-    visits = [
-        visit("a", "2026-11-28"),
-        visit("a", "2026-11-28"),
-        visit("b", "2026-11-28"),
-        visit("c", "2026-11-28"),
-        visit("d", "2026-11-29", client="other"),
-        visit("e", "2026-11-29", client="other"),
-        visit("f", "2026-11-29", client="other"),
-    ]
 
-    for recorded in visits:
+    for recorded in COST_SEQUENCE:
         asyncio.run(counter.record(recorded))
     asyncio.run(counter.counts("2026-11-29"))
 
+    assert [cost for _, cost in runner.take()] == [7, 4, 5, 2, 6 + 4, 5, 2, 3]
+
+
+def test_the_legacy_visit_counter_cost_one_more() -> None:
+    runner = CountingRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+
+    for recorded in COST_SEQUENCE:
+        legacy_record(runner, recorded)
+    asyncio.run(counter.counts("2026-11-29"))
+
     assert [cost for _, cost in runner.take()] == [8, 5, 6, 2, 7 + 4, 6, 3, 3]
+
+
+def test_a_repeat_on_the_first_request_of_the_hour_costs_five_and_was_six() -> None:
+    runner = CountingRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+    asyncio.run(counter.record(visit("a", "2026-11-28")))
+    runner.take()
+
+    asyncio.run(counter.record(visit("a", "2026-11-28", client="new")))
+    legacy_record(runner, visit("a", "2026-11-28", client="legacy"))
+
+    assert [cost for _, cost in runner.take()] == [5, 6]
+
+
+def busiest_hour_cost(record: Callable[[RecordedVisit], None], runner: CountingRedisRunner) -> list[int]:
+    limits = VisitLimits(requests_per_hour=900, visitors_per_hour=120)
+    record(visit("opener", "2026-11-28", client="opener"))
+    runner.take()
+    repeats_first = ["v0"] * 781 + [f"v{number}" for number in range(1, 120)]
+    for visitor in repeats_first:
+        record(visit(visitor, "2026-11-28", limits=limits))
+    record(visit("late", "2026-11-28", limits=limits))
+    costs = [cost for _, cost in runner.take()]
+    return [sum(costs[:-1]), costs[-1]]
+
+
+def test_one_address_spends_at_most_3721_commands_an_hour_within_the_default_caps() -> None:
+    runner = CountingRedisRunner()
+    counter = RedisVisitCounter(runner, KEYS)
+
+    def record(recorded: RecordedVisit) -> None:
+        asyncio.run(counter.record(recorded))
+
+    assert busiest_hour_cost(record, runner) == [6 + 119 * 5 + 780 * 4, 2]
+
+
+def test_one_address_could_spend_4621_commands_an_hour_with_the_legacy_script() -> None:
+    runner = CountingRedisRunner()
+
+    def record(recorded: RecordedVisit) -> None:
+        legacy_record(runner, recorded)
+
+    assert busiest_hour_cost(record, runner) == [7 + 119 * 6 + 780 * 5, 2]

@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 
-from neuroctivity.application.errors import RateLimitedError
+from neuroctivity.application.errors import RateLimitedError, StoreUnreachableError
 from neuroctivity.application.ports import Clock, RecordedVisit, VisitCounter, VisitCounts, VisitOutcome
 from neuroctivity.domain.client import client_key
 from neuroctivity.domain.rate_limit import seconds_until_window_end
@@ -48,7 +48,11 @@ class RecordVisit:
             now=now,
             limits=self._policy.limits,
         )
-        outcome = await self._counter.record(visit)
+        try:
+            outcome = await self._counter.record(visit)
+        except StoreUnreachableError:
+            logger.warning("visit_not_recorded")
+            return VisitOutcome.NOT_RECORDED
         if outcome in LIMITED_OUTCOMES:
             logger.info("visit_rate_limited", extra={"limit": outcome.value})
             raise RateLimitedError(seconds_until_window_end(now, VISIT_WINDOW_SECONDS))

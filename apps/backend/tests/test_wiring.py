@@ -334,8 +334,19 @@ def test_the_visit_limits_are_read_from_the_environment(monkeypatch: pytest.Monk
         {"visit_request_limit_per_hour": 0},
         {"visit_visitor_limit_per_hour": 0},
         {"visit_visitor_limit_per_hour": "x"},
+        {"visit_request_limit_per_hour": 1_000_001},
+        {"visit_visitor_limit_per_hour": 1_000_001},
     ],
 )
 def test_a_malformed_visit_limit_fails_at_startup(values: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="validation error"):
         settings(**values)
+
+
+def test_the_largest_visit_limits_the_packed_counter_allows_are_accepted() -> None:
+    loaded = settings(visit_request_limit_per_hour=1_000_000, visit_visitor_limit_per_hour=1_000_000)
+
+    assert (loaded.visit_request_limit_per_hour, loaded.visit_visitor_limit_per_hour) == (
+        1_000_000,
+        1_000_000,
+    )

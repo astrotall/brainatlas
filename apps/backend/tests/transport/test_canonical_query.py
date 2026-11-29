@@ -20,8 +20,8 @@ from tests.transport.openapi import assert_documented, field_reasons
 REVIEWS = "/api/reviews"
 STATS = "/api/stats"
 HEADERS = {"x-vercel-forwarded-for": CLIENT_ADDRESS, "user-agent": BROWSER_AGENT}
-REVIEWS_CACHE = "public, s-maxage=60, stale-while-revalidate=300"
-STATS_CACHE = "public, s-maxage=300, stale-while-revalidate=300"
+REVIEWS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
+STATS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400"
 CANONICAL_REVIEWS = re.compile(
     r"/api/reviews\?lang=(ru|en)(&limit=([1-9]|[1-4][0-9]|5[1-9]|[6-9][0-9]|100))?"
 )

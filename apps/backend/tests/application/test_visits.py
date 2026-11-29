@@ -4,7 +4,12 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from neuroctivity.application.errors import Dependency, DependencyUnavailableError, RateLimitedError
+from neuroctivity.application.errors import (
+    Dependency,
+    DependencyUnavailableError,
+    RateLimitedError,
+    StoreUnreachableError,
+)
 from neuroctivity.application.ports import RecordedVisit, VisitCounts, VisitOutcome
 from neuroctivity.application.visits import ReadVisitStats
 from neuroctivity.domain.client import InvalidClientAddressError
@@ -195,13 +200,59 @@ class DownCounter(MemoryVisitCounter):
         raise DependencyUnavailableError(Dependency.STORE)
 
 
-def test_a_store_outage_reaches_the_caller_for_both_use_cases() -> None:
+def test_a_store_answer_of_the_wrong_shape_reaches_the_caller_for_both_use_cases() -> None:
     harness = Harness(visit_counter=DownCounter())
 
     with pytest.raises(DependencyUnavailableError):
         record(harness)
     with pytest.raises(DependencyUnavailableError):
         stats(harness)
+
+
+class UnreachableCounter(MemoryVisitCounter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.attempts = 0
+
+    async def record(self, visit: RecordedVisit) -> VisitOutcome:
+        del visit
+        self.attempts += 1
+        raise StoreUnreachableError
+
+    async def counts(self, day: str) -> VisitCounts:
+        del day
+        raise StoreUnreachableError
+
+
+def test_an_unreachable_store_leaves_the_visit_uncounted_once_and_logs_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    counter = UnreachableCounter()
+    harness = Harness(visit_counter=counter)
+    caplog.set_level(logging.DEBUG)
+
+    assert record(harness) is VisitOutcome.NOT_RECORDED
+    assert counter.attempts == 1
+    assert [entry.message for entry in caplog.records if entry.name.startswith("neuroctivity")] == [
+        "visit_not_recorded"
+    ]
+    assert CLIENT_ADDRESS not in logged_text(caplog)
+
+
+def test_an_unreachable_store_still_fails_the_stats_closed() -> None:
+    with pytest.raises(StoreUnreachableError):
+        stats(Harness(visit_counter=UnreachableCounter()))
+
+
+class BrokenCounter(MemoryVisitCounter):
+    async def record(self, visit: RecordedVisit) -> VisitOutcome:
+        del visit
+        raise RuntimeError
+
+
+def test_any_other_counter_error_is_not_swallowed() -> None:
+    with pytest.raises(RuntimeError):
+        record(Harness(visit_counter=BrokenCounter()))
 
 
 def test_nothing_identifying_is_logged(caplog: pytest.LogCaptureFixture) -> None:

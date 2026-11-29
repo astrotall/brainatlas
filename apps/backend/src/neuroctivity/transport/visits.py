@@ -16,7 +16,7 @@ from neuroctivity.transport.tags import Tag
 VISIT_PATH = "/visit"
 STATS_PATH = "/stats"
 VISIT_ENDPOINTS_STATE = "visit_endpoints"
-STATS_CACHE_CONTROL = "public, s-maxage=300, stale-while-revalidate=300"
+STATS_CACHE_CONTROL = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400"
 USER_AGENT_HEADER = "user-agent"
 FETCH_SITE_HEADER = "sec-fetch-site"
 

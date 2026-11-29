@@ -10,8 +10,8 @@ from neuroctivity.transport.forwarded_path import RestoreForwardedPath, split_fo
 from tests.transport.openapi import assert_error, field_reasons
 
 SUBMISSION = {"rating": 5, "text": "A clear course.", "lang": "en", "turnstileToken": "token"}
-STATS_CACHE = "public, s-maxage=300, stale-while-revalidate=300"
-REVIEWS_CACHE = "public, s-maxage=60, stale-while-revalidate=300"
+STATS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400"
+REVIEWS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 
 
 @pytest.mark.parametrize(

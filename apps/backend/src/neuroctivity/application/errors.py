@@ -30,3 +30,8 @@ class DependencyUnavailableError(ApplicationError):
     def __init__(self, dependency: Dependency) -> None:
         super().__init__(dependency.value)
         self.dependency = dependency
+
+
+class StoreUnreachableError(DependencyUnavailableError):
+    def __init__(self) -> None:
+        super().__init__(Dependency.STORE)

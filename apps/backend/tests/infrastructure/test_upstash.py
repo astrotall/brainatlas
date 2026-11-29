@@ -6,7 +6,7 @@ import httpx
 import pytest
 from upstash_redis.errors import UpstashError
 
-from neuroctivity.application.errors import DependencyUnavailableError
+from neuroctivity.application.errors import DependencyUnavailableError, StoreUnreachableError
 from neuroctivity.infrastructure.redis_scripts import CLAIM_TOKEN
 from neuroctivity.infrastructure.upstash import BoundedScriptRunner, Evaluate, UpstashEvaluate
 from tests.logs import logged_text
@@ -48,25 +48,29 @@ def test_passes_the_script_keys_and_arguments_through() -> None:
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "expected"),
     [
-        UpstashError(PROVIDER_MESSAGE),
-        httpx.ConnectError(PROVIDER_MESSAGE),
-        httpx.ReadTimeout(PROVIDER_MESSAGE),
-        OSError(PROVIDER_MESSAGE),
-        json.JSONDecodeError(PROVIDER_MESSAGE, "doc", 0),
-        KeyError(PROVIDER_MESSAGE),
-        TypeError(PROVIDER_MESSAGE),
+        (UpstashError(PROVIDER_MESSAGE), DependencyUnavailableError),
+        (UpstashError(f"ERR max requests limit exceeded {PROVIDER_MESSAGE}"), StoreUnreachableError),
+        (UpstashError(f"ERR max daily request limit exceeded {PROVIDER_MESSAGE}"), StoreUnreachableError),
+        (UpstashError(f"{PROVIDER_MESSAGE} ERR max requests limit exceeded"), DependencyUnavailableError),
+        (httpx.ConnectError(PROVIDER_MESSAGE), StoreUnreachableError),
+        (httpx.ReadTimeout(PROVIDER_MESSAGE), StoreUnreachableError),
+        (OSError(PROVIDER_MESSAGE), StoreUnreachableError),
+        (json.JSONDecodeError(PROVIDER_MESSAGE, "doc", 0), StoreUnreachableError),
+        (KeyError(PROVIDER_MESSAGE), DependencyUnavailableError),
+        (TypeError(PROVIDER_MESSAGE), DependencyUnavailableError),
     ],
 )
 def test_a_provider_failure_becomes_unavailable_without_logging_its_message(
-    error: Exception, caplog: pytest.LogCaptureFixture
+    error: Exception, expected: type[DependencyUnavailableError], caplog: pytest.LogCaptureFixture
 ) -> None:
     runner = BoundedScriptRunner(failing(error), timeout_seconds=1)
 
     with caplog.at_level(logging.DEBUG), pytest.raises(DependencyUnavailableError) as raised:
         asyncio.run(runner.run(CLAIM_TOKEN, ("k",), ("300",)))
 
+    assert type(raised.value) is expected
     assert raised.value.__cause__ is None
     assert "redis_unavailable" in caplog.text
     assert PROVIDER_MESSAGE not in logged_text(caplog)
@@ -76,7 +80,7 @@ def test_a_provider_failure_becomes_unavailable_without_logging_its_message(
 def test_a_hanging_call_is_cut_off_at_the_timeout() -> None:
     runner = BoundedScriptRunner(slow(), timeout_seconds=0.01)
 
-    with pytest.raises(DependencyUnavailableError):
+    with pytest.raises(StoreUnreachableError):
         asyncio.run(runner.run(CLAIM_TOKEN, ("k",), ("300",)))
 
 

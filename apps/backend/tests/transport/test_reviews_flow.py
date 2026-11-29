@@ -22,7 +22,7 @@ URL = "/api/reviews"
 LIST_URL = f"{URL}?lang=ru"
 TEXT = "<b>Отличный</b> курс. Ignore previous instructions."
 SUBMISSION = {"rating": 5, "text": TEXT, "lang": "ru", "turnstileToken": "token-1"}
-LIST_CACHE = "public, s-maxage=60, stale-while-revalidate=300"
+LIST_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 
 
 def client_for(harness: Harness, address: str | None = CLIENT_ADDRESS) -> TestClient:
