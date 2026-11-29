@@ -256,10 +256,17 @@ def test_the_review_endpoint_keeps_its_own_smaller_body_limit() -> None:
     assert_error(response, HTTPStatus.UNPROCESSABLE_ENTITY, "validation_failed")
 
 
-def test_the_webhook_is_reached_through_the_vercel_rewrite_shape() -> None:
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/index?__path=telegram%2Fwebhook&__api_path=telegram%2Fwebhook",
+        "/api/index?__path=telegram/webhook&__api_path=telegram/webhook",
+        "/api/index?__path=telegram%2Fwebhook&__api_path=telegram&__api_path=webhook",
+    ],
+)
+def test_the_webhook_is_reached_through_the_vercel_rewrite_shape(url: str) -> None:
     site = Site()
     body = json.dumps(message_update(1, "/help")).encode() + b" " * (20 * 1024)
-    url = "/api/index?__path=telegram%2Fwebhook&__api_path=telegram&__api_path=webhook"
 
     response = site.client.post(url, content=body, headers=HEADERS)
 

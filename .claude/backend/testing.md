@@ -86,10 +86,26 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - Any unknown `/api` path, a wrong method (with the exact `Allow`), `HEAD` on every `GET`, and an
   unhandled exception all answer the envelope.
 - The forwarded path: `/api/index?__path=…` routes as the original path with the original query;
-  a `__path` reaching any other path is dropped; a forwarded path with no route is `404`.
+  a `__path` reaching the original path is stripped only when it names that path; a forwarded
+  path with no route is `404`.
 - Vercel's extra parameter: every forwarded test also runs with `__api_path` on the query, as
-  Vercel appends it (once, or once per segment for a nested path). A client-sent `path` is still
-  `422 unknown_field`; a client-sent `__path` after the rewrite's own never changes the route.
+  Vercel appends it right after `__path`. The observed shape (production deploy,
+  `x-nextjs-rewritten-query`) is one `__api_path` holding the whole path, also for a nested path
+  (`__path=nope/deep&__api_path=nope/deep`); tests replay it raw and percent-encoded
+  (`nope%2Fdeep`). The per-segment form (`__api_path=nope&__api_path=deep`) is not observed but is
+  accepted too, and stays tested. Nested routes resolve before query validation, so their
+  stripping is checked on the scope the app receives, not only on the status. A client-sent
+  `path` is still `422 unknown_field`.
+- Client-sent reserved parameters (BRA-27): on `/api/stats` and `/api/reviews`, an extra
+  `__path`, a client `__api_path`, mismatching, missing, reordered, longer or trailing-slash
+  values, in the Vercel shape, the original-path shape and the recorded `next start` shapes, are
+  each `422 unknown_field` with `no-store`, for `GET` and `HEAD`; on `/api/health` they are `200
+no-store`. A sweep of client queries through every rewrite shape proves only the endpoint's own
+  query gets a cacheable answer. The tests must keep killing these mutants: strip every reserved
+  parameter again, strip none, strip only `__path`, compare only the first segment, accept
+  `__api_path` anywhere, skip the original-path check; and for the single-value form: not
+  accepted, matched on its first segment only, matched as a prefix, tried before the per-segment
+  form, or the per-segment form dropped.
 - The local proxy exists only for `next dev` with `NODE_ENV=development`; every other phase and
   `NODE_ENV` pair yields the deployed rewrites and identical headers (`api-rewrites.test.ts`).
 

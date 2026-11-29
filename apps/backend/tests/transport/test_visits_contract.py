@@ -261,14 +261,11 @@ def test_an_unwired_visit_endpoint_fails_loudly() -> None:
         TestClient(app).get("/api/stats")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a client-sent reserved routing parameter is stripped silently and busts the CDN cache",
-)
 @pytest.mark.parametrize(
     "url", ["/api/stats?__path=bust", "/api/index?__path=stats&__api_path=stats&__path=bust"]
 )
 def test_a_client_sent_routing_parameter_cannot_create_a_new_cache_entry(url: str) -> None:
     response = client_for(Harness()).get(url)
 
-    assert response.headers["cache-control"] == "no-store"
+    assert field_reasons(response) == [("__path", "unknown_field")]
+    assert_documented(response, "/api/stats", "get")

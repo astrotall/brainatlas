@@ -47,6 +47,10 @@ const REWRITTEN: ReadonlyArray<readonly [string, string]> = [
   ['/api/unknown/deeply/nested', `${FUNCTION_URL}?__path=unknown%2Fdeeply%2Fnested`],
   ['/api/health.py', `${FUNCTION_URL}?__path=health.py`],
   ['/api/reviews?__path=health', `${FUNCTION_URL}?__path=reviews`],
+  ['/api/stats?x=1&__path=bust&y=2', `${FUNCTION_URL}?x=1&__path=stats&y=2`],
+  ['/api/stats?__api_path=x', `${FUNCTION_URL}?__api_path=x&__path=stats`],
+  ['/api/stats?__api_path=x&__api_path=y', `${FUNCTION_URL}?__api_path=x%2Cy&__path=stats`],
+  ['/api/stats?__path=a&__api_path=b', `${FUNCTION_URL}?__path=stats&__api_path=b`],
 ];
 
 const NOT_REWRITTEN_TO_THE_API: readonly string[] = [
