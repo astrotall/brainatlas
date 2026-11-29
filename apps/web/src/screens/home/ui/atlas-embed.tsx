@@ -19,7 +19,7 @@ const hasAtlas = (frame: HTMLIFrameElement): boolean => {
   }
 };
 
-const FRAME_CLASS = 'absolute inset-0 h-full w-full border-0 bg-transparent';
+const FRAME_CLASS = 'absolute inset-0 h-full w-full border-0 bg-transparent scheme-normal';
 
 export const AtlasEmbed = (): ReactNode => {
   const { t, i18n } = useTranslation('home');
