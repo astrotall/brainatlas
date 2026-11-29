@@ -26,6 +26,9 @@ export const SiteFooter = ({ isHome = false }: SiteFooterProps): ReactNode => {
               {file}
             </TextLink>
           ))}
+          <TextLink href={ROUTE.LICENSES} underline={TEXT_LINK_UNDERLINE.ALWAYS}>
+            {t('allLicenses')}
+          </TextLink>
         </nav>
         <TextLink href={isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT} className="text-nav">
           {t(`up.${variant}`)}

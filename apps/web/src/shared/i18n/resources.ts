@@ -1,11 +1,13 @@
 import enCommon from './locales/en/common.json';
 import enFooter from './locales/en/footer.json';
 import enHeader from './locales/en/header.json';
+import enLicenses from './locales/en/licenses.json';
 import enNotFound from './locales/en/not-found.json';
 import enReview from './locales/en/review.json';
 import ruCommon from './locales/ru/common.json';
 import ruFooter from './locales/ru/footer.json';
 import ruHeader from './locales/ru/header.json';
+import ruLicenses from './locales/ru/licenses.json';
 import ruNotFound from './locales/ru/not-found.json';
 import ruReview from './locales/ru/review.json';
 import { LOCALE } from '@/shared/config';
@@ -17,6 +19,7 @@ export const NAMESPACE = {
   FOOTER: 'footer',
   REVIEW: 'review',
   NOT_FOUND: 'notFound',
+  LICENSES: 'licenses',
 } as const;
 
 export type Namespace = (typeof NAMESPACE)[keyof typeof NAMESPACE];
@@ -29,6 +32,7 @@ const ru = {
   [NAMESPACE.FOOTER]: ruFooter,
   [NAMESPACE.REVIEW]: ruReview,
   [NAMESPACE.NOT_FOUND]: ruNotFound,
+  [NAMESPACE.LICENSES]: ruLicenses,
 };
 
 export type LocaleResources = typeof ru;
@@ -43,5 +47,6 @@ export const resources: Readonly<Record<Locale, Record<Namespace, object>>> & {
     [NAMESPACE.FOOTER]: enFooter,
     [NAMESPACE.REVIEW]: enReview,
     [NAMESPACE.NOT_FOUND]: enNotFound,
+    [NAMESPACE.LICENSES]: enLicenses,
   },
 };

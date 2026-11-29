@@ -6,6 +6,7 @@ export const ROUTE = {
   WORKBOOK: '/workbook',
   KIRA: '/kira',
   ATLAS: '/mozg-3d-atlas-2',
+  LICENSES: '/licenses',
 } as const;
 
 export interface Rewrite {
