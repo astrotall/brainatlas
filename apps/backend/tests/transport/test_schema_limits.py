@@ -37,18 +37,19 @@ def test_publishes_exactly_the_stable_error_codes() -> None:
     ]
 
 
-def test_publishes_the_list_query_limits() -> None:
+def test_publishes_lang_as_the_only_list_parameter() -> None:
     parameters = node("paths", "/api/reviews")["get"]
     assert isinstance(parameters, dict)
-    by_name = {parameter["name"]: parameter for parameter in parameters["parameters"]}
 
-    assert by_name["lang"]["required"] is True
-    assert by_name["limit"]["required"] is False
-    assert {key: by_name["limit"]["schema"][key] for key in ("minimum", "maximum", "default")} == {
-        "minimum": 1,
-        "maximum": 100,
-        "default": 50,
-    }
+    assert [(item["name"], item["in"], item["required"]) for item in parameters["parameters"]] == [
+        ("lang", "query", True)
+    ]
+
+
+def test_publishes_the_fixed_page_size_of_the_list() -> None:
+    items = node("components", "schemas", "ReviewList", "properties", "items")
+
+    assert items["maxItems"] == 50
 
 
 @pytest.mark.parametrize(

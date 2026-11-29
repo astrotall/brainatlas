@@ -72,10 +72,13 @@ their exact paths; any other `/api/*` path would get Next's HTML 404. So:
 4. The cached `GET`s then accept **one canonical query form** (BRA-26,
    `transport/canonical_query.py`): a route dependency compares the raw query the middleware left
    with the canonical form of the validated request. A valid but differently written query
-   (percent-encoding, order, explicit default, empty segments) gets `308` to the canonical URL
+   (percent-encoding, empty segments) gets `308` to the canonical URL
    with `no-store` and an empty body, before any Redis call; anything invalid still gets the
    normal `422`. The canonical form uses only `[a-z0-9=&]`, so no rewrite layer can re-encode it
-   into a loop. Rules per case: `api-contract.md` → "Canonical query form".
+   into a loop. Since BRA-31 the list has a single parameter (`lang`), so a canonical query has no
+   order or default left to vary; the removed `limit` is an unknown parameter (`422`), never a
+   redirect. Rules per case: `api-contract.md` → "Canonical query form"; every URL variant beyond
+   the query is in "Cache keys (BRA-31)".
 
 On Vercel a rewrite also appends each named source parameter to the destination query, even one
 the destination already uses (see `api-contract.md` → "Routing"). That is why the source parameter
@@ -500,8 +503,8 @@ projection into `reviews:published:ru` and `reviews:published:en` would halve th
 revalidation, at 2–3 more commands per approve and a record-format migration like the one above
 (old and new keys side by side, rebuilt from the source of truth, rollback by `DEL`). BRA-28 chose
 the longer cache instead: it cuts the month's bandwidth about 9×, the format change only 2×.
-**Trigger:** build it when the list bandwidth from the formula in "Command budget", for the default
-limit at maximum review length, passes **5 GB a month** (half the plan). In one region it cannot:
+**Trigger:** build it when the list bandwidth from the formula in "Command budget", for the fixed
+page of 50 at maximum review length, passes **5 GB a month** (half the plan). In one region it cannot:
 revalidations are capped at the ceiling, which is 3.1 GB. It is passed at about **3× the list's
 reach**: 2–3 CDN regions serving the list around the clock, or 3× today's realistic revalidations
 in total across regions. More traffic in one region alone only moves the realistic figure towards
@@ -534,6 +537,7 @@ before, never more.
 | stats (`read_visit_stats`)                                   |               3 |              unchanged |            3 |
 | list revalidations a day, per region, at most                |           2,880 |                  2,880 |      **192** |
 | stats revalidations a day, per region, at most               |             288 |                    288 |       **96** |
+| list cache keys any client can create (BRA-31 makes it 2)    |             200 |                    200 |          200 |
 
 `acquire_windows` alone: 13 / 10 / 12 before (first ever / repeat / new client) and 8 / 5 / 7 now;
 5 plus one `EXPIRE` per window it opens.
@@ -541,11 +545,12 @@ before, never more.
 **Formula.** The real traffic is unknown, so recompute with it:
 
 ```
-commands a month = 30 × ( P·c_pv + 2·R·(n_ru + n_en) + 3·R·n_stats + 13·s + 21·m )
+commands a month = 30 × ( P·c_pv + 2·R·Σ n_l + 3·R·n_stats + 13·s + 21·m )
 c_pv  = (c_first + (p − 1)·c_repeat) / p                  visit commands per page view
 n     = (A / S) · (1 − e^(−λ·S)), at most 1440 / S         revalidations a day of one cache key
 λ     = P · f · share / A                                  requests a minute for that key
-bandwidth a month = 30 · R · (n_ru + n_en) · b
+bandwidth a month = 30 · R · Σ n_l · b
+Σ n_l = n_ru + n_en                                       one cache key per language (BRA-31)
 ```
 
 | Symbol       | Meaning                                                      | Value used below              |
@@ -590,10 +595,9 @@ The realistic case is 39% under the 500K free plan and the worst case 22% under.
 counter is now 92% of the realistic total; the next saving is the frontend's once-a-day flag (see
 "Visit counter" → "Optional follow-up"), which would halve it.
 
-Not in these numbers: **BRA-31.** `limit` takes 100 values, so any client can make up to 200 list
-cache keys (× 2 languages), each revalidating up to 96 times a day per region: up to
-`200 × 96 × 2 × 30` ≈ 1.15M commands a month, from a few hundred requests every 15 minutes. Only
-restricting `limit` (a contract change) closes it.
+The sum `Σ n_l` runs over the list's cache keys. Before BRA-31 every `limit` value was its own key,
+so the sum ran over up to 100 keys per language; now it is exactly `n_ru + n_en`. The worst case
+under deliberate abuse is in "Cache keys (BRA-31)".
 
 **Bandwidth.** The free plan includes 10 GB of bandwidth a month and 250 MB of data
 (https://upstash.com/docs/redis/overall/billing, https://upstash.com/pricing/redis). **Neither page
@@ -604,17 +608,82 @@ stored bytes (BRA-32 tracks turning that off). The largest member is `8,091` byt
 characters (4,000 each; only one translation slot is ever filled), and 31 bytes of length prefixes
 and separators.
 
-| One list revalidation                          | Stored bytes | Over REST (×4/3) | Month, BRA-26 (30,900) | Month, BRA-28 (3,360) | BRA-28 ceiling (5,760) |
-| ---------------------------------------------- | -----------: | ---------------: | ---------------------: | --------------------: | ---------------------: |
-| 100 members of the maximum size (`limit=100`)  |       809 KB |          1.08 MB |                ≈ 33 GB |          **≈ 3.6 GB** |               ≈ 6.2 GB |
-| 50 members of the maximum size (default limit) |       405 KB |           540 KB |                ≈ 17 GB |          **≈ 1.8 GB** |               ≈ 3.1 GB |
-| 50 realistic members (≈ 1 KB each)             |        51 KB |            68 KB |               ≈ 2.1 GB |         **≈ 0.23 GB** |              ≈ 0.39 GB |
+| One list revalidation                       | Stored bytes | Over REST (×4/3) | Month, BRA-26 (30,900) | Month, BRA-28 (3,360) | BRA-28 ceiling (5,760) |
+| ------------------------------------------- | -----------: | ---------------: | ---------------------: | --------------------: | ---------------------: |
+| 50 members of the maximum size (fixed page) |       405 KB |           540 KB |                ≈ 17 GB |          **≈ 1.8 GB** |               ≈ 3.1 GB |
+| 50 realistic members (≈ 1 KB each)          |        51 KB |            68 KB |               ≈ 2.1 GB |         **≈ 0.23 GB** |              ≈ 0.39 GB |
 
 The bytes per revalidation are what they were; BRA-28 cut how often it happens. Every case is
 under the 10 GB at one region. The script source goes with every `EVAL` too: about 1 KB for
 `list_approved` and about 0.8 KB for `record_visit`, which is sent with every visit call (about
 60K a month, ≈ 60 MB). What would cut the bytes themselves is in "Approved-list projection" →
 "Per-language projection".
+
+### Cache keys (BRA-31)
+
+The CDN keys a cached answer on the URL, so every URL that gets a cacheable answer is an entry
+that revalidates on its own: at most once per `s-maxage` (15 minutes), so **96 times a day per
+CDN region**, each time running the endpoint's Redis commands. Any client can request every key
+once per window in every region it can reach. The number of keys per endpoint is therefore part of
+the budget, and it is fixed:
+
+| Endpoint           | Cache keys | Commands per revalidation | Worst case a month, per region |
+| ------------------ | ---------: | ------------------------: | -----------------------------: |
+| `GET /api/reviews` |          2 |                         2 |     `2 × 96 × 2 × 30` = 11,520 |
+| `GET /api/stats`   |          1 |                         3 |      `1 × 96 × 3 × 30` = 8,640 |
+| everything else    |          0 |                         — |  `no-store`, nothing is cached |
+
+Before BRA-31, `limit` (1–100) made 200 list keys: `200 × 96 × 2 × 30` = **1,152,000** commands a
+month per region, more than twice the plan. Now the worst case for both cached endpoints is
+**20,160 a month per region**, `× R` for `R` regions. On top of the BRA-28 baseline without the
+cached endpoints (visits 360K at worst plus 10K for submits and moderation, 370K; 290K
+realistically), the 500K plan is exhausted at `(500K − 370K) / 20,160` ≈ **6.4 regions** in the
+worst case and about 10 realistically. An attacker who reaches **about 6 CDN regions** can
+therefore use up the plan. How many regions Vercel's CDN caches in, and whether one client can
+reach several, is not verified.
+
+**Bandwidth under attack**, list only, per region: `2 × 96 × 30` = 5,760 revalidations a month of
+one fixed page: ≈ **3.1 GB** at the maximum member size (540 KB over REST), ≈ 0.39 GB at realistic
+size. At the maximum size the 10 GB plan is used up at about **3 regions**, before the command
+budget. Before BRA-31 each window returned `Σ 1..100` = 5,050 members per language: ≈ 314 GB a
+month per region at the maximum size, ≈ 40 GB realistic.
+
+**Every way to make a distinct URL.** What the function answers, checked in
+`tests/transport/test_canonical_query.py`. The direct `404` rows are pinned there for `GET` and
+`HEAD` on the ASGI scope itself, so no client library normalises the path first; the forwarded
+ones go through the rewrite shape:
+
+| Variant                              | Example                                                                                              | Function answers                                | Cacheable                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| canonical                            | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                                         | `200`                                           | yes: the 3 keys                 |
+| query spelled differently            | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                                             | `308` to canonical (BRA-26)                     | no                              |
+| unknown, removed or repeated param   | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=x`                                                      | `422` (BRA-26, BRA-27, BRA-31)                  | no                              |
+| trailing slash                       | `/api/reviews/`, `/api/stats//`                                                                      | `404` (`redirect_slashes=False`)                | no                              |
+| path case                            | `/api/Reviews`, `/API/stats`                                                                         | `404`                                           | no                              |
+| double slash                         | `//api/reviews`, `/api//stats`                                                                       | `404`                                           | no                              |
+| dot segments, raw or encoded         | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`                           | `404` at the function                           | no                              |
+| path parameter                       | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                                              | `404`                                           | no                              |
+| forwarded path variant               | `/api/index?__path=reviews/`, `__path=Reviews`, `__path=./stats`                                     | `404`                                           | no                              |
+| `HEAD`                               | `HEAD /api/reviews?lang=ru`                                                                          | as `GET`, empty body                            | same header as `GET`            |
+| request headers                      | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                                             | the same answer; no `Vary` header               | one entry per URL               |
+| **known gap: encoded path**          | `/api/%72eviews`, `/api%2Freviews`, `/api/index?__path=%72eviews`                                    | `200`                                           | **yes**: one entry per spelling |
+| **known gap: encoded reserved name** | `/api/index?_%5Fpath=reviews&lang=ru`                                                                | `200`                                           | **yes**: one entry per spelling |
+| **known gap: function URL**          | `/api/index[.py]?__path=reviews[&__api_path=reviews]&lang=ru`, `/api/reviews?__path=reviews&lang=ru` | `200`: 13 shapes per language, 20 for the stats | **yes**, if reachable directly  |
+
+**Known gaps: BRA-33** (High, blocked by the deployment decision). The function decodes the path
+and the reserved parameters before it routes, so percent-encoded spellings of the path are
+answered `200` and cacheable, and their number grows exponentially with the length of the path. If
+the function URLs (`/api/index`, `/api/index.py`) can be requested directly, the rewrite shapes
+add up to 26 list keys and 20 stats keys: `(26 × 2 + 20 × 3) × 96 × 30` ≈ 323K commands a month
+per region. A fix in the function would compare the raw path, but how Vercel's Python runtime
+fills `raw_path`, and which URL the function sees for a direct request, is not documented. A
+wrong guess would turn the canonical URLs into redirect loops, so it waits for a preview deploy.
+The tests pin the `404` rows, not these `200`s.
+
+**Not verified** (Vercel-only): whether the CDN normalises encoding, dot segments, slashes or case
+before its cache lookup; whether `HEAD` shares the `GET` entry (at most a factor of 2 otherwise);
+whether Vercel adds a `Vary` or keeps one entry per `Accept-Encoding`; whether `/api/index*` is
+reachable from outside; how many regions hold their own copy.
 
 ## Visit counter (BRA-8)
 

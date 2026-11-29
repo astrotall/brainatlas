@@ -209,9 +209,7 @@ def test_does_not_depend_on_the_origin_header(client: TestClient, origin: str) -
     assert "access-control-allow-origin" not in response.headers
 
 
-@pytest.mark.parametrize(
-    "query", ["lang=ru", "lang=en", "lang=ru&limit=1", "lang=ru&limit=49", "lang=en&limit=100"]
-)
+@pytest.mark.parametrize("query", ["lang=ru", "lang=en"])
 def test_accepts_a_documented_list_query(client: TestClient, query: str) -> None:
     response = client.get(f"{URL}?{query}")
 
@@ -231,18 +229,13 @@ def test_accepts_a_documented_list_query(client: TestClient, query: str) -> None
         ("lang=", "lang", "invalid"),
         ("lang=de", "lang", "invalid"),
         ("lang=RU", "lang", "invalid"),
-        ("lang=ru&limit=0", "limit", "invalid"),
-        ("lang=ru&limit=101", "limit", "invalid"),
-        ("lang=ru&limit=-1", "limit", "invalid"),
-        ("lang=ru&limit=", "limit", "invalid"),
-        ("lang=ru&limit=05", "limit", "invalid"),
-        ("lang=ru&limit=5.0", "limit", "invalid"),
-        ("lang=ru&limit=%2B5", "limit", "invalid"),
-        ("lang=ru&limit=%205", "limit", "invalid"),
-        ("lang=ru&limit=1_0", "limit", "invalid"),
-        ("lang=ru&limit=1e1", "limit", "invalid"),
-        ("lang=ru&limit=%D9%A5", "limit", "invalid"),
-        ("lang=ru&limit=99999999999999999999", "limit", "invalid"),
+        ("lang=ru&limit=1", "limit", "unknown_field"),
+        ("lang=ru&limit=50", "limit", "unknown_field"),
+        ("lang=ru&limit=100", "limit", "unknown_field"),
+        ("lang=ru&limit=0", "limit", "unknown_field"),
+        ("lang=ru&limit=101", "limit", "unknown_field"),
+        ("lang=ru&limit=", "limit", "unknown_field"),
+        ("lang=ru&limit=05", "limit", "unknown_field"),
         ("lang=ru&cache=bust", "cache", "unknown_field"),
         ("lang=ru&lang=ru", "lang", "invalid"),
         ("lang=de&lang=ru", "lang", "invalid"),

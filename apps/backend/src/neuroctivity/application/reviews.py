@@ -15,6 +15,7 @@ from neuroctivity.application.ports import (
 from neuroctivity.domain.client import client_key
 from neuroctivity.domain.rate_limit import ReviewLimits, seconds_until_window_end
 from neuroctivity.domain.review import (
+    REVIEW_PAGE_SIZE,
     Language,
     PublishedReview,
     ReviewSubmission,
@@ -81,7 +82,7 @@ class ListReviews:
     def __init__(self, store: ReviewStore) -> None:
         self._store = store
 
-    async def __call__(self, lang: Language, limit: int) -> Sequence[PublishedReview]:
-        reviews = await self._store.list_approved(limit)
+    async def __call__(self, lang: Language) -> Sequence[PublishedReview]:
+        reviews = await self._store.list_approved(REVIEW_PAGE_SIZE)
         published = (publish(review, lang) for review in reviews)
         return [review for review in published if review is not None]

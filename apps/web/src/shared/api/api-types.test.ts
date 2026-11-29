@@ -18,7 +18,7 @@ describe('generated API types', () => {
   });
 
   it('describes the public list', () => {
-    expectTypeOf<ListQuery>().toEqualTypeOf<{ lang: 'ru' | 'en'; limit?: number }>();
+    expectTypeOf<ListQuery>().toEqualTypeOf<{ lang: 'ru' | 'en' }>();
     expectTypeOf<ApiSchemas['ReviewList']['items'][number]>().toEqualTypeOf<{
       id: string;
       rating: number;

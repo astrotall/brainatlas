@@ -4,8 +4,11 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from fastapi.testclient import TestClient
 
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit
+from neuroctivity.application.reviews import ListReviews
+from neuroctivity.config import Settings
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
@@ -18,6 +21,8 @@ from neuroctivity.infrastructure.redis_store import (
     RedisUpdateLedger,
     RedisVisitCounter,
 )
+from neuroctivity.main import create_app
+from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
 from tests.fakes import T0
 from tests.legacy_scripts import (
     LEGACY_ACQUIRE_WINDOWS,
@@ -90,6 +95,37 @@ def test_a_list_revalidation_costs_two_commands_whatever_the_number_of_reviews(
     with_approved(runner, approved)
 
     assert list_cost(runner, limit) == 2
+
+
+def test_a_list_page_costs_two_commands_and_holds_the_fifty_newest() -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 300)
+
+    listed = asyncio.run(ListReviews(store_for(runner))(Language.EN))
+
+    assert [review.id.int for review in listed] == list(range(300, 250, -1))
+    assert runner.take() == [("list_approved", 2)]
+
+
+def test_every_former_limit_costs_no_command_and_each_of_the_two_keys_costs_two() -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 60)
+    endpoints = ReviewEndpoints(
+        listing=ListReviews(store_for(runner)), submit=None, read_client_address=vercel_client_address
+    )
+    client = TestClient(create_app(Settings(), endpoints), follow_redirects=False)
+
+    refused = {
+        client.get(f"/api/reviews?lang={lang}&limit={limit}").status_code
+        for lang in ("ru", "en")
+        for limit in range(102)
+    }
+    assert refused == {422}
+    assert runner.take() == []
+
+    answered = {client.get(f"/api/reviews?lang={lang}").status_code for lang in ("ru", "en")}
+    assert answered == {200}
+    assert runner.take() == [("list_approved", 2), ("list_approved", 2)]
 
 
 @pytest.mark.parametrize(("approved", "before"), [(1, 3), (20, 22), (50, 52)])

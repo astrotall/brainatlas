@@ -44,18 +44,21 @@ wherever `GET` is). Trailing slashes are not redirected: `/api/health/` is `404`
 
 ## Reviews
 
-### `GET /api/reviews?lang=ru|en&limit=`
+### `GET /api/reviews?lang=ru|en`
 
 | Parameter | Required | Values                              |
 | --------- | -------- | ----------------------------------- |
 | `lang`    | yes      | `ru`, `en` — the language to return |
-| `limit`   | no       | integer `1`–`100`, default `50`     |
 
-`limit` is a plain decimal (`5`, not `05`, `5.0`, `+5`, `1e1`). An unknown parameter, or any
-parameter given twice, is `422`: a query the contract does not describe cannot be used to bust the
-cache. A valid query written in any but its canonical form is `308` to the canonical URL; see
-"Canonical query form". The client sends `?lang=<ru|en>`, then `&limit=<n>` only when `n` is not
-`50`.
+There is no page size parameter (BRA-31): the answer is always the **50** newest approved reviews,
+fewer when fewer are approved (`maxItems: 50` in the schema). A client that shows fewer cuts the
+list itself. That keeps the list at two cache keys, one per language; a `limit` would make each
+value its own CDN entry and its own Redis read.
+
+An unknown parameter, `limit` included, is `422 unknown_field`, and any parameter given twice is
+`422 invalid`: a query the contract does not describe cannot be used to bust the cache. A valid
+query written in any but its canonical form is `308` to the canonical URL; see "Canonical query
+form". The client sends exactly `?lang=ru` or `?lang=en`.
 
 ```json
 {
@@ -261,24 +264,26 @@ The CDN keys the two cached `GET`s on the raw URL, so each spelling of one reque
 own cache entry and its own Redis read. Each endpoint therefore answers `200` for exactly **one**
 query form:
 
-| Endpoint           | Canonical query                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------- |
-| `GET /api/reviews` | `lang=<ru\|en>`, then `&limit=<n>` only when `n` ≠ `50`; plain lowercase, no encoding |
-| `GET /api/stats`   | none (no `?`)                                                                         |
+| Endpoint           | Canonical query                                      |
+| ------------------ | ---------------------------------------------------- |
+| `GET /api/reviews` | `lang=ru` or `lang=en`; plain lowercase, no encoding |
+| `GET /api/stats`   | none (no `?`)                                        |
 
 The rule: a query that **was answered `200`** before BRA-26 but is not canonical now gets `308`;
-a query that **was `422`** stays `422`. Nothing new is accepted.
+a query that **was `422`** stays `422`. Nothing new is accepted. The one deliberate exception is
+BRA-31: it removed `limit`, so every `limit` form is now `422 unknown_field`, including the ones
+that were `200` (`lang=ru&limit=5`) or `308` (`lang=ru&limit=50`). A redirect to `?lang=ru` would
+have changed what the request meant, and the `422` costs no Redis call either.
 
-| Case                                        | Example                                    | Answer                              | Why                                                            |
-| ------------------------------------------- | ------------------------------------------ | ----------------------------------- | -------------------------------------------------------------- |
-| percent-encoded name or value, any hex case | `lang=r%75`, `%6Cang=ru`, `limit=%35`      | `308` → `?lang=ru` / `…&limit=5`    | decodes to exactly one meaning                                 |
-| order                                       | `limit=5&lang=ru`                          | `308` → `?lang=ru&limit=5`          | same meaning                                                   |
-| the default given explicitly                | `lang=ru&limit=50`                         | `308` → `?lang=ru`                  | same meaning                                                   |
-| empty segments                              | `?lang=ru&`, `?&lang=ru`, stats `?&`       | `308` → canonical                   | same meaning                                                   |
-| other letter case                           | `lang=RU`, `LANG=ru`, `Limit=5`            | `422` (`invalid` / `unknown_field`) | redirecting would accept new input; a 422 is not cached either |
-| a parameter twice                           | `lang=ru&lang=ru`, `lang=ru&l%61ng=en`     | `422` (`invalid`)                   | may be ambiguous                                               |
-| unknown or leftover reserved parameter      | `x=1`, `__path=x`, `__api_path=x`          | `422` (`unknown_field`)             | never dropped silently (BRA-27)                                |
-| empty or invalid value                      | `lang=`, `limit=`, `limit=05`, `limit=101` | `422` (`invalid`)                   | invalid                                                        |
+| Case                                        | Example                                | Answer                              | Why                                                            |
+| ------------------------------------------- | -------------------------------------- | ----------------------------------- | -------------------------------------------------------------- |
+| percent-encoded name or value, any hex case | `lang=r%75`, `%6Cang=ru`, `l%61ng=en`  | `308` → `?lang=ru` / `?lang=en`     | decodes to exactly one meaning                                 |
+| empty segments                              | `?lang=ru&`, `?&lang=ru`, stats `?&`   | `308` → canonical                   | same meaning                                                   |
+| other letter case                           | `lang=RU`, `LANG=ru`, `Limit=5`        | `422` (`invalid` / `unknown_field`) | redirecting would accept new input; a 422 is not cached either |
+| a parameter twice                           | `lang=ru&lang=ru`, `lang=ru&l%61ng=en` | `422` (`invalid`)                   | may be ambiguous                                               |
+| unknown or leftover reserved parameter      | `x=1`, `__path=x`, `__api_path=x`      | `422` (`unknown_field`)             | never dropped silently (BRA-27)                                |
+| the removed `limit`, any value (BRA-31)     | `limit=5`, `limit=50`, `limit=`        | `422` (`unknown_field`)             | no longer in the contract                                      |
+| empty or invalid value                      | `lang=`, `lang=de`, `lang`             | `422` (`invalid`)                   | invalid                                                        |
 
 - The `308` has an empty body, `Location` with the relative canonical URL (built from the
   route, never from the request), `Cache-Control: no-store`, and is answered **before any Redis
@@ -305,7 +310,7 @@ Every error, including `404`, `405`, validation, and unhandled exceptions, has o
 ```
 
 `fields` appears only on `validation_failed`, at most 20 entries. `field` is the request key the
-entry refers to (`rating`, `text`, `lang`, `turnstileToken`, `limit`, `body` for the body as a
+entry refers to (`rating`, `text`, `lang`, `turnstileToken`, `body` for the body as a
 whole, or the unknown key itself, truncated to 64 characters).
 
 | Code                  | Status | When                                                            |
@@ -361,7 +366,9 @@ The lifetimes (BRA-28) follow from how often the data changes and from the Redis
   account or team, not to one endpoint, so a leaked function environment would hand over the
   account. There is no Python `invalidateByTag`, and it cannot be checked until the monorepo deploy
   is wired.
-- Each `limit` value is its own cache key; BRA-31 tracks restricting it.
+- **Cache keys** (BRA-31): two for the list (`?lang=ru`, `?lang=en`) and one for the stats. Every
+  other spelling is `308`, `404` or `422`, all `no-store`. The URL variants, what the function
+  answers for each and the known gaps (BRA-33) are in `engineering-guide.md` → "Cache keys".
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security
 headers from `next.config.ts` apply to `/api/*` like any other path. The CSP is not loosened for
