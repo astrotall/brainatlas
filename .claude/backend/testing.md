@@ -254,7 +254,9 @@ scripts on real Upstash.
   string never collide and share the day (the old script is in `tests/legacy_scripts.py`).
   `test_command_costs.py` asserts the old and the new costs side by side, including the busiest
   hour of one address (4,621 → 3,721).
-- **Stats:** cached `s-maxage=300`; any query parameter → `422` and never cached; `HEAD` as `GET`.
+- **Stats:** cached `s-maxage=900, stale-while-revalidate=900, stale-if-error=86400` (the list:
+  the same with `stale-if-error=604800`); any query parameter → `422` and never cached; `HEAD` as
+  `GET`.
 - **Privacy:** after visits, a bot and a refusal, neither the stored data nor the DEBUG logs contain
   the IP, the address group or the `User-Agent`.
 - **Mutation checks** (run by hand, every one must turn a test red): each cap's comparison moved by
@@ -273,8 +275,9 @@ scripts on real Upstash.
   exception, without its log, reporting `counted`, retrying, or not at all; the runner never or
   always unreachable; every, no, or any-position Upstash reply taken as a quota reply; the quota
   text without `ERR`; the daily reply dropped; a non-JSON body not unreachable; decoding errors
-  unreachable; the caps' upper bound removed or one lower. Two mutants are equivalent and survive
-  by design: `math.floor` dropped from the visitor part (the request part is always below 2³², so
+  unreachable; the caps' upper bound removed or one lower; each cache header reverted, without
+  `stale-if-error`, or with the other endpoint's value. Two mutants are equivalent and survive by
+  design: `math.floor` dropped from the visitor part (the request part is always below 2³², so
   `V + r/2³² ≥ C` exactly when `V ≥ C`) and `TimeoutError` dropped from the unreachable failures
   (it is an `OSError`).
 

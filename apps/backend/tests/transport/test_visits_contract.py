@@ -20,7 +20,7 @@ BROWSER = {
     "user-agent": BROWSER_AGENT,
     "sec-fetch-site": "same-origin",
 }
-STATS_CACHE = "public, s-maxage=300, stale-while-revalidate=300"
+STATS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400"
 
 
 def client_for(harness: Harness, endpoints: VisitEndpoints | None = None) -> TestClient:
