@@ -201,9 +201,7 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 - Colour tokens are semantic and switch with the theme on their own: `bg-page`, `text-ink`,
   `text-muted`, `border-line`, `bg-card`, `bg-accent`, `text-on-accent`, and `brand-red`,
   `brand-amber`, `brand-green`, `brand-blue`, `brand-violet`. A component written with them works
-  in both themes, so `dark:` is only for the rare case a token cannot express. `logo-*` colours, and
-  `atlas` (the 3D atlas's own dark background behind the embed), are the same in both themes on
-  purpose; `aspect-atlas` is the ratio of the atlas preview image. A new colour is a new token in both `:root` and `.dark`.
+  in both themes, so `dark:` is only for the rare case a token cannot express. `logo-*` colours are the same in both themes on purpose; `aspect-atlas` is the ratio of the atlas preview image. A new colour is a new token in both `:root` and `.dark`.
 - Type sizes are tokens too: `text-display`, `text-title`, `text-heading-lg`, `text-heading-md`,
   `text-heading`, `text-lead`, `text-body`, `text-nav`, `text-small`, `text-fine`, `text-caption`,
   `text-stat` (with `-sm` variants for narrow screens), plus `tracking-display`, `tracking-title`,

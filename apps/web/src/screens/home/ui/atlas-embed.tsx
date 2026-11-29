@@ -46,16 +46,17 @@ export const AtlasEmbed = (): ReactNode => {
   }, [i18n.language]);
 
   return (
-    <figure className="relative m-0 aspect-atlas w-full overflow-hidden rounded-panel border border-line bg-atlas">
-      <Image
-        priority
-        src={toPublicPath(PUBLIC_FILE.ATLAS_PREVIEW)}
-        width={ATLAS_PREVIEW_SIZE.width}
-        height={ATLAS_PREVIEW_SIZE.height}
-        alt={t('hero.atlasPreviewAlt')}
-        className="absolute inset-0 h-full w-full object-cover"
-      />
-      {isFailed ? null : (
+    <figure className="relative m-0 aspect-atlas w-full">
+      {isFailed ? (
+        <Image
+          priority
+          src={toPublicPath(PUBLIC_FILE.ATLAS_PREVIEW)}
+          width={ATLAS_PREVIEW_SIZE.width}
+          height={ATLAS_PREVIEW_SIZE.height}
+          alt={t('hero.atlasPreviewAlt')}
+          className="absolute inset-0 h-full w-full rounded-panel object-cover"
+        />
+      ) : (
         <iframe
           key={i18n.language}
           ref={frameRef}
