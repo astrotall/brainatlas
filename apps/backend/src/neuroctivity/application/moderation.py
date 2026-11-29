@@ -154,8 +154,10 @@ class Moderate:
                 logger.info("telegram_update_ignored", extra={"reason": "duplicate"})
                 return
             await self._dispatch(update)
-        except DependencyUnavailableError:
-            logger.warning("moderation_store_unavailable", extra={"update_id": update.update_id})
+        except DependencyUnavailableError as error:
+            logger.warning(
+                "moderation_store_unavailable", extra={"update_id": update.update_id, **error.log_fields}
+            )
             await self._tell(update.chat_id, Notice.TEMPORARY_ERROR, None)
         except NotificationFailedError:
             logger.warning("moderator_chat_failed", extra={"update_id": update.update_id})

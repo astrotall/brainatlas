@@ -442,7 +442,24 @@ def test_an_unavailable_store_tells_the_moderator_to_retry(event: Tap | Message)
 class UnavailableLedger:
     async def claim(self, update_id: int) -> bool:
         del update_id
-        raise DependencyUnavailableError(Dependency.STORE)
+        raise DependencyUnavailableError(Dependency.STORE, "claim_token", "ConnectError")
+
+
+def test_a_store_failure_is_one_warning_with_the_update_and_the_cause(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harness = ModerationHarness(ledger_port=UnavailableLedger())
+
+    with caplog.at_level(logging.DEBUG):
+        harness.tap(Decision.REJECT, REVIEW.id)
+
+    warnings = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert [record.message for record in warnings] == ["moderation_store_unavailable"]
+    assert {name: vars(warnings[0])[name] for name in ("operation", "error")} == {
+        "operation": "claim_token",
+        "error": "ConnectError",
+    }
+    assert isinstance(vars(warnings[0])["update_id"], int)
 
 
 def test_an_unavailable_update_ledger_tells_the_moderator_to_retry_and_does_nothing_else() -> None:

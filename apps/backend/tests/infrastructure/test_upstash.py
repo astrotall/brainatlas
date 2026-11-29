@@ -9,7 +9,6 @@ from upstash_redis.errors import UpstashError
 from neuroctivity.application.errors import DependencyUnavailableError, StoreUnreachableError
 from neuroctivity.infrastructure.redis_scripts import CLAIM_TOKEN
 from neuroctivity.infrastructure.upstash import BoundedScriptRunner, Evaluate, UpstashEvaluate
-from tests.logs import logged_text
 
 PROVIDER_MESSAGE = "WRONGPASS invalid password for prod:review:secret"
 
@@ -62,7 +61,7 @@ def test_passes_the_script_keys_and_arguments_through() -> None:
         (TypeError(PROVIDER_MESSAGE), DependencyUnavailableError),
     ],
 )
-def test_a_provider_failure_becomes_unavailable_without_logging_its_message(
+def test_a_provider_failure_becomes_unavailable_carrying_only_the_script_and_the_error_type(
     error: Exception, expected: type[DependencyUnavailableError], caplog: pytest.LogCaptureFixture
 ) -> None:
     runner = BoundedScriptRunner(failing(error), timeout_seconds=1)
@@ -72,9 +71,9 @@ def test_a_provider_failure_becomes_unavailable_without_logging_its_message(
 
     assert type(raised.value) is expected
     assert raised.value.__cause__ is None
-    assert "redis_unavailable" in caplog.text
-    assert PROVIDER_MESSAGE not in logged_text(caplog)
-    assert "secret" not in logged_text(caplog)
+    assert raised.value.log_fields == {"operation": CLAIM_TOKEN.name, "error": type(error).__name__}
+    assert PROVIDER_MESSAGE not in str(raised.value)
+    assert [record for record in caplog.records if record.name.startswith("neuroctivity")] == []
 
 
 def test_a_hanging_call_is_cut_off_at_the_timeout() -> None:

@@ -106,10 +106,10 @@ def test_a_redis_failure_on_a_visit_is_204_not_counted_logged_and_never_retried(
     assert response.headers["cache-control"] == "no-store"
     assert_documented(response, "/api/visit", "post")
     assert upstash.calls == 1
-    assert [record.message for record in caplog.records if record.name.startswith("neuroctivity")] == [
-        "redis_unavailable",
-        "visit_not_recorded",
-    ]
+    records = [record for record in caplog.records if record.name.startswith("neuroctivity")]
+    assert [record.message for record in records] == ["visit_not_recorded"]
+    assert vars(records[0])["operation"] == "record_visit"
+    assert vars(records[0])["error"] == type(error).__name__
     assert "max requests" not in logged_text(caplog)
 
 

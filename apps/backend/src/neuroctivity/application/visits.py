@@ -50,8 +50,8 @@ class RecordVisit:
         )
         try:
             outcome = await self._counter.record(visit)
-        except StoreUnreachableError:
-            logger.warning("visit_not_recorded")
+        except StoreUnreachableError as error:
+            logger.warning("visit_not_recorded", extra=error.log_fields)
             return VisitOutcome.NOT_RECORDED
         if outcome in LIMITED_OUTCOMES:
             logger.info("visit_rate_limited", extra={"limit": outcome.value})

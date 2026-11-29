@@ -279,7 +279,8 @@ scripts on real Upstash.
   `BoundedScriptRunner` and Redis adapters, the plan-limit reply (exact and with Upstash's
   `Limit: …, Usage: …` suffix), the daily-limit reply, a connection error, a read timeout, an
   `OSError`, a non-JSON body and the 2 s timeout → `POST /api/visit` is `204`, `no-store`, after
-  **one** call, logged `redis_unavailable` + `visit_not_recorded` and never the reply text. Every
+  **one** call, logged once as `visit_not_recorded` with `operation` and `error` and never the
+  reply text. Every
   other Redis reply (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`, a decoding error, the quota
   text without its `ERR` prefix), a `KeyError` / `TypeError` from the client and an answer of the
   wrong shape → still `503`; a programming error → `500`. At the plan limit the stats, the list and
@@ -317,6 +318,33 @@ scripts on real Upstash.
   design: `math.floor` dropped from the visitor part (the request part is always below 2³², so
   `V + r/2³² ≥ C` exactly when `V ≥ C`) and `TimeoutError` dropped from the unreachable failures
   (it is an `OSError`).
+
+### Logging (BRA-22)
+
+- `tests/infrastructure/test_logs.py`: `LOG_LEVEL` default `warning`, any case accepted, a
+  malformed value fails without echoing it; one handler however often the app is created, root and
+  third-party loggers untouched; WARNING and above on stderr, the rest on stdout; records below the
+  level dropped; one JSON line with only listed fields; an unlisted field, a `%s` argument and an
+  exception message never written; newlines, U+2028, NUL, bidi and emoji stay on one ASCII line; a
+  value JSON cannot encode is written as text; a closed stream is reported by `logging`, never
+  raised. The allowlist test parses `src` and requires the logged keys and `LOGGED_FIELDS` to be
+  equal.
+- `tests/test_log_privacy.py`: through the real handler, the IP, `User-Agent`, client secret,
+  review text, token, translation, webhook secret, Redis replies and exception messages never reach
+  stdout or stderr, also JSON-escaped; a failed visit and every other Redis failure write exactly
+  one line with `operation` and `error`.
+- `conftest.py` sets `LOG_LEVEL=debug` for every test, so the DEBUG privacy assertions elsewhere
+  see everything, and restores the package logger after each test.
+- **Mutation checks** (run by hand, every one must turn a test red): the runner logging again; the
+  detail dropped from either failure kind; `visit_not_recorded`, `service_unavailable` or
+  `moderation_store_unavailable` without their fields; `log_fields` keeping empty values or
+  renaming a key; the allowlist bypassed; the message interpolated; the exception message written,
+  its type or its frames dropped; `ensure_ascii` off; `default=str` dropped; every level on stderr,
+  or WARNING on stdout; a stream `ValueError` not handled; the level ignored; a handler added per
+  app; the handler on the root logger; no formatter; the default level changed; the level read
+  case-sensitively; `configure_logging` not called, or called after the wiring; `unhandled_error`
+  without its type; an unlisted key logged directly or through `**kwargs`; a listed key nobody
+  logs.
 
 ### Privacy and output safety
 

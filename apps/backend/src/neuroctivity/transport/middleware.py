@@ -75,7 +75,11 @@ class ContainUnhandledErrors:
             await self._app(scope, receive, send_and_track)
         except Exception as error:
             redacted = RedactedError(type(error).__name__)
-            logger.exception("unhandled_error", exc_info=(RedactedError, redacted, error.__traceback__))
+            logger.exception(
+                "unhandled_error",
+                exc_info=(RedactedError, redacted, error.__traceback__),
+                extra={"error": type(error).__name__},
+            )
             if not started:
                 await error_response(ErrorCode.INTERNAL)(scope, receive, send)
 

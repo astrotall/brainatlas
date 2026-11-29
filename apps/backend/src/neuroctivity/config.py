@@ -29,6 +29,17 @@ class ClientIpSource(StrEnum):
     PEER = "peer"
 
 
+class LogLevel(StrEnum):
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+
+
+def lowercase(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
 def comma_separated(value: object) -> object:
     if isinstance(value, str):
         return [item.strip() for item in value.split(",") if item.strip()]
@@ -51,6 +62,7 @@ class Settings(BaseSettings):
     )
 
     api_docs_enabled: bool = False
+    log_level: Annotated[LogLevel, BeforeValidator(lowercase)] = LogLevel.WARNING
     vercel: str = ""
     vercel_env: str = ""
 

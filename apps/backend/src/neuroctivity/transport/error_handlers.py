@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 from starlette.routing import compile_path
 
 from neuroctivity.application.errors import (
+    Dependency,
     DependencyUnavailableError,
     HumanCheckFailedError,
     RateLimitedError,
@@ -115,8 +116,11 @@ def handle_rate_limited(_request: Request, error: Exception) -> JSONResponse:
 
 
 def handle_unavailable(_request: Request, error: Exception) -> JSONResponse:
-    dependency = error.dependency.value if isinstance(error, DependencyUnavailableError) else "client_address"
-    logger.warning("service_unavailable", extra={"dependency": dependency})
+    if isinstance(error, DependencyUnavailableError):
+        fields = {"dependency": error.dependency.value, **error.log_fields}
+    else:
+        fields = {"dependency": Dependency.CLIENT_ADDRESS.value}
+    logger.warning("service_unavailable", extra=fields)
     return error_response(ErrorCode.SERVICE_UNAVAILABLE)
 
 
