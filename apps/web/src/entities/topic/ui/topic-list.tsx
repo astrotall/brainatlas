@@ -4,14 +4,28 @@ import type { Topic } from '../model/topic';
 
 export interface TopicListProps {
   label: string;
+  count?: string;
   topics: readonly Topic[];
   selectedId: string | null;
   onSelect: (topicId: string) => void;
 }
 
-export const TopicList = ({ label, topics, selectedId, onSelect }: TopicListProps): ReactNode => (
+export const TopicList = ({
+  label,
+  count,
+  topics,
+  selectedId,
+  onSelect,
+}: TopicListProps): ReactNode => (
   <nav aria-label={label} className="flex min-w-0 flex-col">
-    <h2 className="m-0 mb-3 text-heading font-extrabold tracking-heading">{label}</h2>
+    <div className="mb-3 flex items-baseline justify-between gap-3">
+      <h2 className="m-0 text-heading font-extrabold tracking-heading">{label}</h2>
+      {count === undefined ? null : (
+        <span aria-live="polite" className="text-small text-muted">
+          {count}
+        </span>
+      )}
+    </div>
     {topics.map((topic, index) => {
       const isSelected = topic.id === selectedId;
       return (
@@ -30,7 +44,15 @@ export const TopicList = ({ label, topics, selectedId, onSelect }: TopicListProp
           <span aria-hidden="true" className="w-6 flex-none text-small text-muted">
             {formatOrdinal(index)}
           </span>
-          <span>{topic.title}</span>
+          <span className="flex flex-col">
+            <span>{topic.title}</span>
+            {topic.caption === undefined ? null : (
+              <>
+                {' '}
+                <span className="text-fine font-medium text-muted">{topic.caption}</span>
+              </>
+            )}
+          </span>
         </button>
       );
     })}

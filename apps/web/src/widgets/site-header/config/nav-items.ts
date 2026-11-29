@@ -16,7 +16,7 @@ interface NavTarget {
   pageHref: string;
 }
 
-const homeSection = (section: SectionId): string => `${ROUTE.HOME}${toSectionAnchor(section)}`;
+const homeSection = (section: SectionId): string => `${ROUTE.ROOT}${toSectionAnchor(section)}`;
 
 const NAV_TARGETS: readonly NavTarget[] = [
   { key: NAV_KEY.COURSE, section: SECTION_ID.COURSE, pageHref: homeSection(SECTION_ID.COURSE) },

@@ -28,8 +28,8 @@ This is the policy of every path except the [Turnstile routes](#cloudflare-turns
 | Directive         | Sources                  | Why                                                       |
 | ----------------- | ------------------------ | --------------------------------------------------------- |
 | `default-src`     | `'none'`                 | Anything not listed below is blocked.                     |
-| `script-src`      | `'self' 'unsafe-inline'` | Next bootstrap scripts and the legacy pages' inline code. |
-| `style-src`       | `'self' 'unsafe-inline'` | Next stylesheets and the legacy pages' inline styles.     |
+| `script-src`      | `'self' 'unsafe-inline'` | Next bootstrap scripts and the atlas page's inline code.  |
+| `style-src`       | `'self' 'unsafe-inline'` | Next stylesheets and the atlas page's inline styles.      |
 | `img-src`         | `'self' data:`           | The atlas preview and inline images.                      |
 | `font-src`        | `'self' data:`           | The atlas embeds its fonts; `next/font` self-hosts later. |
 | `connect-src`     | `'self'`                 | The API is same-origin.                                   |
@@ -59,9 +59,9 @@ asks for exactly these two when no nonce is used. `connect-src 'self'` is needed
 pre-clearance mode, which the site does not use, and is already present. `style-src` and other
 directives are not mentioned.
 
-The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): `/`, `/index` and
-`/index.html`, the three URLs of the home page. In-site links back to the home page point to
-`index.html`.
+The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): only `/`, the home page. The
+old home URLs `/index` and `/index.html` are redirects to `/` and never serve the page, so they do
+not need the policy.
 
 **Adding a route that hosts the widget means adding it to `TURNSTILE_ROUTES`**, with the matching
 test change, in the same change. List every URL that serves the page, rewrites and file name
@@ -82,7 +82,7 @@ per-request rendering, which the Vercel Hobby limits rule out: every page is sta
 tightening is not done.
 
 **Our own code adds no new inline scripts.** Anything that must run before first paint is a static
-file. `'unsafe-inline'` is there for the framework and for the legacy pages, and is not permission
+file. `'unsafe-inline'` is there for the framework and for the atlas page, and is not permission
 to write more.
 
 ### `'unsafe-eval'` exists only under `next dev`
@@ -102,7 +102,7 @@ may host other subdomains; both directives affect them and cannot be undone quic
 
 ## Permissions-Policy
 
-`fullscreen` is allowed for this origin because the home page delegates it to the atlas iframe.
+`fullscreen` is allowed for this origin for the atlas, which the home page will embed in an iframe.
 The workbook export is a file download, which this header does not govern. A feature the site
 starts to use moves from the denied list to the allowed one in the same change. Check the browser
 console after editing the list: Chrome warns about names it does not recognise.
@@ -111,13 +111,14 @@ console after editing the list: Chrome warns about names it does not recognise.
 
 | Paths                                                               | Value                                                |
 | ------------------------------------------------------------------- | ---------------------------------------------------- |
-| Home, workbook and quiz pages, short and `.html` forms, and `/`     | `public, max-age=0, must-revalidate`                 |
+| Next.js pages (`/`, `/workbook`, `/kira`, `/licenses`)              | no rule; Next and the host set it                    |
 | Atlas (both forms), `atlas-preview.jpg`, both `LICENSE-*.txt` files | `public, max-age=3600, stale-while-revalidate=86400` |
 | `/_next/static`                                                     | set by Next: `public, max-age=31536000, immutable`   |
 | `/api/*`                                                            | no rule; each function sets its own                  |
 | 404                                                                 | no rule; Next sends `no-store`                       |
 
-- **Pages** revalidate every time, so a change shows at once. An unchanged page costs a `304`.
+- **Pages** are Next.js output and get Next's and the host's own policy; no rule here overrides
+  it. What Vercel sends for them is not verified until deployment is set up for the monorepo.
 - **Unhashed files** are fresh for one hour, which covers a study session without downloading the
   1.6 MB atlas again. Chrome applies `stale-while-revalidate` to subresources such as the preview
   image, which may therefore be shown stale once, up to about 25 hours after a change. Page and
@@ -129,8 +130,8 @@ console after editing the list: Chrome warns about names it does not recognise.
 Every new file must be registered in `PUBLIC_FILE` (`public-files.ts`) **and** given a policy in
 `PUBLIC_FILE_CACHE` (`cache-policy.ts`). An unregistered file fails the public-surface test; a
 registered file without a policy fails the typecheck. Unhashed files, such as
-`public/theme-init.js`, get the moderate policy and never `immutable`. Only the three HTML pages
-that are not the atlas revalidate on every request.
+`public/theme-init.js`, get the moderate policy and never `immutable`. Pages do not belong in
+`public/`: a new page is a Next.js route.
 
 ## Known limits
 
@@ -139,7 +140,8 @@ that are not the atlas revalidate on every request.
 - A percent-encoded spelling of the home page, such as `/index%2Ehtml`, keeps the policy without
   Turnstile.
 - Under `next start`, Next's own `308` redirects (trailing slash, repeated slash) carry none of
-  these headers. The page they lead to does.
+  these headers. The page they lead to does. The same is expected of the permanent redirects from
+  the retired page URLs (`LEGACY_REDIRECTS`).
 - Cache rules match the exact file name. A percent-encoded spelling of a file is served with
   Next's default `public, max-age=0`.
 - `/api/docs` loads Swagger UI from a third-party host, which this policy blocks. It is therefore

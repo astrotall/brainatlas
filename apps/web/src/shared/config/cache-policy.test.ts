@@ -4,25 +4,13 @@ import { describe, expect, it } from 'vitest';
 import nextConfig from '../../../next.config';
 import { buildCacheHeaderRules, CACHE_CONTROL, PUBLIC_FILE_CACHE } from './cache-policy';
 import type { CacheControl } from './cache-policy';
-import { PUBLIC_FILE, PUBLIC_FILES, toPublicPath } from './public-files';
-import type { PublicFile } from './public-files';
+import { PUBLIC_FILES, toPublicPath } from './public-files';
 import { LEGACY_REWRITES } from './routes';
 import { buildSecurityHeaderRule, buildTurnstileHeaderRules } from './security-headers';
 
 const BASE_URL = 'http://localhost';
 
-const PAGES: readonly PublicFile[] = [PUBLIC_FILE.HOME, PUBLIC_FILE.WORKBOOK, PUBLIC_FILE.KIRA];
-
 const SERVED_URLS: ReadonlyArray<readonly [string, CacheControl]> = [
-  ['/', CACHE_CONTROL.REVALIDATE],
-  ['/?lang=en', CACHE_CONTROL.REVALIDATE],
-  ['/index', CACHE_CONTROL.REVALIDATE],
-  ['/index.html', CACHE_CONTROL.REVALIDATE],
-  ['/workbook', CACHE_CONTROL.REVALIDATE],
-  ['/workbook/', CACHE_CONTROL.REVALIDATE],
-  ['/workbook.html', CACHE_CONTROL.REVALIDATE],
-  ['/kira', CACHE_CONTROL.REVALIDATE],
-  ['/kira.html', CACHE_CONTROL.REVALIDATE],
   ['/mozg-3d-atlas-2', CACHE_CONTROL.MODERATE],
   ['/mozg-3d-atlas-2?embed=1&mode=p:memory', CACHE_CONTROL.MODERATE],
   ['/mozg-3d-atlas-2.html', CACHE_CONTROL.MODERATE],
@@ -33,6 +21,11 @@ const SERVED_URLS: ReadonlyArray<readonly [string, CacheControl]> = [
 ];
 
 const UNRULED_URLS: readonly string[] = [
+  '/',
+  '/?lang=en',
+  '/workbook',
+  '/kira',
+  '/licenses',
   '/_next/static/chunks/app.css',
   '/_next/static/media/atlas-preview.jpg',
   '/_next/image?url=%2Fatlas-preview.jpg',
@@ -111,15 +104,8 @@ describe('cache policy', () => {
     expect(PUBLIC_FILE_CACHE[file]).not.toContain('immutable');
   });
 
-  it.each(PUBLIC_FILES.filter((file) => !PAGES.includes(file)))(
-    'gives %s the moderate policy',
-    (file) => {
-      expect(PUBLIC_FILE_CACHE[file]).toBe(CACHE_CONTROL.MODERATE);
-    },
-  );
-
-  it.each(PAGES)('makes browsers revalidate %s', (file) => {
-    expect(PUBLIC_FILE_CACHE[file]).toBe(CACHE_CONTROL.REVALIDATE);
+  it.each(PUBLIC_FILES)('gives %s the moderate policy', (file) => {
+    expect(PUBLIC_FILE_CACHE[file]).toBe(CACHE_CONTROL.MODERATE);
   });
 
   it('keeps the moderate policy fresh for an hour and stale for at most a day more', () => {

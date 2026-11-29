@@ -10,8 +10,9 @@ students and lifelong learners: a course page, a searchable workbook with quizze
 local notes, and an interactive 3D brain atlas. Planned additions: visitor reviews moderated
 through Telegram, translated on approval, and a privacy-preserving visit counter.
 
-The site is being moved from four hand-written HTML pages to a Next.js app. Until that conversion
-is done (BRA-3, BRA-4), the legacy pages are served unchanged from `public/`.
+The site has moved from hand-written HTML pages to a Next.js app: the home page, the workbook,
+the quiz and the licences are Next.js routes. Only the 3D atlas is still a legacy page, served
+unchanged from `public/`; the brain on the home page is not built yet.
 
 ## Locked architectural decisions
 
@@ -94,11 +95,14 @@ deployment is reported as unverified.
 
 ## Public surface
 
-`public/` holds the seven legacy files plus `theme-init.js`, each registered in `PUBLIC_FILE`;
-anything else in the repository is a 404. The
-short URLs Netlify used to serve (`/index`, `/workbook`, `/kira`, `/mozg-3d-atlas-2`) and `/` are
-Next.js rewrites defined once in `src/shared/config/routes.ts`, next to the `/api/*` rewrite to the
-Python function and the dev-only proxy to `make run`. Security headers and cache rules
+`public/` holds the atlas, its preview image, the two licence texts and `theme-init.js`, each
+registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`
+and `/licenses` are Next.js pages. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The retired
+URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`) are permanent
+redirects to the new pages (`LEGACY_REDIRECTS`), so old links and bookmarks keep working; the atlas
+itself still links to `index.html`. Rewrites and redirects are defined once in
+`src/shared/config/routes.ts`, next to the `/api/*` rewrite to the Python function and the
+dev-only proxy to `make run`. Security headers and cache rules
 are set by `headers()` in `next.config.ts`; every new file in `public/` needs a cache policy (see
 the security headers guide).
 

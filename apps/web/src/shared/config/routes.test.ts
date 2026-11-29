@@ -3,32 +3,31 @@ import { describe, expect, it } from 'vitest';
 import nextConfig from '../../../next.config';
 import { PUBLIC_FILE, PUBLIC_FILES, toPublicPath } from './public-files';
 import type { PublicFile } from './public-files';
-import { API_REWRITES, LEGACY_REWRITES } from './routes';
-import type { LegacyRewrite } from './routes';
+import { API_REWRITES, LEGACY_REDIRECTS, LEGACY_REWRITES, ROUTE } from './routes';
+import type { LegacyRewrite, Redirect } from './routes';
 
 const BASE_URL = 'http://localhost';
 
 const LEGACY_URLS: ReadonlyArray<readonly [string, PublicFile]> = [
-  ['/', PUBLIC_FILE.HOME],
-  ['/index.html', PUBLIC_FILE.HOME],
-  ['/index', PUBLIC_FILE.HOME],
-  ['/workbook.html', PUBLIC_FILE.WORKBOOK],
-  ['/workbook', PUBLIC_FILE.WORKBOOK],
-  ['/kira.html', PUBLIC_FILE.KIRA],
-  ['/kira', PUBLIC_FILE.KIRA],
   ['/mozg-3d-atlas-2.html', PUBLIC_FILE.ATLAS],
   ['/mozg-3d-atlas-2', PUBLIC_FILE.ATLAS],
   ['/mozg-3d-atlas-2.html?mode=p:memory&embed=1', PUBLIC_FILE.ATLAS],
   ['/mozg-3d-atlas-2.html?mode=c:dopamine', PUBLIC_FILE.ATLAS],
   ['/mozg-3d-atlas-2?embed=1&mode=p:memory', PUBLIC_FILE.ATLAS],
   ['/mozg-3d-atlas-2?mode=c:dopamine', PUBLIC_FILE.ATLAS],
-  ['/index?lang=en', PUBLIC_FILE.HOME],
   ['/atlas-preview.jpg', PUBLIC_FILE.ATLAS_PREVIEW],
   ['/LICENSE-freesurfer.txt', PUBLIC_FILE.FREESURFER_LICENSE],
   ['/LICENSE-atlas-data.txt', PUBLIC_FILE.ATLAS_DATA_LICENSE],
 ];
 
 const UNSERVED_URLS: readonly string[] = [
+  '/',
+  '/index',
+  '/index.html',
+  '/workbook',
+  '/workbook.html',
+  '/kira',
+  '/kira.html',
   '/README.md',
   '/README',
   '/package.json',
@@ -49,6 +48,27 @@ const loadRewrites = async (): Promise<readonly LegacyRewrite[]> => {
   }
 
   return rewrites;
+};
+
+const REDIRECTED_URLS: ReadonlyArray<readonly [string, string]> = [
+  ['/index', ROUTE.ROOT],
+  ['/index.html', ROUTE.ROOT],
+  ['/workbook.html', ROUTE.WORKBOOK],
+  ['/kira.html', ROUTE.KIRA],
+];
+
+const loadRedirects = async (): Promise<readonly Redirect[]> => {
+  const redirects = await nextConfig(PHASE_PRODUCTION_BUILD).redirects?.();
+
+  if (redirects === undefined) {
+    throw new TypeError('next.config.ts must return the legacy redirects');
+  }
+
+  return redirects.map(({ source, destination, permanent }) => ({
+    source,
+    destination,
+    permanent: permanent === true,
+  }));
 };
 
 const servedFile = (url: string, rewrites: readonly LegacyRewrite[]): PublicFile | undefined => {
@@ -80,4 +100,28 @@ describe('legacy URLs', () => {
       expect(PUBLIC_FILES.map(toPublicPath)).not.toContain(source);
     },
   );
+});
+
+describe('retired legacy pages', () => {
+  it('registers exactly the redirects defined in shared config', async () => {
+    expect(await loadRedirects()).toEqual(LEGACY_REDIRECTS);
+  });
+
+  it.each(REDIRECTED_URLS)('permanently redirects %s to %s', async (url, destination) => {
+    const redirect = (await loadRedirects()).find(({ source }) => source === url);
+
+    expect(redirect).toEqual({ source: url, destination, permanent: true });
+  });
+
+  it.each(LEGACY_REDIRECTS)(
+    'never redirects $source to a file or another redirect',
+    ({ destination }) => {
+      expect(Object.values(ROUTE)).toContain(destination);
+      expect(LEGACY_REDIRECTS.map(({ source }) => source)).not.toContain(destination);
+    },
+  );
+
+  it.each(LEGACY_REDIRECTS)('uses a literal source for $source', ({ source }) => {
+    expect(source).toMatch(/^\/[a-z0-9.-]+$/);
+  });
 });

@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "title": "Licenses · Neuroctivity"
+  },
+  "title": "Licenses",
+  "intro": "The atlas is built on FreeSurfer data and software. The license texts are shown here and kept inside the atlas itself.",
+  "documents": {
+    "freesurfer": "FreeSurfer license and attribution.",
+    "atlasData": "License for the atlas data."
+  },
+  "download": "Download the file"
+}

@@ -17,6 +17,22 @@ const Interactive = (): ReactNode => {
   );
 };
 
+const WithCaptions = (): ReactNode => {
+  const [selectedId, setSelectedId] = useState<string | null>('neuron');
+  return (
+    <TopicList
+      label="Темы курса"
+      count="2 / 10"
+      topics={[
+        { id: 'neuron', title: 'Нейрон: строение и функция', caption: 'Клетки и сигналы' },
+        { id: 'memory', title: 'Память и нейропластичность', caption: 'Функции мозга' },
+      ]}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+    />
+  );
+};
+
 const meta = {
   title: 'entities/topic/TopicList',
   component: Interactive,
@@ -34,3 +50,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const CaptionsAndCount: Story = { render: () => <WithCaptions /> };

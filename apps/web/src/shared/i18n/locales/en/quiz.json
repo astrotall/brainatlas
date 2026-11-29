@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "title": "Quiz · Neuroctivity"
+  },
+  "eyebrow": "Learning lab",
+  "title": "Test how the brain works",
+  "lead": "Eight short questions on neurons, brain systems, memory and scientific methods. Answers are not saved.",
+  "progress": "Question {{current}} of {{total}}",
+  "next": "Next →",
+  "finish": "Finish",
+  "feedback": {
+    "correct": "Correct. {{explanation}}",
+    "incorrect": "Not quite. {{explanation}}"
+  },
+  "result": {
+    "title": "Round complete!",
+    "score": "Correct answers: {{score}} of {{total}}",
+    "retry": "Try again"
+  },
+  "disclaimer": "The trainer is for reviewing study concepts. It does not assess ability and does not save answers or personal data.",
+  "questions": {
+    "neurons": {
+      "topic": "Neurons",
+      "text": "Which part of a neuron usually receives incoming signals?",
+      "options": {
+        "a": "Dendrites",
+        "b": "Myelin sheath",
+        "c": "Axon terminals"
+      },
+      "explanation": "Dendrites receive many signals from other cells."
+    },
+    "electricalSignals": {
+      "topic": "Electrical signals",
+      "text": "What happens during an action potential?",
+      "options": {
+        "a": "A brief change in a neuron’s membrane voltage",
+        "b": "A new cell is formed",
+        "c": "A synapse permanently closes"
+      },
+      "explanation": "An action potential is a rapidly travelling electrical impulse associated with ions moving across the membrane."
+    },
+    "synapses": {
+      "topic": "Synapses",
+      "text": "How is a signal most often transmitted across a chemical synapse?",
+      "options": {
+        "a": "Molecules are released into the synaptic cleft",
+        "b": "The cells fuse into one",
+        "c": "The signal travels only through bone"
+      },
+      "explanation": "Transmitters are released from a neuron terminal and bind to receptors on the next cell."
+    },
+    "brainSystems": {
+      "topic": "Brain systems",
+      "text": "Which statement about brain function is most accurate?",
+      "options": {
+        "a": "Many functions emerge from interactions among multiple regions",
+        "b": "Each complex function belongs to one single spot",
+        "c": "The hemispheres work entirely independently"
+      },
+      "explanation": "Regions specialize, but complex functions are usually supported by distributed networks."
+    },
+    "memory": {
+      "topic": "Memory",
+      "text": "What is one important role of the hippocampus in memory?",
+      "options": {
+        "a": "It helps form new episodic memories",
+        "b": "It creates visual signals in the retina",
+        "c": "It directly controls every muscle contraction"
+      },
+      "explanation": "The hippocampus helps bind elements of new experiences; long-term memory is distributed across brain networks."
+    },
+    "neuroplasticity": {
+      "topic": "Neuroplasticity",
+      "text": "What does synaptic plasticity mean?",
+      "options": {
+        "a": "Connections between neurons can change their effectiveness",
+        "b": "All neurons are constantly equally active",
+        "c": "The brain stops communicating"
+      },
+      "explanation": "Changing synaptic strength is one cellular mechanism involved in learning and memory."
+    },
+    "researchMethods": {
+      "topic": "Research methods",
+      "text": "What does functional MRI (fMRI) usually measure?",
+      "options": {
+        "a": "Indirect changes related to blood flow and blood oxygenation",
+        "b": "Electrical impulses from every individual neuron directly",
+        "c": "A person’s thoughts without measurement"
+      },
+      "explanation": "fMRI estimates a haemodynamic signal; it is not a direct reading of neural impulses or thoughts."
+    },
+    "sleepAndBiologicalRhythms": {
+      "topic": "Sleep and biological rhythms",
+      "text": "What is the best description of a circadian rhythm?",
+      "options": {
+        "a": "An internal cycle of about a day",
+        "b": "A one-second knee reflex",
+        "c": "A change that happens only during eating"
+      },
+      "explanation": "Circadian rhythms help coordinate body processes with the day–night cycle."
+    }
+  }
+}

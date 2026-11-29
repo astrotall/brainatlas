@@ -5,6 +5,7 @@ import {
   buildRewrites,
   buildSecurityHeaderRule,
   buildTurnstileHeaderRules,
+  LEGACY_REDIRECTS,
 } from './src/shared/config';
 
 const nextConfig = (phase: string): NextConfig => {
@@ -24,6 +25,7 @@ const nextConfig = (phase: string): NextConfig => {
         ...buildTurnstileHeaderRules({ isDevelopment: isDevelopmentServer }),
         ...buildCacheHeaderRules(),
       ]),
+    redirects: () => Promise.resolve([...LEGACY_REDIRECTS]),
     rewrites: () => Promise.resolve(buildRewrites({ isLocalDevelopment })),
   };
 };

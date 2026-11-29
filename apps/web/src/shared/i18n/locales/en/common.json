@@ -19,5 +19,6 @@
   "rating": {
     "value_one": "{{count}} of 5",
     "value_other": "{{count}} of 5"
-  }
+  },
+  "scrollToTop": "Back to top"
 }

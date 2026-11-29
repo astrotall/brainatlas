@@ -91,14 +91,7 @@ const REQUEST_URLS: readonly string[] = [
   '/a%20b?x=%3Cscript%3E',
 ];
 
-const WIDGET_URLS: readonly string[] = [
-  '/',
-  '/?lang=en',
-  '/index',
-  '/index?lang=en',
-  '/index.html',
-  '/index.html?utm_source=a#resources',
-];
+const WIDGET_URLS: readonly string[] = ['/', '/?lang=en', '/?utm_source=a#resources'];
 
 const PLAIN_URLS: readonly string[] = [
   ...new Set([
@@ -107,6 +100,10 @@ const PLAIN_URLS: readonly string[] = [
     ...LEGACY_REWRITES.map(({ source }) => source).filter(
       (source) => !TURNSTILE_ROUTES.includes(source),
     ),
+    '/index',
+    '/index?lang=en',
+    '/index.html',
+    '/licenses',
     '/index.htm',
     '/index.htmlx',
     '/indexXhtml',
@@ -300,17 +297,8 @@ describe('content security policy', () => {
 });
 
 describe('turnstile content security policy', () => {
-  it('is limited to the three URLs of the page that hosts the review form', () => {
-    expect(TURNSTILE_ROUTES).toEqual(['/', '/index', '/index.html']);
-  });
-
-  it('covers every URL that serves the home page', () => {
-    const homePath = LEGACY_REWRITES.find(({ source }) => source === ROUTE.HOME)?.destination;
-    const homeSources = LEGACY_REWRITES.filter(({ destination }) => destination === homePath).map(
-      ({ source }) => source,
-    );
-
-    expect([...TURNSTILE_ROUTES].sort()).toEqual([...homeSources, homePath].sort());
+  it('is limited to the home page that hosts the review form', () => {
+    expect(TURNSTILE_ROUTES).toEqual([ROUTE.ROOT]);
   });
 
   it.each(WIDGET_URLS)('sends %s the extended policy', async (url) => {

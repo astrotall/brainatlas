@@ -14,10 +14,10 @@ describe('header navigation', () => {
 
   it('links other pages to the home sections and the atlas page', () => {
     expect(buildNavItems(false)).toEqual([
-      { key: NAV_KEY.COURSE, href: `${ROUTE.HOME}#course` },
+      { key: NAV_KEY.COURSE, href: `${ROUTE.ROOT}#course` },
       { key: NAV_KEY.ATLAS, href: ROUTE.ATLAS },
-      { key: NAV_KEY.LIBRARY, href: `${ROUTE.HOME}#resources` },
-      { key: NAV_KEY.REVIEWS, href: `${ROUTE.HOME}#reviews` },
+      { key: NAV_KEY.LIBRARY, href: `${ROUTE.ROOT}#resources` },
+      { key: NAV_KEY.REVIEWS, href: `${ROUTE.ROOT}#reviews` },
     ]);
   });
 

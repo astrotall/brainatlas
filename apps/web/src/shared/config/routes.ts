@@ -2,10 +2,10 @@ import { PUBLIC_FILE, toPublicPath } from './public-files';
 
 export const ROUTE = {
   ROOT: '/',
-  HOME: '/index',
   WORKBOOK: '/workbook',
   KIRA: '/kira',
   ATLAS: '/mozg-3d-atlas-2',
+  LICENSES: '/licenses',
 } as const;
 
 export interface Rewrite {
@@ -16,11 +16,27 @@ export interface Rewrite {
 export type LegacyRewrite = Rewrite;
 
 export const LEGACY_REWRITES: readonly LegacyRewrite[] = [
-  { source: ROUTE.ROOT, destination: toPublicPath(PUBLIC_FILE.HOME) },
-  { source: ROUTE.HOME, destination: toPublicPath(PUBLIC_FILE.HOME) },
-  { source: ROUTE.WORKBOOK, destination: toPublicPath(PUBLIC_FILE.WORKBOOK) },
-  { source: ROUTE.KIRA, destination: toPublicPath(PUBLIC_FILE.KIRA) },
   { source: ROUTE.ATLAS, destination: toPublicPath(PUBLIC_FILE.ATLAS) },
+];
+
+export interface Redirect {
+  readonly source: string;
+  readonly destination: string;
+  readonly permanent: boolean;
+}
+
+export const RETIRED_PAGE_PATH = {
+  HOME: '/index',
+  HOME_HTML: '/index.html',
+  WORKBOOK_HTML: '/workbook.html',
+  KIRA_HTML: '/kira.html',
+} as const;
+
+export const LEGACY_REDIRECTS: readonly Redirect[] = [
+  { source: RETIRED_PAGE_PATH.HOME, destination: ROUTE.ROOT, permanent: true },
+  { source: RETIRED_PAGE_PATH.HOME_HTML, destination: ROUTE.ROOT, permanent: true },
+  { source: RETIRED_PAGE_PATH.WORKBOOK_HTML, destination: ROUTE.WORKBOOK, permanent: true },
+  { source: RETIRED_PAGE_PATH.KIRA_HTML, destination: ROUTE.KIRA, permanent: true },
 ];
 
 export const API_PREFIX = '/api';

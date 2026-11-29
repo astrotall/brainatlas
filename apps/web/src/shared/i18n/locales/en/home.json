@@ -1,0 +1,244 @@
+{
+  "meta": {
+    "title": "Neuroctivity — learn the brain"
+  },
+  "hero": {
+    "eyebrow": "Neuroscience for the curious",
+    "title": "The brain is not a mystery. It is a system you can study.",
+    "lead": "Learn about neurons, the senses, memory, sleep and movement through clear explanations, an interactive atlas and scientific sources.",
+    "start": "Start learning →",
+    "openAtlas": "Open the 3D atlas",
+    "openBook": "Open the workbook"
+  },
+  "map": {
+    "title": "Build a map of knowledge, from a single cell to the whole brain",
+    "intro": "Start with the basics or jump straight to a topic. Each section links structure, function and evidence.",
+    "disclaimer": "The materials help you review basics related to the Russian EGE in biology, as well as GCSE/IGCSE, IB and AP biology. This is an independent study resource, not an official question bank; check your preparation against the current syllabus and your teacher’s guidance.",
+    "topics": {
+      "neuron": {
+        "title": "The neuron and the electrical signal",
+        "text": "Parts of a neuron, the action potential, myelin and signal transmission."
+      },
+      "synapses": {
+        "title": "Synapses and neurotransmitters",
+        "text": "How cells exchange signals and change the strength of connections."
+      },
+      "anatomy": {
+        "title": "Anatomy and functional networks",
+        "text": "Cortex, subcortical structures and pathways, without reducing the brain to “one area, one function”."
+      },
+      "senses": {
+        "title": "Sensation and perception",
+        "text": "How visual, auditory and body signals travel from receptors to the brain."
+      },
+      "memory": {
+        "title": "Memory, learning and plasticity",
+        "text": "Encoding, consolidation, retrieval and rewiring of neural networks."
+      },
+      "sleep": {
+        "title": "Sleep, biological rhythms and movement",
+        "text": "How the brain organises sleep–wake cycles, coordination and precision of actions."
+      }
+    }
+  },
+  "next": {
+    "title": "What to study next, beyond the brain",
+    "intro": "These topics extend the course to whole-body human biology and give useful links to exam syllabi.",
+    "topics": {
+      "spinalCord": {
+        "title": "Spinal cord and reflexes",
+        "text": "Reflex arcs, sensory and motor pathways."
+      },
+      "sensorySystems": {
+        "title": "Sensory systems",
+        "text": "Vision, hearing, balance, touch and how receptors work."
+      },
+      "hormones": {
+        "title": "Hormones and homeostasis",
+        "text": "Endocrine regulation and keeping the internal environment stable."
+      },
+      "muscles": {
+        "title": "Muscles and movement control",
+        "text": "The neuromuscular junction, contraction and feedback."
+      },
+      "genetics": {
+        "title": "Genetics and evolution of the nervous system",
+        "text": "Inheritance, development and comparative biology."
+      },
+      "methods": {
+        "title": "Research methods",
+        "text": "EEG, MRI, fMRI, experimental design and critical evaluation of evidence."
+      }
+    }
+  },
+  "atlas": {
+    "title": "Explore the brain in 3D",
+    "intro": "Rotate the model, pick structures and see how areas combine into pathways and functional systems.",
+    "stats": {
+      "structures": "structures",
+      "processes": "animated processes",
+      "neurotransmitters": "neurotransmitters"
+    },
+    "steps": {
+      "find": {
+        "title": "Find",
+        "text": "Pick an area by name or tap it on the model."
+      },
+      "understand": {
+        "title": "Understand",
+        "text": "Read a short description of its function and neighbouring structures."
+      },
+      "connect": {
+        "title": "Connect",
+        "text": "Trace a signal pathway and relate it to the topic you are studying."
+      },
+      "check": {
+        "title": "Check",
+        "text": "Reinforce what you learned with questions and a review of terms."
+      }
+    },
+    "book": {
+      "title": "Workbook and topic trainer",
+      "text": "Search topics, write notes and take short tests with explanations.",
+      "open": "Open the workbook →",
+      "quiz": "General quiz"
+    }
+  },
+  "library": {
+    "title": "Scientific library",
+    "intro": "Open atlases, educational materials, articles and video lectures from the project team’s list.",
+    "note": "Articles and external videos open on the publishers’ and authors’ sites; their content and age suitability may vary. For GCSE/IGCSE, IB and AP levels, use these materials as a supplement to the school curriculum and discuss complex publications with a teacher.",
+    "groups": {
+      "atlases": {
+        "title": "Atlases and databases",
+        "tag": "START HERE"
+      },
+      "articles": {
+        "title": "Articles and reviews",
+        "tag": "ADVANCED"
+      },
+      "videos": {
+        "title": "Videos and lectures",
+        "tag": "WATCH & DISCUSS"
+      },
+      "libraries": {
+        "title": "Scientific libraries",
+        "tag": "LOOK UP"
+      }
+    },
+    "links": {
+      "allenBrainAtlas": {
+        "label": "Allen Human Brain Atlas",
+        "description": "Gene expression, MRI and data viewing tools."
+      },
+      "brainAtlases": {
+        "label": "Human Brain Project · Brain Atlases",
+        "description": "EBRAINS, BigBrain and brain atlases."
+      },
+      "brainFacts": {
+        "label": "BrainFacts.org",
+        "description": "Explanations of anatomy, functions and neuroscience methods."
+      },
+      "allenEducation": {
+        "label": "Allen Institute · Education Resources",
+        "description": "Free lessons and hands-on resources for classrooms."
+      },
+      "connectome": {
+        "label": "Human Connectome Project",
+        "description": "Data and tools for studying brain connections."
+      },
+      "memoryEngrams": {
+        "label": "Memory engrams · PMC10618102",
+        "description": "A review of how memories form and change."
+      },
+      "pubmedRecord": {
+        "label": "PubMed · PMID 26876924",
+        "description": "A bibliographic record; use the abstract and related materials."
+      },
+      "memoryNetworks": {
+        "label": "Memory across brain networks · PMC12945457",
+        "description": "Perspectives on systems memory consolidation."
+      },
+      "neuroplasticityReview": {
+        "label": "Neuroplasticity review · PMC11234674",
+        "description": "A review of research on plasticity and experience."
+      },
+      "cerebralPlasticity": {
+        "label": "Cerebral plasticity · PMC11852462",
+        "description": "A review of molecular aspects of neuroplasticity."
+      },
+      "synapticPlasticity": {
+        "label": "Synaptic plasticity · PMC9700665",
+        "description": "Mechanisms of synaptic plasticity and how it is studied."
+      },
+      "mappingTheBrain": {
+        "label": "Mapping the Brain · BrainFacts",
+        "description": "An introductory overview of brain structure and main regions."
+      },
+      "youtubeNeuron": {
+        "label": "YouTube · 0qlgd8HLn_M",
+        "description": ""
+      },
+      "youtubeBrain": {
+        "label": "YouTube · 9UHAOi7NxOk",
+        "description": ""
+      },
+      "youtubeMemory": {
+        "label": "YouTube · WiLhAOaBkSA",
+        "description": ""
+      },
+      "tedSleep": {
+        "label": "TED · Russell Foster: Why do we sleep?",
+        "description": ""
+      },
+      "tedStroke": {
+        "label": "TED · Jill Bolte Taylor: My stroke of insight",
+        "description": ""
+      },
+      "brainInstitute": {
+        "label": "VK Video · Brain Institute channel",
+        "description": ""
+      },
+      "rutubeLecture": {
+        "label": "Rutube · video lecture",
+        "description": ""
+      },
+      "hseVideos": {
+        "label": "HSE University · neuroscience video lectures",
+        "description": ""
+      },
+      "neurobiologyRu": {
+        "label": "Neurobiology.ru · lectures and materials",
+        "description": ""
+      },
+      "pubmed": {
+        "label": "PubMed",
+        "description": "Search for biomedical publications."
+      },
+      "pubmedCentral": {
+        "label": "PubMed Central",
+        "description": "Free full texts of articles."
+      },
+      "nature": {
+        "label": "Nature · Neuroscience",
+        "description": ""
+      },
+      "science": {
+        "label": "Science",
+        "description": ""
+      },
+      "frontiers": {
+        "label": "Frontiers in Neuroscience",
+        "description": ""
+      },
+      "hseNeuroscience": {
+        "label": "HSE University · Neuroscience",
+        "description": ""
+      }
+    }
+  },
+  "reviews": {
+    "title": "Reviews",
+    "intro": "Your review appears on the site after a moderator checks it. We will translate it into the other language."
+  }
+}
