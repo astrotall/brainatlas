@@ -165,7 +165,9 @@ so every test goes through both:
   or missing the translation; heal never, always, or without `DEL`; no projection write; approve
   on any status; parser accepting a missing colon, a signed length, a missing separator, any field
   count; slicing `str` instead of bytes; failing the whole list on one
-  damaged member; field order changed; keys swapped; `str` members not read as UTF-8.
+  damaged member; field order changed; keys swapped; `str` members not read as UTF-8; and in
+  `acquire_windows`: TTL never set, TTL reset on every increment, limit off by one, a missing
+  counter read as 1 (killed by a window with a limit of one), a refused attempt that increments.
 
 ### Moderation webhook and the moderator's translation (BRA-7)
 

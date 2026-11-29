@@ -410,9 +410,11 @@ counter alike, and previews share the same database.
   for a missing review); `list_pending` returns the count and the oldest ids with their hashes.
   `approve_review` reads the review with one `HMGET`, writes the hash and both indexes as before,
   and adds the review's member to `reviews:published`.
-- `acquire_windows` checks every window first and increments only if all have room, so a refused
-  attempt changes nothing. After `INCR` it sets the TTL whenever the key has none, which also
-  repairs a key left without one.
+- `acquire_windows` reads every window with one `MGET` and increments only if all have room, so a
+  refused attempt changes nothing. It sets the TTL only when `INCR` returns 1, the window's first
+  increment (BRA-26: no `TTL` call). A key left without a TTL is no longer repaired; inside one
+  atomic script that cannot happen, and the window number in the key means such a key could
+  never count toward a later window.
 - `record_visit` and `read_visit_stats`: see "Visit counter".
 - Everything read back is untrusted: a record with a bad id, rating, language, status, length or
   timestamp is skipped and logged as `review_record_skipped`; an answer of the wrong shape is
@@ -477,19 +479,26 @@ Upstash bills `EVAL` as one command plus one per `redis.call`
 (https://upstash.com/docs/redis/overall/billing). Every count below is the path the script
 actually takes, asserted in `tests/infrastructure/test_command_costs.py` (a fakeredis runner that
 counts each `redis.call`) and measured once with `INFO commandstats` on a real Redis 8; both agree.
+`MGET` is counted as **one** command: Upstash does not say whether a multi-key command is billed
+per key. If it were, `acquire_windows` would cost what it did before, never more.
 
-| Operation                                                   |  Before BRA-26 |                    Now |
-| ----------------------------------------------------------- | -------------: | ---------------------: |
-| `GET /api/reviews`, one revalidation, n approved            |   `2 + n` (52) |                  **2** |
-| `GET /api/reviews`, nothing approved                        |              2 |                      3 |
-| `GET /api/reviews`, first read after the deploy (migration) |              — | `n + 4 + ⌈n/128⌉` once |
-| submit: `claim_token` + `acquire_windows` + `create_review` |          16–19 |              unchanged |
-| approve (`approve_review`)                                  |              6 |                      8 |
-| approve on a settled or missing review                      |              2 |                      2 |
-| reject (`reject_review`) / lookup / `/pending` with k cards | 10 / 2 / 3 + k |              unchanged |
-| a full approve round (tap 7 + reply 14) / reject round      |        19 / 12 |                21 / 12 |
-| visit (`record_visit`)                                      |       2–7 (+4) |              unchanged |
-| stats (`read_visit_stats`)                                  |              3 |              unchanged |
+| Operation                                                    |   Before BRA-26 |                    Now |
+| ------------------------------------------------------------ | --------------: | ---------------------: |
+| `GET /api/reviews`, one revalidation, n approved             |    `2 + n` (52) |                  **2** |
+| `GET /api/reviews`, nothing approved                         |               2 |                      3 |
+| `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |
+| submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |
+| — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |
+| — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |
+| approve (`approve_review`)                                   |               6 |                      8 |
+| approve on a settled or missing review                       |               2 |                      2 |
+| reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged |
+| a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |
+| visit (`record_visit`)                                       |        2–7 (+4) |              unchanged |
+| stats (`read_visit_stats`)                                   |               3 |              unchanged |
+
+`acquire_windows` alone: 13 / 10 / 12 before (first ever / repeat / new client) and 8 / 5 / 7 now;
+5 plus one `EXPIRE` per window it opens.
 
 **Monthly estimate**, 2,000 page views a day, 30 days. Assumptions, revise with real traffic:
 3 pages per visitor (visit cost 5.7 a page view, see "Visit counter"); every page view loads the
@@ -508,14 +517,14 @@ reviews a day.
   `× 2 × 30` ≈ **173K** a month. It needs at least 2,880 list requests a day, so it is reached
   with more traffic, more regions or more than one list fetch per page view.
 - Visits `2,000 × 5.7 × 30` ≈ 342K; stats `288 × 3 × 30` ≈ 26K (one region); submits
-  `10 × 18 × 30` ≈ 5K; moderation `10 × 21 × 30` ≈ 6K.
+  `10 × 13 × 30` ≈ 4K; moderation `10 × 21 × 30` ≈ 6K.
 
 | Scenario, per month           | Reviews list | Visits | Stats | Submit + moderation | Total      |
 | ----------------------------- | -----------: | -----: | ----: | ------------------: | ---------- |
 | before, CDN, realistic        |         1.6M |   342K |   26K |                 11K | ≈ 2.0M     |
-| now, no caching               |         120K |   342K |   26K |                 11K | ≈ 499K     |
-| now, CDN, realistic           |          62K |   342K |   26K |                 11K | **≈ 441K** |
-| now, CDN ceiling (worst case) |         173K |   342K |   26K |                 11K | **≈ 552K** |
+| now, no caching               |         120K |   342K |   26K |                 10K | ≈ 498K     |
+| now, CDN, realistic           |          62K |   342K |   26K |                 10K | **≈ 440K** |
+| now, CDN ceiling (worst case) |         173K |   342K |   26K |                 10K | **≈ 551K** |
 
 The worst case **exceeds the 500K free plan**, and the no-cache case is at its edge. What is left
 is the visit counter (78% of the realistic total) and the cache lifetimes: BRA-28, not this

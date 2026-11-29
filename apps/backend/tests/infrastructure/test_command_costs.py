@@ -5,20 +5,24 @@ from uuid import UUID
 import pytest
 
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit
+from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
     RedisPromptBook,
+    RedisRateLimiter,
+    RedisReplayGuard,
     RedisReviewStore,
     RedisUpdateLedger,
     RedisVisitCounter,
 )
 from tests.fakes import T0
-from tests.legacy_scripts import LEGACY_APPROVE_REVIEW, LEGACY_LIST_APPROVED
+from tests.legacy_scripts import LEGACY_ACQUIRE_WINDOWS, LEGACY_APPROVE_REVIEW, LEGACY_LIST_APPROVED
 from tests.redis_runner import CountingRedisRunner
 
 KEYS = RedisKeys("dev")
+WINDOWS = ReviewLimits(per_hour=3, per_day=10, global_per_day=200).windows()
 VISIT_LIMITS = VisitLimits(requests_per_hour=3, visitors_per_hour=2)
 
 
@@ -183,6 +187,50 @@ def test_the_moderation_reads_and_writes_cost_what_the_budget_says() -> None:
         ("read_hash", 2),
         ("claim_token", 2),
     ]
+
+
+def acquire_costs(runner: CountingRedisRunner, clients: list[str]) -> list[int]:
+    limiter = RedisRateLimiter(runner, KEYS)
+    for client in clients:
+        asyncio.run(limiter.acquire(client, WINDOWS, T0))
+    return [cost for _, cost in runner.take()]
+
+
+def test_acquire_costs_five_plus_one_per_window_it_opens() -> None:
+    runner = CountingRedisRunner()
+
+    assert acquire_costs(runner, ["a", "a", "b"]) == [8, 5, 7]
+
+
+def test_a_refused_acquire_costs_two() -> None:
+    runner = CountingRedisRunner()
+    acquire_costs(runner, ["a", "a", "a"])
+
+    assert acquire_costs(runner, ["a"]) == [2]
+
+
+def test_the_legacy_acquire_cost_ten_to_thirteen() -> None:
+    runner = CountingRedisRunner()
+    costs: list[int] = []
+    for client in ("a", "a", "b"):
+        keys = [KEYS.window(window, client, T0) for window in WINDOWS]
+        args = [str(window.limit) for window in WINDOWS] + [str(window.seconds) for window in WINDOWS]
+        asyncio.run(runner.run(LEGACY_ACQUIRE_WINDOWS, keys, args))
+        costs.extend(cost for _, cost in runner.take())
+
+    assert costs == [13, 10, 12]
+
+
+def test_a_typical_submit_costs_thirteen() -> None:
+    runner = CountingRedisRunner()
+    acquire_costs(runner, ["someone-else"])
+    store = store_for(runner)
+
+    asyncio.run(RedisReplayGuard(runner, KEYS, 300).claim("token"))
+    asyncio.run(RedisRateLimiter(runner, KEYS).acquire("client", WINDOWS, T0))
+    asyncio.run(store.add_pending(pending(1)))
+
+    assert runner.take() == [("claim_token", 2), ("acquire_windows", 7), ("create_review", 4)]
 
 
 def visit(visitor: str, day: str, client: str = "client") -> RecordedVisit:

@@ -60,13 +60,12 @@ ACQUIRE_WINDOWS = Script(
     "acquire_windows",
     """
 local n = #KEYS
+local counts = redis.call('MGET', unpack(KEYS))
 for i = 1, n do
-  local count = tonumber(redis.call('GET', KEYS[i]) or '0')
-  if count >= tonumber(ARGV[i]) then return i end
+  if tonumber(counts[i] or '0') >= tonumber(ARGV[i]) then return i end
 end
 for i = 1, n do
-  redis.call('INCR', KEYS[i])
-  if redis.call('TTL', KEYS[i]) < 0 then redis.call('EXPIRE', KEYS[i], ARGV[n + i]) end
+  if redis.call('INCR', KEYS[i]) == 1 then redis.call('EXPIRE', KEYS[i], ARGV[n + i]) end
 end
 return 0
 """,
