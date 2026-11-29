@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from neuroctivity.application.errors import Dependency, DependencyUnavailableError
+from neuroctivity.application.errors import DamagedRecordError, Dependency, DependencyUnavailableError
 from neuroctivity.application.ports import (
     MessageRef,
     PendingReviews,
@@ -55,6 +55,7 @@ CONTENT_FIELDS = ("rating", "text", "lang", *TRANSLATION_FIELDS)
 MEMBER_FIELDS = (STATUS_FIELD, CREATED_FIELD, *CONTENT_FIELDS)
 MEMBER_SEPARATOR = b"|"
 LENGTH_SEPARATOR = b":"
+DAMAGED_REVIEW_REASON = "review_record_malformed"
 
 logger = logging.getLogger(__name__)
 
@@ -257,19 +258,21 @@ def parse_lookup(review_id: UUID, answer: object) -> StoredReview | ReviewStatus
             return status
         return parse_review(str(review_id), fields)
     except (MalformedRecordError, KeyError, ValueError) as error:
-        logger.warning("review_record_malformed", extra={"review_id": str(review_id)})
-        raise DependencyUnavailableError(Dependency.STORE) from error
+        cause = type(error).__name__
+        raise DamagedRecordError(READ_HASH.name, DAMAGED_REVIEW_REASON, cause, review_id) from error
 
 
 def parse_pending(answer: object) -> PendingReviews:
     try:
         items = as_list(answer)
-        total = as_int(items[0]) if items else -1
-    except MalformedRecordError as error:
+        total, removed = (as_int(item) for item in items[:2])
+    except ValueError as error:
         raise DependencyUnavailableError(Dependency.STORE) from error
-    if total < 0:
+    if total < 0 or removed < 0:
         raise DependencyUnavailableError(Dependency.STORE)
-    reviews = [review for review in parse_listing(items[1:]) if review.status is ReviewStatus.PENDING]
+    if removed:
+        logger.warning("pending_orphan_removed", extra={"count": removed})
+    reviews = [review for review in parse_listing(items[2:]) if review.status is ReviewStatus.PENDING]
     return PendingReviews(reviews=reviews, total=total)
 
 

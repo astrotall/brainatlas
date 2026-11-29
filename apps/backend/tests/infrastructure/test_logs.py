@@ -3,11 +3,18 @@ import json
 import logging
 import sys
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
 
-from neuroctivity.application.errors import Dependency, DependencyUnavailableError, StoreUnreachableError
+from neuroctivity.application.errors import (
+    DamagedRecordError,
+    Dependency,
+    DependencyUnavailableError,
+    HumanCheckUnavailableError,
+    StoreUnreachableError,
+)
 from neuroctivity.config import LogLevel, Settings
 from neuroctivity.infrastructure.logs import (
     LOGGED_FIELDS,
@@ -312,6 +319,23 @@ def test_every_field_the_code_logs_is_listed_and_every_listed_field_is_logged() 
             {"operation": "record_visit", "error": "ReadTimeout"},
         ),
         (StoreUnreachableError(), {}),
+        (
+            HumanCheckUnavailableError("siteverify", "http_status"),
+            {"operation": "siteverify", "reason": "http_status"},
+        ),
+        (
+            HumanCheckUnavailableError("siteverify", "provider_error", None, ""),
+            {"operation": "siteverify", "reason": "provider_error", "detail": ""},
+        ),
+        (
+            DamagedRecordError("read_hash", "damaged", "KeyError", UUID(int=1)),
+            {
+                "operation": "read_hash",
+                "error": "KeyError",
+                "reason": "damaged",
+                "review_id": "00000000-0000-0000-0000-000000000001",
+            },
+        ),
     ],
 )
 def test_a_failure_carries_only_the_detail_it_has(

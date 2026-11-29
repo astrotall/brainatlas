@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from neuroctivity.application.errors import DependencyUnavailableError, HumanCheckFailedError
+from neuroctivity.application.errors import Dependency, DependencyUnavailableError, HumanCheckFailedError
 from neuroctivity.infrastructure.turnstile import SITEVERIFY_URL, TurnstileVerifier
 from tests.logs import logged_text
 
@@ -117,6 +117,34 @@ def test_a_provider_or_configuration_error_is_an_outage_not_the_visitors_fault(c
 def test_an_unreachable_or_malformed_provider_fails_closed_as_unavailable(handler: Handler) -> None:
     with pytest.raises(DependencyUnavailableError):
         verify(handler)
+
+
+@pytest.mark.parametrize(
+    ("handler", "fields"),
+    [
+        (raising(httpx.ConnectTimeout("slow")), {"reason": "transport_error", "error": "ConnectTimeout"}),
+        (raising(httpx.ConnectError("down")), {"reason": "transport_error", "error": "ConnectError"}),
+        (answering({"success": True}, status=429), {"reason": "http_status", "detail": "429"}),
+        (answering({"success": 1}), {"reason": "malformed_answer", "error": "ValidationError"}),
+        (
+            answering({"success": False, "error-codes": ["timeout-or-duplicate", "internal-error"]}),
+            {"reason": "provider_error", "detail": "internal-error,timeout-or-duplicate"},
+        ),
+        (
+            answering({"success": False, "error-codes": ["x" * 80]}),
+            {"reason": "provider_error", "detail": "x" * 64},
+        ),
+    ],
+)
+def test_an_outage_carries_its_cause_to_the_handler_and_logs_nothing_itself(
+    handler: Handler, fields: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG), pytest.raises(DependencyUnavailableError) as raised:
+        verify(handler)
+
+    assert raised.value.dependency is Dependency.HUMAN_CHECK
+    assert raised.value.log_fields == {"operation": "siteverify", **fields}
+    assert [record for record in caplog.records if record.name.startswith("neuroctivity")] == []
 
 
 def test_never_logs_the_token_or_the_secret(caplog: pytest.LogCaptureFixture) -> None:

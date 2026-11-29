@@ -129,12 +129,13 @@ LIST_PENDING = Script(
     "list_pending",
     """
 local ids = redis.call('ZRANGE', KEYS[1], 0, tonumber(ARGV[1]) - 1)
-local out = {redis.call('ZCARD', KEYS[1])}
+local out = {redis.call('ZCARD', KEYS[1]), 0}
 for _, id in ipairs(ids) do
   local fields = redis.call('HGETALL', ARGV[2] .. id)
   if #fields == 0 then
     redis.call('ZREM', KEYS[1], id)
     out[1] = out[1] - 1
+    out[2] = out[2] + 1
   else
     table.insert(out, id)
     table.insert(out, fields)

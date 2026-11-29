@@ -244,6 +244,9 @@ so every test goes through both:
   only the page read is cleaned, orphans beyond it stay counted until read; a damaged hash and a
   decided status in the index are kept and counted; no key but the pending index changes. Cost
   (`test_command_costs.py`): `3 + k`, plus 1 per orphan removed, and the next read is back to `3 + k`.
+- **Orphan log (BRA-35):** a call that removed ids writes one `pending_orphan_removed` warning with
+  the number removed, visible at the default level; a call that removed none writes nothing; a
+  reply without both counts, or with a negative or non-integer one, fails closed and logs nothing.
 - **Identical translation (BRA-23):** the original exactly, in another case, with invisible
   characters and surrounding whitespace, with tabs for spaces → `SAME_AS_ORIGINAL`, still pending,
   card untouched, and the same prompt then accepts a real translation. A review of emoji, digits or
@@ -348,9 +351,11 @@ scripts on real Upstash.
   raised. The allowlist test parses `src` and requires the logged keys and `LOGGED_FIELDS` to be
   equal.
 - `tests/test_log_privacy.py`: through the real handler, the IP, `User-Agent`, client secret,
-  review text, token, translation, webhook secret, Redis replies and exception messages never reach
-  stdout or stderr, also JSON-escaped; a failed visit and every other Redis failure write exactly
-  one line with `operation` and `error`.
+  review text, token, translation, webhook secret, Redis and provider replies and exception
+  messages never reach stdout or stderr, also JSON-escaped; a failed visit and every other Redis
+  failure write exactly one line with `operation` and `error`; every kind of Turnstile outage, a
+  damaged record on an approve tap and on a translation reply, and removed orphans write exactly
+  one line, asserted field by field (BRA-35).
 - `conftest.py` sets `LOG_LEVEL=debug` for every test, so the DEBUG privacy assertions elsewhere
   see everything, and restores the package logger after each test.
 - **Mutation checks** (run by hand, every one must turn a test red): the runner logging again; the
@@ -362,7 +367,14 @@ scripts on real Upstash.
   app; the handler on the root logger; no formatter; the default level changed; the level read
   case-sensitively; `configure_logging` not called, or called after the wiring; `unhandled_error`
   without its type; an unlisted key logged directly or through `**kwargs`; a listed key nobody
-  logs.
+  logs. For BRA-35 also: the verifier or the record parser logging its own line again; the operation,
+  reason, detail, review id, dependency or cause dropped, renamed or replaced by an exception
+  message or a provider body; the provider codes unsorted or not cut; `log_fields` leaving a key out
+  or writing missing values; `count` unlisted; the script never counting a removal, counting from
+  one, counting every id or spending one more command; the orphan event missing, renamed, below
+  `warning`, written for zero removals, only above one, once per id or with the total; a negative or
+  missing count accepted; the event written before the reply is validated; the listing read from the
+  count.
 
 ### Privacy and output safety
 

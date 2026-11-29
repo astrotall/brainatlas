@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Callable
 from http import HTTPStatus
 from uuid import UUID
 
@@ -9,17 +10,33 @@ from fastapi.testclient import TestClient
 from upstash_redis.errors import UpstashError
 
 from neuroctivity.application.moderation import Decision, decision_token
+from neuroctivity.application.ports import MessageRef, PromptEntry
+from neuroctivity.config import Settings
 from neuroctivity.domain.review import ReviewStatus
 from neuroctivity.infrastructure.logs import LOGGED_FIELDS, configure_logging
 from neuroctivity.infrastructure.redis_store import RedisKeys, RedisReviewStore, parse_published
-from tests.fakes import BROWSER_AGENT, CLIENT_ADDRESS, CLIENT_SECRET, VALID_TOKEN
+from neuroctivity.infrastructure.turnstile import TurnstileVerifier
+from neuroctivity.main import create_app
+from neuroctivity.transport.telegram import TelegramEndpoints
+from tests.fakes import (
+    BROWSER_AGENT,
+    CARD,
+    CLIENT_ADDRESS,
+    CLIENT_SECRET,
+    MODERATOR_ID,
+    VALID_TOKEN,
+    Harness,
+    ModerationHarness,
+)
 from tests.infrastructure.test_published_reviews import with_value
 from tests.redis_runner import FakeRedisRunner
 from tests.transport.test_errors import PRIVATE_TEXT, failing_app
 from tests.transport.test_plan_limit import Upstash, client_over
 from tests.transport.test_telegram_webhook import (
+    HEADERS,
     REVIEW_TEXT,
     SECRET,
+    WEBHOOK,
     Site,
     message_update,
     submitted_review_id,
@@ -29,6 +46,9 @@ from tests.transport.test_telegram_webhook import (
 QUOTA_REPLY = "ERR max requests limit exceeded. Limit: 500000, Usage: 500000"
 TRANSLATION = "A great course about neurons, thank you."
 ENVELOPE_FIELDS = {"level", "logger", "event", "exception", "traceback"}
+TURNSTILE_SECRET = "turnstile-server-secret"
+PROVIDER_BODY = "provider said something private"
+PROMPT_ID = 77
 
 
 def written(capsys: pytest.CaptureFixture[str]) -> str:
@@ -41,6 +61,13 @@ def events(output: str) -> list[str]:
     for line in lines:
         assert set(line) <= ENVELOPE_FIELDS | set(LOGGED_FIELDS), line
     return [str(line["event"]) for line in lines]
+
+
+def only_line(output: str) -> dict[str, object]:
+    [line] = [json.loads(line) for line in output.splitlines()]
+    assert set(line) <= ENVELOPE_FIELDS | set(LOGGED_FIELDS), line
+    fields: dict[str, object] = {name: value for name, value in line.items() if name != "logger"}
+    return fields
 
 
 def assert_private(output: str, *values: str) -> None:
@@ -122,6 +149,132 @@ def test_a_damaged_record_is_logged_without_the_text_stored_in_it(capsys: pytest
     assert page.reviews == []
     assert set(events(output)) == {"review_record_skipped"}
     assert_private(output, secret, REVIEW_TEXT)
+
+
+def timing_out(_request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout(PROVIDER_BODY)
+
+
+def refusing(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(HTTPStatus.INTERNAL_SERVER_ERROR, text=PROVIDER_BODY)
+
+
+def misconfigured(_request: httpx.Request) -> httpx.Response:
+    body = {"success": False, "error-codes": ["invalid-input-secret"], "messages": [PROVIDER_BODY]}
+    return httpx.Response(HTTPStatus.OK, json=body)
+
+
+def garbled(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(HTTPStatus.OK, text=PROVIDER_BODY)
+
+
+@pytest.mark.parametrize(
+    ("provider", "fields"),
+    [
+        (timing_out, {"reason": "transport_error", "error": "ReadTimeout"}),
+        (refusing, {"reason": "http_status", "detail": "500"}),
+        (misconfigured, {"reason": "provider_error", "detail": "invalid-input-secret"}),
+        (garbled, {"reason": "malformed_answer", "error": "ValidationError"}),
+    ],
+)
+def test_a_turnstile_outage_writes_one_line_with_its_cause_and_nothing_private(
+    capsys: pytest.CaptureFixture[str],
+    provider: Callable[[httpx.Request], httpx.Response],
+    fields: dict[str, str],
+) -> None:
+    http = httpx.AsyncClient(transport=httpx.MockTransport(provider))
+    upstash = Upstash(answer=1)
+    client = client_over(upstash, human_check=TurnstileVerifier(http, TURNSTILE_SECRET, ()))
+    written(capsys)
+    body = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN}
+
+    response = client.post("/api/reviews", json=body)
+
+    output = written(capsys)
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert upstash.calls == 0
+    assert only_line(output) == {
+        "level": "warning",
+        "event": "service_unavailable",
+        "dependency": "human_check",
+        "operation": "siteverify",
+        **fields,
+    }
+    assert_private(output, REVIEW_TEXT, VALID_TOKEN, TURNSTILE_SECRET, PROVIDER_BODY)
+
+
+def webhook_over(runner: FakeRedisRunner) -> tuple[TestClient, ModerationHarness]:
+    store = RedisReviewStore(runner, RedisKeys("dev"), 60)
+    moderation = ModerationHarness(store_port=store)
+    telegram = TelegramEndpoints(moderate=moderation.moderate(), secret=SECRET.encode())
+    return TestClient(create_app(Settings(), Harness().endpoints(), telegram)), moderation
+
+
+def pending_hash(runner: FakeRedisRunner, number: int, rating: str) -> None:
+    keys = RedisKeys("dev")
+    runner.redis.hset(
+        keys.review(UUID(int=number)),
+        mapping={"rating": rating, "text": REVIEW_TEXT, "lang": "ru", "status": "pending", "created_at": "1"},
+    )
+    runner.redis.zadd(keys.index(ReviewStatus.PENDING), {str(UUID(int=number)): number})
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        tap_update(1, decision_token(Decision.APPROVE, UUID(int=1))),
+        message_update(1, TRANSLATION, reply_to=PROMPT_ID),
+    ],
+    ids=["approve-tap", "translation-reply"],
+)
+def test_a_damaged_record_on_lookup_writes_one_line_with_its_id_and_nothing_stored_in_it(
+    capsys: pytest.CaptureFixture[str], update: dict[str, object]
+) -> None:
+    secret = f"{REVIEW_TEXT} {CLIENT_ADDRESS}"
+    runner = FakeRedisRunner()
+    pending_hash(runner, 1, secret)
+    client, moderation = webhook_over(runner)
+    prompt = MessageRef(chat_id=MODERATOR_ID, message_id=PROMPT_ID)
+    asyncio.run(moderation.prompts.remember(prompt, PromptEntry(review_id=UUID(int=1), card=CARD)))
+    written(capsys)
+
+    response = client.post(WEBHOOK, json=update, headers=HEADERS)
+
+    output = written(capsys)
+    assert response.status_code == HTTPStatus.OK
+    assert only_line(output) == {
+        "level": "warning",
+        "event": "moderation_store_unavailable",
+        "update_id": 1,
+        "operation": "read_hash",
+        "error": "MalformedRecordError",
+        "reason": "review_record_malformed",
+        "review_id": str(UUID(int=1)),
+    }
+    assert_private(output, secret, REVIEW_TEXT, TRANSLATION, SECRET)
+
+
+def test_removed_orphans_are_one_line_with_a_count_and_no_review_text(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    runner = FakeRedisRunner()
+    for number in (1, 2, 3):
+        pending_hash(runner, number, "5")
+    for number in (1, 3):
+        runner.redis.delete(RedisKeys("dev").review(UUID(int=number)))
+    client, moderation = webhook_over(runner)
+    configure_logging("warning")
+    written(capsys)
+
+    client.post(WEBHOOK, json=message_update(1, "/pending"), headers=HEADERS)
+    first = written(capsys)
+    client.post(WEBHOOK, json=message_update(2, "/pending"), headers=HEADERS)
+    second = written(capsys)
+
+    assert only_line(first) == {"level": "warning", "event": "pending_orphan_removed", "count": 2}
+    assert second == ""
+    assert moderation.chat.named("send_card") == [UUID(int=2), UUID(int=2)]
+    assert_private(first, REVIEW_TEXT, SECRET, str(UUID(int=1)))
 
 
 def test_an_unhandled_error_writes_its_type_and_frames_never_its_message(

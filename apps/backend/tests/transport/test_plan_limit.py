@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from upstash_redis.errors import UpstashError
 
+from neuroctivity.application.ports import HumanCheck
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
 from neuroctivity.application.visits import ReadVisitStats, RecordVisit, VisitPolicy
 from neuroctivity.config import Settings
@@ -55,12 +56,14 @@ class Upstash:
         return self.answer
 
 
-def client_over(upstash: Upstash, timeout_seconds: float = 1.0) -> TestClient:
+def client_over(
+    upstash: Upstash, timeout_seconds: float = 1.0, human_check: HumanCheck | None = None
+) -> TestClient:
     runner = BoundedScriptRunner(upstash, timeout_seconds)
     keys = RedisKeys("prod")
     store = RedisReviewStore(runner, keys, 60)
     guards = SubmissionGuards(
-        human_check=StubHumanCheck(),
+        human_check=human_check or StubHumanCheck(),
         replay_guard=RedisReplayGuard(runner, keys, 300),
         rate_limiter=RedisRateLimiter(runner, keys),
         limits=GENEROUS,
