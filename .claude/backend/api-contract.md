@@ -30,10 +30,10 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 | Method | Path                    | Status                          | Ticket | Success                        | Errors                  |
 | ------ | ----------------------- | ------------------------------- | ------ | ------------------------------ | ----------------------- |
 | `GET`  | `/api/health`           | implemented                     | BRA-1  | `200 {"status": "ok"}`         | 405, 500                |
-| `GET`  | `/api/reviews`          | implemented                     | BRA-6  | `200 ReviewList`               | 422, 503, 500           |
+| `GET`  | `/api/reviews`          | implemented                     | BRA-6  | `200 ReviewList`               | 308, 422, 503, 500      |
 | `POST` | `/api/reviews`          | implemented                     | BRA-6  | `202 {"status": "pending"}`    | 403, 422, 429, 503, 500 |
 | `POST` | `/api/visit`            | implemented                     | BRA-8  | `204`, no body                 | 422, 429, 503, 500      |
-| `GET`  | `/api/stats`            | implemented                     | BRA-8  | `200 {"today": n, "total": n}` | 422, 503, 500           |
+| `GET`  | `/api/stats`            | implemented                     | BRA-8  | `200 {"today": n, "total": n}` | 308, 422, 503, 500      |
 | `GET`  | `/api/openapi.json`     | implemented                     | BRA-6  | the schema                     | 405                     |
 | `POST` | `/api/telegram/webhook` | implemented (not in the schema) | BRA-7  | empty `200`                    | 404, 405, 422, 503      |
 
@@ -53,7 +53,9 @@ wherever `GET` is). Trailing slashes are not redirected: `/api/health/` is `404`
 
 `limit` is a plain decimal (`5`, not `05`, `5.0`, `+5`, `1e1`). An unknown parameter, or any
 parameter given twice, is `422`: a query the contract does not describe cannot be used to bust the
-cache.
+cache. A valid query written in any but its canonical form is `308` to the canonical URL; see
+"Canonical query form". The client sends `?lang=<ru|en>`, then `&limit=<n>` only when `n` is not
+`50`.
 
 ```json
 {
@@ -245,8 +247,44 @@ hour ends.
 - Cached `public, s-maxage=300, stale-while-revalidate=300`: **the footer numbers can be up to
   about ten minutes old**, and `today` can still show the previous day's number for that long
   after midnight UTC. `total` never drops at midnight.
-- Any query parameter is `422 unknown_field`, so a query cannot be used to bust the cache.
-  Missing storage configuration or a Redis failure is `503`, never cached.
+- Any query parameter is `422 unknown_field`, so a query cannot be used to bust the cache. A query
+  string with no parameter at all (`/api/stats?&`) is `308` to `/api/stats`. Missing storage
+  configuration or a Redis failure is `503`, never cached.
+
+## Canonical query form (BRA-26)
+
+The CDN keys the two cached `GET`s on the raw URL, so each spelling of one request would be its
+own cache entry and its own Redis read. Each endpoint therefore answers `200` for exactly **one**
+query form:
+
+| Endpoint           | Canonical query                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `GET /api/reviews` | `lang=<ru\|en>`, then `&limit=<n>` only when `n` ≠ `50`; plain lowercase, no encoding |
+| `GET /api/stats`   | none (no `?`)                                                                         |
+
+The rule: a query that **was answered `200`** before BRA-26 but is not canonical now gets `308`;
+a query that **was `422`** stays `422`. Nothing new is accepted.
+
+| Case                                        | Example                                    | Answer                              | Why                                                            |
+| ------------------------------------------- | ------------------------------------------ | ----------------------------------- | -------------------------------------------------------------- |
+| percent-encoded name or value, any hex case | `lang=r%75`, `%6Cang=ru`, `limit=%35`      | `308` → `?lang=ru` / `…&limit=5`    | decodes to exactly one meaning                                 |
+| order                                       | `limit=5&lang=ru`                          | `308` → `?lang=ru&limit=5`          | same meaning                                                   |
+| the default given explicitly                | `lang=ru&limit=50`                         | `308` → `?lang=ru`                  | same meaning                                                   |
+| empty segments                              | `?lang=ru&`, `?&lang=ru`, stats `?&`       | `308` → canonical                   | same meaning                                                   |
+| other letter case                           | `lang=RU`, `LANG=ru`, `Limit=5`            | `422` (`invalid` / `unknown_field`) | redirecting would accept new input; a 422 is not cached either |
+| a parameter twice                           | `lang=ru&lang=ru`, `lang=ru&l%61ng=en`     | `422` (`invalid`)                   | may be ambiguous                                               |
+| unknown or leftover reserved parameter      | `x=1`, `__path=x`, `__api_path=x`          | `422` (`unknown_field`)             | never dropped silently (BRA-27)                                |
+| empty or invalid value                      | `lang=`, `limit=`, `limit=05`, `limit=101` | `422` (`invalid`)                   | invalid                                                        |
+
+- The `308` has an empty body, `Location` with the relative canonical URL (built from the
+  route, never from the request), `Cache-Control: no-store`, and is answered **before any Redis
+  call**. `HEAD` gets the same. It is `no-store` because the CDN caches `308`, and a cached
+  redirect would be a second entry for the same request.
+- The canonical URL uses only `[a-z0-9=&]` and the parameters in alphabetical order, so no
+  layer that encodes or sorts the query can turn it into another redirect.
+- A client should send the canonical form directly; a `308` costs one extra round trip.
+- Not verifiable inside the function: whether Vercel's CDN normalizes encoding or order before
+  its cache lookup, and `/api/stats?` (a bare `?`), which reaches the function as no query at all.
 
 ## Errors
 
@@ -297,6 +335,7 @@ whole, or the unknown key itself, truncated to 64 characters).
 | ---------------------------- | -------------------------------------------------- |
 | `GET /api/reviews` `200`     | `public, s-maxage=60, stale-while-revalidate=300`  |
 | `GET /api/stats` `200`       | `public, s-maxage=300, stale-while-revalidate=300` |
+| the canonical-query `308`    | `no-store`                                         |
 | everything else, every error | `no-store`                                         |
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security

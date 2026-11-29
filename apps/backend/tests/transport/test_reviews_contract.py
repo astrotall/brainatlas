@@ -210,7 +210,7 @@ def test_does_not_depend_on_the_origin_header(client: TestClient, origin: str) -
 
 
 @pytest.mark.parametrize(
-    "query", ["lang=ru", "lang=en", "lang=ru&limit=1", "lang=ru&limit=50", "limit=100&lang=en"]
+    "query", ["lang=ru", "lang=en", "lang=ru&limit=1", "lang=ru&limit=49", "lang=en&limit=100"]
 )
 def test_accepts_a_documented_list_query(client: TestClient, query: str) -> None:
     response = client.get(f"{URL}?{query}")

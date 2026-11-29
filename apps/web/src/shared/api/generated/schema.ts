@@ -247,6 +247,15 @@ export interface operations {
                     "application/json": components["schemas"]["ReviewList"];
                 };
             };
+            /** @description permanent_redirect */
+            308: {
+                headers: {
+                    /** @description The same request in its one canonical query form */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description validation_failed */
             422: {
                 headers: {
@@ -364,6 +373,15 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VisitStats"];
                 };
+            };
+            /** @description permanent_redirect */
+            308: {
+                headers: {
+                    /** @description The same request in its one canonical query form */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description validation_failed */
             422: {

@@ -69,6 +69,13 @@ their exact paths; any other `/api/*` path would get Next's HTML 404. So:
    query validation answers `422` with `no-store`, as for any unknown parameter. Stripping it
    silently would let each client-sent value become a new CDN cache entry on the cached `GET`s
    (BRA-27). Do not "clean up" leftover reserved parameters in the middleware.
+4. The cached `GET`s then accept **one canonical query form** (BRA-26,
+   `transport/canonical_query.py`): a route dependency compares the raw query the middleware left
+   with the canonical form of the validated request. A valid but differently written query
+   (percent-encoding, order, explicit default, empty segments) gets `308` to the canonical URL
+   with `no-store` and an empty body, before any Redis call; anything invalid still gets the
+   normal `422`. The canonical form uses only `[a-z0-9=&]`, so no rewrite layer can re-encode it
+   into a loop. Rules per case: `api-contract.md` → "Canonical query form".
 
 On Vercel a rewrite also appends each named source parameter to the destination query, even one
 the destination already uses (see `api-contract.md` → "Routing"). That is why the source parameter
@@ -487,6 +494,7 @@ per key. If it were, `acquire_windows` would cost what it did before, never more
 | `GET /api/reviews`, one revalidation, n approved             |    `2 + n` (52) |                  **2** |
 | `GET /api/reviews`, nothing approved                         |               2 |                      3 |
 | `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |
+| `308` / `422` on a non-canonical or invalid query            |               0 |                      0 |
 | submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |
 | — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |
 | — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |

@@ -45,4 +45,4 @@ def harness() -> Harness:
 @pytest.fixture
 def client(harness: Harness) -> TestClient:
     app = create_app(Settings(), harness.endpoints(), visit_endpoints=harness.visits())
-    return TestClient(app, headers=CLIENT_HEADERS)
+    return TestClient(app, headers=CLIENT_HEADERS, follow_redirects=False)

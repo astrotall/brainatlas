@@ -16,6 +16,7 @@ from neuroctivity.application.errors import (
 )
 from neuroctivity.domain.client import InvalidClientAddressError
 from neuroctivity.domain.review import ReviewRuleError
+from neuroctivity.transport.canonical_query import NonCanonicalQueryError, redirect_to_canonical
 from neuroctivity.transport.errors import (
     ALLOW_HEADER,
     RETRY_AFTER_HEADER,
@@ -116,6 +117,7 @@ def handle_unavailable(_request: Request, error: Exception) -> JSONResponse:
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, handle_validation_error)
+    app.add_exception_handler(NonCanonicalQueryError, redirect_to_canonical)
     app.add_exception_handler(HTTPException, handle_http_error)
     app.add_exception_handler(RouteNotImplementedError, handle_not_implemented)
     app.add_exception_handler(ReviewRuleError, handle_review_rule)
