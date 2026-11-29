@@ -34,4 +34,19 @@ describe('TopicList', () => {
       '02Synapse',
     ]);
   });
+
+  it('names a topic by its title and caption and shows the count', () => {
+    render(
+      <TopicList
+        label="Topics"
+        count="1 / 4"
+        topics={[{ id: 'neuron', title: 'Neuron', caption: 'Cells' }]}
+        selectedId={null}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Neuron Cells' })).toBeInTheDocument();
+    expect(screen.getByText('1 / 4')).toBeInTheDocument();
+  });
 });

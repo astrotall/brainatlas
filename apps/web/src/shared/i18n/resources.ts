@@ -6,6 +6,7 @@ import enLicenses from './locales/en/licenses.json';
 import enQuiz from './locales/en/quiz.json';
 import enNotFound from './locales/en/not-found.json';
 import enReview from './locales/en/review.json';
+import enWorkbook from './locales/en/workbook.json';
 import ruCommon from './locales/ru/common.json';
 import ruFooter from './locales/ru/footer.json';
 import ruHeader from './locales/ru/header.json';
@@ -14,6 +15,7 @@ import ruLicenses from './locales/ru/licenses.json';
 import ruQuiz from './locales/ru/quiz.json';
 import ruNotFound from './locales/ru/not-found.json';
 import ruReview from './locales/ru/review.json';
+import ruWorkbook from './locales/ru/workbook.json';
 import { LOCALE } from '@/shared/config';
 import type { Locale } from '@/shared/config';
 
@@ -26,6 +28,7 @@ export const NAMESPACE = {
   LICENSES: 'licenses',
   QUIZ: 'quiz',
   HOME: 'home',
+  WORKBOOK: 'workbook',
 } as const;
 
 export type Namespace = (typeof NAMESPACE)[keyof typeof NAMESPACE];
@@ -41,6 +44,7 @@ const ru = {
   [NAMESPACE.LICENSES]: ruLicenses,
   [NAMESPACE.QUIZ]: ruQuiz,
   [NAMESPACE.HOME]: ruHome,
+  [NAMESPACE.WORKBOOK]: ruWorkbook,
 };
 
 export type LocaleResources = typeof ru;
@@ -58,5 +62,6 @@ export const resources: Readonly<Record<Locale, Record<Namespace, object>>> & {
     [NAMESPACE.LICENSES]: enLicenses,
     [NAMESPACE.QUIZ]: enQuiz,
     [NAMESPACE.HOME]: enHome,
+    [NAMESPACE.WORKBOOK]: enWorkbook,
   },
 };

@@ -1,0 +1,472 @@
+{
+  "meta": {
+    "title": "Neuroscience workbook · Neuroctivity"
+  },
+  "eyebrow": "Study workbook and practice",
+  "title": "Learn. Take notes. Test yourself.",
+  "lead": "Search brain and neuroscience topics, review key ideas, take topic-based quizzes with explanations, and keep your own notes.",
+  "search": {
+    "label": "Search topics",
+    "placeholder": "For example: neuron, memory, vision…"
+  },
+  "filter": {
+    "label": "Category",
+    "all": "All categories"
+  },
+  "hint": "Search checks titles and content in both Russian and English. Notes and progress are stored only in this browser on this device.",
+  "list": {
+    "title": "Course topics",
+    "count": "{{shown}} / {{total}}",
+    "empty": "No topics found. Try a different word or category."
+  },
+  "lesson": {
+    "best": "Best score: {{percent}}%",
+    "keyIdeas": "Key ideas",
+    "examTitle": "Exam-course connection",
+    "examNote": "Useful for revising ЕГЭ, GCSE/IGCSE, IB, and AP topics; this is project learning material, not an official question bank."
+  },
+  "topicQuiz": {
+    "title": "Test yourself",
+    "count_one": "{{count}} question",
+    "count_other": "{{count}} questions",
+    "check": "Check answers",
+    "retry": "Shuffle and try again",
+    "correct": "Correct. {{explanation}}",
+    "incorrect": "Correct answer: {{answer}}. {{explanation}}",
+    "score": "Score: {{score}} out of {{total}} ({{percent}}%).",
+    "scoreUnanswered": "Score: {{score}} out of {{total}}. Unanswered: {{unanswered}}.",
+    "saved": "Best score saved in this browser.",
+    "notSaved": "Could not save your score in this browser."
+  },
+  "notes": {
+    "title": "My notes for this topic",
+    "label": "Write definitions, questions, or ideas to review.",
+    "placeholder": "Start typing — your note is saved automatically…",
+    "export": "Export notes",
+    "clear": "Clear topic",
+    "confirmClear": "Clear notes for this topic only?",
+    "autosave": "Autosave is on · this device only",
+    "saved": "Note saved.",
+    "cleared": "Topic notes cleared.",
+    "saveFailed": "Could not save in this browser. Export your notes to avoid losing them.",
+    "exportEmpty": "No notes yet."
+  },
+  "categories": {
+    "cells": "Cells and signals",
+    "systems": "Brain and systems",
+    "functions": "Brain functions",
+    "biology": "Biology and research"
+  },
+  "topics": {
+    "neuron": {
+      "title": "The neuron: structure and function",
+      "intro": "Neurons are specialised cells that receive, integrate, and transmit information. Their shapes reflect their roles and connections.",
+      "body": "Dendrites and the cell body receive and integrate incoming signals. The axon carries an electrical signal towards terminals that can pass information to another cell. Myelin insulates some axons; gaps between myelin segments are nodes of Ranvier. Neurons work in networks and depend on supporting cells, including glia.",
+      "keywords": "нервная клетка дендрит аксон soma cell dendrite axon myelin",
+      "keyIdeas": {
+        "k1": "Dendrites receive input; the axon carries signals away from the cell body.",
+        "k2": "Myelin insulates an axon and helps conduct signals faster.",
+        "k3": "A neuron is part of a network; a single region name does not explain function."
+      },
+      "exam": "Relating cell structure to function; roles of myelin and glia.",
+      "questions": {
+        "q1": {
+          "text": "Which part of a neuron typically receives many incoming signals?",
+          "options": {
+            "a": "Dendrites",
+            "b": "Nodes of Ranvier",
+            "c": "Myelin sheath"
+          },
+          "explanation": "Dendrites and the cell body receive and integrate signals."
+        },
+        "q2": {
+          "text": "What is a main role of myelin on an axon?",
+          "options": {
+            "a": "Insulate the axon and speed conduction",
+            "b": "Produce hormones",
+            "c": "Detect light"
+          },
+          "explanation": "Myelin acts as insulation; nodes of Ranvier support saltatory conduction."
+        },
+        "q3": {
+          "text": "In which direction does a signal usually travel along an axon?",
+          "options": {
+            "a": "From the cell body towards axon terminals",
+            "b": "Only from terminals to the nucleus",
+            "c": "Directly from blood into dendrites"
+          },
+          "explanation": "The axon conducts action potentials from the cell body region towards its terminals."
+        }
+      }
+    },
+    "action-potential": {
+      "title": "The action potential",
+      "intro": "An action potential is a brief change in voltage across an excitable cell membrane that propagates along an axon.",
+      "body": "At rest, a voltage difference exists across the membrane. When threshold is reached, voltage-gated sodium channels open: Na⁺ entry causes depolarisation. Sodium channels then inactivate, while K⁺ leaving the cell helps repolarise it. An action potential is all-or-none; stimulus intensity is often encoded by firing frequency rather than action-potential size.",
+      "keywords": "мембрана натрий калий ион деполяризация реполяризация импульс membrane sodium potassium ion depolarisation repolarisation",
+      "keyIdeas": {
+        "k1": "Reaching threshold triggers a stereotyped action potential.",
+        "k2": "Na⁺ enters during depolarisation; K⁺ leaving helps repolarisation.",
+        "k3": "A stronger stimulus often increases firing frequency."
+      },
+      "exam": "Ion gradients, membrane potential, and the sequence of an impulse.",
+      "questions": {
+        "q1": {
+          "text": "Which ion movement usually starts rapid depolarisation?",
+          "options": {
+            "a": "Na⁺ entering the cell",
+            "b": "Glucose leaving",
+            "c": "Proteins entering through the nucleus"
+          },
+          "explanation": "Opening voltage-gated sodium channels allows Na⁺ to enter the cell."
+        },
+        "q2": {
+          "text": "What best describes the all-or-none principle?",
+          "options": {
+            "a": "After threshold, an action potential has a stereotyped amplitude",
+            "b": "Impulse strength always directly changes its height",
+            "c": "Every stimulus triggers the same response"
+          },
+          "explanation": "Threshold triggers a full action potential; intensity is often encoded by frequency."
+        },
+        "q3": {
+          "text": "Which process contributes to repolarisation?",
+          "options": {
+            "a": "K⁺ leaving the cell",
+            "b": "Unrestricted continued Na⁺ entry",
+            "c": "Myelin breakdown"
+          },
+          "explanation": "Potassium-channel opening and K⁺ efflux help restore membrane voltage."
+        }
+      }
+    },
+    "synapse": {
+      "title": "Synapses and neurotransmitters",
+      "intro": "A synapse is a specialised junction that transmits signals between neurons or between a neuron and another cell. It can be chemical or electrical.",
+      "body": "At a chemical synapse, an action potential reaches the axon terminal and triggers neurotransmitter release from vesicles. The transmitter crosses the synaptic cleft and binds receptors on the postsynaptic cell. The effect depends on receptor and cell type: it can increase or decrease the likelihood of activity. Transmitters are cleared, for example by reuptake or enzymatic breakdown.",
+      "keywords": "химический электрический медиатор рецептор везикула синаптическая щель neurotransmitter receptor vesicle cleft",
+      "keyIdeas": {
+        "k1": "Chemical synaptic transmission involves a transmitter and a receptor.",
+        "k2": "The effect depends on the receptor; one transmitter does not imply one universal effect.",
+        "k3": "Ending the signal involves clearing transmitter from the synaptic cleft."
+      },
+      "exam": "Cell signalling, membrane receptors, and structure–function relationships.",
+      "questions": {
+        "q1": {
+          "text": "What does a neurotransmitter bind on the postsynaptic membrane?",
+          "options": {
+            "a": "A specific receptor",
+            "b": "DNA in the nucleus directly",
+            "c": "Myelin"
+          },
+          "explanation": "A receptor recognises the transmitter and initiates a cellular response."
+        },
+        "q2": {
+          "text": "How does a neurotransmitter typically enter the synaptic cleft?",
+          "options": {
+            "a": "It is released from vesicles in a neuron terminal",
+            "b": "It is carried by red blood cells",
+            "c": "It is made inside postsynaptic DNA"
+          },
+          "explanation": "Ca²⁺ entry into the terminal helps vesicles fuse with the membrane and release transmitter."
+        },
+        "q3": {
+          "text": "Why can the same transmitter cause different responses?",
+          "options": {
+            "a": "Different receptors and cellular mechanisms",
+            "b": "Because receptors are not involved",
+            "c": "Because all cells respond identically"
+          },
+          "explanation": "The postsynaptic effect depends on receptor subtype and intracellular pathways."
+        }
+      }
+    },
+    "brain-structure": {
+      "title": "Brain regions and the nervous system",
+      "intro": "The brain works as an interconnected system. Anatomical regions contribute to functions, but complex actions are usually supported by distributed networks.",
+      "body": "The central nervous system includes the brain and spinal cord; the peripheral nervous system connects it to receptors, muscles, and organs. The cortex contributes to perception, planning, and many cognitive processes. The cerebellum is important for coordinating and adjusting movement, while the brainstem contains pathways and networks supporting basic body functions. Functions should not be reduced to a rigid “one region — one behaviour” map.",
+      "keywords": "кора мозжечок ствол спинной мозг центральная периферическая лобная доля мозжечок cortex cerebellum brainstem spinal cord CNS",
+      "keyIdeas": {
+        "k1": "CNS = brain and spinal cord; PNS connects the CNS with the body.",
+        "k2": "Cortex, cerebellum, and brainstem make different but interacting contributions.",
+        "k3": "Complex functions rely on networks, not isolated “centres”."
+      },
+      "exam": "Nervous-system organisation, brain-region roles, and reflex pathways.",
+      "questions": {
+        "q1": {
+          "text": "What makes up the human central nervous system?",
+          "options": {
+            "a": "The brain and spinal cord",
+            "b": "Only the nerves in the limbs",
+            "c": "Only the sense organs"
+          },
+          "explanation": "The CNS consists of the brain and spinal cord."
+        },
+        "q2": {
+          "text": "Which region is especially important for coordinating and adjusting movement?",
+          "options": {
+            "a": "Cerebellum",
+            "b": "Retina",
+            "c": "Pituitary gland"
+          },
+          "explanation": "The cerebellum contributes to coordination, precision, and motor learning."
+        },
+        "q3": {
+          "text": "How are complex brain functions best described?",
+          "options": {
+            "a": "They often emerge from interacting networks",
+            "b": "Each function belongs to only one point",
+            "c": "They are unrelated to nerve cells"
+          },
+          "explanation": "Most complex functions are distributed across interconnected systems."
+        }
+      }
+    },
+    "senses": {
+      "title": "Senses and perception",
+      "intro": "Sensory systems transform environmental energy into neural signals and process them at multiple levels.",
+      "body": "Receptors respond to particular forms of energy or chemical stimuli. Retinal photoreceptors convert light; inner-ear hair cells respond to vibration and fluid movement. Sensory information travels along specific pathways to the brain, where it is combined with context, attention, and prior experience. Perception is therefore active processing, not a perfect copy of the outside world.",
+      "keywords": "зрение слух рецептор сетчатка улитка сенсорный сигнал свет звук зрительный слуховой retina cochlea sensory",
+      "keyIdeas": {
+        "k1": "Transduction converts a stimulus into an electrical cellular signal.",
+        "k2": "Different receptors are tuned to different stimuli.",
+        "k3": "Perception depends on processing and context, not only on receptors."
+      },
+      "exam": "Receptors, sense organs, transmission pathways, and information processing.",
+      "questions": {
+        "q1": {
+          "text": "What is the conversion of a stimulus into a receptor-cell signal called?",
+          "options": {
+            "a": "Sensory transduction",
+            "b": "Replication",
+            "c": "Osmosis"
+          },
+          "explanation": "Transduction converts physical or chemical energy into a cellular signal."
+        },
+        "q2": {
+          "text": "Which retinal cells detect light?",
+          "options": {
+            "a": "Photoreceptors",
+            "b": "Red blood cells",
+            "c": "Liver cells"
+          },
+          "explanation": "Rods and cones are retinal photoreceptors."
+        },
+        "q3": {
+          "text": "Why can perception depend on context?",
+          "options": {
+            "a": "The brain combines sensory input with experience and other signals",
+            "b": "Receptors always create a complete picture",
+            "c": "Sensory pathways do not reach the brain"
+          },
+          "explanation": "Signal interpretation occurs in neural networks and depends on context."
+        }
+      }
+    },
+    "movement": {
+      "title": "Movement, reflexes, and feedback",
+      "intro": "Movement depends on coordinated neural pathways, muscles, and sensory feedback.",
+      "body": "A command from the central nervous system can travel along a motor neuron to a muscle; at the neuromuscular junction, acetylcholine helps initiate muscle-fibre contraction. A reflex arc enables a rapid response through the spinal cord, although the brain can receive information and modify subsequent action. Proprioceptors signal body position and movement, helping adjust motion.",
+      "keywords": "движение мышца моторный нейрон спинной мозг рефлекс проприоцепция обратная связь muscle motor neuron spinal cord reflex proprioception",
+      "keyIdeas": {
+        "k1": "Motor commands travel from the CNS to muscles along motor neurons.",
+        "k2": "A reflex is a rapid response through a neural arc; the brain can still receive the signal.",
+        "k3": "Sensory feedback helps refine movement."
+      },
+      "exam": "Reflex arcs, motor neurons, and the role of feedback.",
+      "questions": {
+        "q1": {
+          "text": "Which component carries a command from the CNS to skeletal muscle?",
+          "options": {
+            "a": "A motor neuron",
+            "b": "A photoreceptor",
+            "c": "A retinal neuron only"
+          },
+          "explanation": "Motor neurons carry signals to effectors such as muscles."
+        },
+        "q2": {
+          "text": "What is an example of feedback during movement?",
+          "options": {
+            "a": "Sensory signals about limb position",
+            "b": "A random change in genetic code",
+            "c": "Release of a digestive enzyme"
+          },
+          "explanation": "Proprioceptive information helps the brain estimate body position and adjust movement."
+        },
+        "q3": {
+          "text": "Where can a simple reflex arc run from receptor to motor response?",
+          "options": {
+            "a": "Through the spinal cord",
+            "b": "Only through the retina",
+            "c": "Through bones without nerves"
+          },
+          "explanation": "Many simple reflexes are integrated in the spinal cord."
+        }
+      }
+    },
+    "memory": {
+      "title": "Memory, learning, and neuroplasticity",
+      "intro": "Learning changes knowledge and skills; memory allows information to be encoded, stored, and retrieved. Neuroplasticity is the nervous system’s capacity to change with experience.",
+      "body": "Memory is not stored as one file in a single brain location. Different systems support skills, facts, events, and other kinds of information. The hippocampus is important for forming many new declarative memories and their later consolidation, while long-term representations are distributed across networks. Changes in synaptic efficacy and connectivity are among the mechanisms of plasticity. Retrieval practice and spaced review can support learning, though outcomes vary between people.",
+      "keywords": "память обучение гиппокамп синаптическая пластичность долговременное потенцирование консолидация hippocampus synaptic plasticity learning",
+      "keyIdeas": {
+        "k1": "Memory involves encoding, storage, and retrieval.",
+        "k2": "The hippocampus is important for many new declarative memories.",
+        "k3": "Plasticity includes changes in the efficacy and connectivity of neural networks."
+      },
+      "exam": "Memory and learning, brain networks, neuroplasticity, and research evidence.",
+      "questions": {
+        "q1": {
+          "text": "What is an important role of the hippocampus in memory?",
+          "options": {
+            "a": "Forming many new declarative memories",
+            "b": "Converting light into a signal",
+            "c": "Contracting a muscle fibre"
+          },
+          "explanation": "The hippocampus contributes to forming and consolidating many new memories."
+        },
+        "q2": {
+          "text": "What does neuroplasticity mean?",
+          "options": {
+            "a": "The nervous system’s capacity to change with experience",
+            "b": "An inability of neurons to transmit signals",
+            "c": "Formation of new bones only"
+          },
+          "explanation": "Plasticity includes functional and structural changes in neural networks."
+        },
+        "q3": {
+          "text": "Which approach generally supports long-term retention?",
+          "options": {
+            "a": "Spaced review and active retrieval",
+            "b": "Reading once without testing",
+            "c": "Avoiding feedback"
+          },
+          "explanation": "Active retrieval practice and spaced reviews can support retention."
+        }
+      }
+    },
+    "sleep": {
+      "title": "Sleep and biological rhythms",
+      "intro": "Sleep is an active state organised by neural networks and internal biological clocks. Circadian rhythms coordinate body processes on an approximately daily cycle.",
+      "body": "The circadian system receives information about time of day, including light signals from the retina. The suprachiasmatic nucleus in the hypothalamus is a key circadian pacemaker in humans. Sleep cycles through NREM and REM states; their features and duration change across the night and with age. Sleep contributes to restoration and memory processes, though specific effects depend on many factors.",
+      "keywords": "сон циркадный ритм мелатонин свет внутренние часы REM NREM suprachiasmatic nucleus",
+      "keyIdeas": {
+        "k1": "Circadian clocks provide internal timing for the body.",
+        "k2": "Light information helps synchronise daily rhythms.",
+        "k3": "Sleep includes NREM and REM cycles."
+      },
+      "exam": "Homeostasis and regulation, biological rhythms, and environmental cues.",
+      "questions": {
+        "q1": {
+          "text": "Which cue helps synchronise circadian rhythms with day and night?",
+          "options": {
+            "a": "Light",
+            "b": "Bone sounds",
+            "c": "Oxygen directly from muscles"
+          },
+          "explanation": "Light is an important timing cue for the circadian system."
+        },
+        "q2": {
+          "text": "Where is the suprachiasmatic nucleus located?",
+          "options": {
+            "a": "In the hypothalamus",
+            "b": "In the retina",
+            "c": "In the cerebellum"
+          },
+          "explanation": "The hypothalamic suprachiasmatic nucleus is a key circadian pacemaker."
+        },
+        "q3": {
+          "text": "Which states alternate during normal sleep?",
+          "options": {
+            "a": "NREM and REM",
+            "b": "Wakefulness only",
+            "c": "Replication and transcription"
+          },
+          "explanation": "Night-time sleep is organised into cycles of NREM and REM states."
+        }
+      }
+    },
+    "hormones": {
+      "title": "Nervous and endocrine regulation",
+      "intro": "The nervous and endocrine systems coordinate the body together. Their signals differ in how they travel and how quickly they act.",
+      "body": "Neural impulses travel rapidly along specific cells and pathways; hormones are carried in blood and act on cells with the relevant receptors. Endocrine effects often develop more slowly and may last longer, though this depends on the hormone and context. The hypothalamus links neural and endocrine regulation. Negative feedback helps keep internal variables within ranges compatible with normal body function.",
+      "keywords": "гормоны эндокринная система гомеостаз гипоталамус гипофиз обратная связь hormone endocrine homeostasis hypothalamus pituitary",
+      "keyIdeas": {
+        "k1": "A hormone acts on cells with appropriate receptors.",
+        "k2": "The hypothalamus links neural and endocrine systems.",
+        "k3": "Negative feedback helps maintain homeostasis."
+      },
+      "exam": "Endocrine glands, hormones, regulation, and homeostasis.",
+      "questions": {
+        "q1": {
+          "text": "How does a hormone typically reach a distant target cell?",
+          "options": {
+            "a": "It is carried in the blood",
+            "b": "It travels only along an axon",
+            "c": "It is transmitted through bone"
+          },
+          "explanation": "Endocrine hormones enter the blood and reach target cells."
+        },
+        "q2": {
+          "text": "What does a cell need to respond specifically to a hormone?",
+          "options": {
+            "a": "The matching receptor",
+            "b": "An axon",
+            "c": "A photoreceptor"
+          },
+          "explanation": "A hormone binds its receptor on or inside a target cell."
+        },
+        "q3": {
+          "text": "How does negative feedback support homeostasis?",
+          "options": {
+            "a": "The response reduces deviation in the regulated variable",
+            "b": "It always amplifies the original deviation",
+            "c": "It stops all cellular reactions"
+          },
+          "explanation": "Negative feedback opposes change and helps return a variable towards its normal range."
+        }
+      }
+    },
+    "research": {
+      "title": "Studying the brain: methods and evidence",
+      "intro": "Neuroscience uses behavioural tasks, recordings of electrical activity, brain imaging, and other methods. Each method answers different questions and has limitations.",
+      "body": "MRI depicts anatomical structure; fMRI measures changes in a blood-oxygenation-related signal and does not directly measure thoughts. EEG records electrical potentials at the scalp with high temporal but more limited spatial precision. An observed correlation alone does not establish causation. When evaluating a study, consider sample size and composition, controls, measurements, replication, and whether conclusions generalise.",
+      "keywords": "научный метод исследование эксперимент корреляция причинность EEG ЭЭГ MRI МРТ fMRI фМРТ выборка ограничение evidence",
+      "keyIdeas": {
+        "k1": "Choose methods to fit the question; every method has limitations.",
+        "k2": "EEG tracks timing well; fMRI measures an indirect haemodynamic signal.",
+        "k3": "Correlation does not prove a causal relationship."
+      },
+      "exam": "Study design, variables and controls, data interpretation, and limitations.",
+      "questions": {
+        "q1": {
+          "text": "What does EEG record?",
+          "options": {
+            "a": "Electrical potentials at the scalp",
+            "b": "Bone structure only",
+            "c": "Hormone concentration in brain blood"
+          },
+          "explanation": "EEG records summed electrical activity measured with electrodes on the scalp."
+        },
+        "q2": {
+          "text": "Why does a correlation between brain activity and behaviour not prove causation?",
+          "options": {
+            "a": "Third variables and alternative explanations may exist",
+            "b": "Correlations are impossible in biology",
+            "c": "Brain activity cannot be measured"
+          },
+          "explanation": "Establishing causation requires suitable study design and control of alternative explanations."
+        },
+        "q3": {
+          "text": "What does fMRI measure in a typical study?",
+          "options": {
+            "a": "Changes in a signal related to blood oxygenation",
+            "b": "Neurotransmitters directly at every synapse",
+            "c": "Conscious thoughts as isolated objects"
+          },
+          "explanation": "fMRI uses an indirect haemodynamic signal associated with activity."
+        }
+      }
+    }
+  }
+}

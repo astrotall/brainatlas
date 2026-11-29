@@ -4,19 +4,20 @@ Three owners exist. Mixing them up is the fastest way to get hydration errors, a
 two copies of the same data drifting apart. Decide which one owns a piece of state before writing
 it.
 
-Zustand holds the theme (`features/switch-theme`) and the language (`features/switch-language`).
+Zustand holds the theme (`features/switch-theme`), the language (`features/switch-language`) and
+the workbook progress (`entities/workbook`).
 TanStack Query is installed; its `QueryClient` provider arrives with the first query (BRA-9).
 This document is the contract both follow.
 
 ## Ownership
 
-| State                                                 | Owner                                     | Why                                                           |
-| ----------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Reviews, the visit counter, anything served by `/api` | **TanStack Query**                        | Server state: it lives in Redis behind the API.               |
-| Interface language, theme                             | **Zustand**, persisted to `localStorage`  | Small, read everywhere, survives a reload.                    |
-| UI state shared by several slices (an open dialog)    | **Zustand**                               | Ephemeral, dies with the page.                                |
-| Workbook notes and best quiz scores                   | **`localStorage`**, owned by the workbook | Private to the visitor's device. Nothing is sent to a server. |
-| Form field values, a collapsed panel, a draft review  | **Local `useState`**                      | Never lift a text input into a global store.                  |
+| State                                                 | Owner                                                         | Why                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| Reviews, the visit counter, anything served by `/api` | **TanStack Query**                                            | Server state: it lives in Redis behind the API.               |
+| Interface language, theme                             | **Zustand**, persisted to `localStorage`                      | Small, read everywhere, survives a reload.                    |
+| UI state shared by several slices (an open dialog)    | **Zustand**                                                   | Ephemeral, dies with the page.                                |
+| Workbook notes and best quiz scores                   | **Zustand** in `entities/workbook`, written to `localStorage` | Private to the visitor's device. Nothing is sent to a server. |
+| Form field values, a collapsed panel, a draft review  | **Local `useState`**                                          | Never lift a text input into a global store.                  |
 
 The rule that matters most: **server state is never copied into a store.** A review list in
 Zustand "for speed" drifts from the server and you end up reconciling two sources. Query owns it;
@@ -39,6 +40,16 @@ The keys are fixed by the legacy pages, and existing visitors already have value
   and lose every visitor's setting. Use a custom storage adapter that reads and writes the raw
   string, and parse what it reads with Zod (an unknown value falls back to the default). That
   adapter is `createRawStringStorage` in `shared/lib`; use it for any persisted store.
+- The workbook is the one exception. `neuroctivity-workbook-v1` stays the legacy JSON
+  `{notes, best, currentTopic}`, and the notes panel must tell the visitor when a write fails so
+  they can export before losing work. The persist middleware cannot report that, so
+  `useWorkbookStore` reads with `readStoredString`, writes with `writeStoredString` (which returns
+  whether it saved) and keeps `isSaveFailed`. `parseProgress` is lenient like the old page: a note
+  that is not a string is dropped, a score becomes a number clamped to 0–100, an unknown topic
+  opens the first one, and notes under ids it does not know are kept so a rewrite never loses
+  them. Topic ids (`neuron`, `action-potential`, …) are storage keys: never rename one.
+- A store that writes by hand still hydrates in an effect, and any action that runs before
+  hydration reads storage first, so an early click cannot overwrite saved notes with defaults.
 - Reading `localStorage` can throw (private mode, disabled storage). Catch it and fall back to
   the default, as the legacy pages do.
 

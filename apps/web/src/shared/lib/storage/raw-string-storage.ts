@@ -19,11 +19,13 @@ export const readStoredString = (key: StorageKey): string | null => {
   }
 };
 
-export const writeStoredString = (key: StorageKey, value: string): void => {
+export const writeStoredString = (key: StorageKey, value: string): boolean => {
   try {
-    browserStorage()?.setItem(key, value);
+    const storage = browserStorage();
+    storage?.setItem(key, value);
+    return storage !== null;
   } catch {
-    return;
+    return false;
   }
 };
 

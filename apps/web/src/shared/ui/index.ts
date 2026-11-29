@@ -30,6 +30,8 @@ export { SelectField } from './field/select-field';
 export type { SelectFieldProps, SelectOption } from './field/select-field';
 export { OptionButton } from './option-button/option-button';
 export type { OptionButtonProps } from './option-button/option-button';
+export { OptionRadio } from './option-button/option-radio';
+export type { OptionRadioProps } from './option-button/option-radio';
 export { OPTION_STATUS, optionStatus } from './option-button/option-status';
 export type { OptionStatus } from './option-button/option-status';
 export { StarRating } from './star-rating/star-rating';
