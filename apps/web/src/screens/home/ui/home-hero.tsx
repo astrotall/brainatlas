@@ -11,6 +11,7 @@ export const HomeHero = (): ReactNode => {
 
   return (
     <section className="grid items-center gap-10 px-5 pt-10 pb-6 md:px-12 md:pt-18 md:pb-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <title>{t('meta.title')}</title>
       <div className="flex flex-col gap-8">
         <PageHeading eyebrow={t('hero.eyebrow')} title={t('hero.title')} lead={t('hero.lead')} />
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

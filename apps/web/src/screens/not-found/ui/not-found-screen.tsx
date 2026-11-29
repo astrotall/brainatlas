@@ -13,6 +13,7 @@ export const NotFoundScreen = (): ReactNode => {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <title>{t('meta.title')}</title>
       <SiteHeader />
       <main className="flex flex-1 flex-col items-center gap-5 px-5 py-16 text-center md:py-24">
         <NotFoundRings />

@@ -22,6 +22,7 @@ export const LicensesContent = ({ licenses }: LicensesContentProps): ReactNode =
 
   return (
     <Section>
+      <title>{t('meta.title')}</title>
       <PageHeading title={t('title')} lead={t('intro')} />
       {licenses.map((license) => (
         <LicenseDocument

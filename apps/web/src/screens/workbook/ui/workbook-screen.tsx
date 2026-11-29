@@ -38,6 +38,7 @@ export const WorkbookScreen = (): ReactNode => {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <title>{t('meta.title')}</title>
       <SiteHeader />
       <main className="flex-1">
         <Section>
