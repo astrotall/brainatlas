@@ -19,6 +19,7 @@ export interface ReviewFormProps {
   text: string;
   errorMessage: string | null;
   isSubmitting: boolean;
+  isSubmitBlocked: boolean;
   turnstile: ReactNode;
   onRatingChange: (rating: number) => void;
   onTextChange: (text: string) => void;
@@ -31,6 +32,7 @@ export const ReviewForm = ({
   text,
   errorMessage,
   isSubmitting,
+  isSubmitBlocked,
   turnstile,
   onRatingChange,
   onTextChange,
@@ -67,7 +69,7 @@ export const ReviewForm = ({
             {errorMessage}
           </p>
         ) : null}
-        <Button type="submit" disabled={isSubmitting} aria-busy={isSubmitting}>
+        <Button type="submit" disabled={isSubmitting || isSubmitBlocked} aria-busy={isSubmitting}>
           {labels.submit}
         </Button>
       </form>

@@ -1,3 +1,6 @@
+export { usePostReview } from './api/use-post-review';
+export { postReview } from './api/post-review';
+export type { CreateReviewRequest } from './api/post-review';
 export {
   REVIEW_RATING_MAX,
   REVIEW_RATING_MIN,

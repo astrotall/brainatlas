@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { API_ERROR_CODE, ApiError } from '@/shared/api';
 import { DEFAULT_LOCALE, LOCALE } from '@/shared/config';
 import { i18n } from '@/shared/i18n';
 import { REVIEW_TEXT_MIN_LENGTH } from '../config/review-limits';
@@ -9,11 +10,26 @@ import type { SubmitReviewHandler } from '../model/review-draft';
 import { SubmitReview } from './submit-review';
 
 const VALID_TEXT = 'Отличный курс, всё понятно.';
+const SITE_KEY = '1x00000000000000000000AA';
+
+let issued = 0;
+const remove = vi.fn<(widgetId: string) => void>();
+
+const installTurnstile = (): void => {
+  window.turnstile = {
+    render: (_container, options) => {
+      issued += 1;
+      options.callback(`token-${issued}`);
+      return `widget-${issued}`;
+    },
+    remove,
+  };
+};
 
 const renderForm = (onSubmit: SubmitReviewHandler): void => {
   render(
     <I18nextProvider i18n={i18n}>
-      <SubmitReview onSubmit={onSubmit} />
+      <SubmitReview onSubmit={onSubmit} siteKey={SITE_KEY} />
     </I18nextProvider>,
   );
 };
@@ -33,7 +49,14 @@ const send = async (): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name: i18n.t('review:form.submit') }));
 };
 
+beforeEach(() => {
+  issued = 0;
+  installTurnstile();
+});
+
 afterEach(async () => {
+  delete window.turnstile;
+  remove.mockClear();
   await i18n.changeLanguage(DEFAULT_LOCALE);
 });
 
@@ -76,6 +99,7 @@ describe('SubmitReview', () => {
       rating: 5,
       text: VALID_TEXT,
       lang: LOCALE.EN,
+      turnstileToken: 'token-1',
     });
     expect(await screen.findByText(i18n.t('review:sent.title'))).toBeInTheDocument();
   });
@@ -115,5 +139,123 @@ describe('SubmitReview', () => {
 
     expect(screen.getByLabelText(i18n.t('review:form.text'))).toHaveValue('');
     expect(screen.queryAllByRole('button', { pressed: true })).toHaveLength(0);
+  });
+});
+
+describe('SubmitReview against the API and Turnstile', () => {
+  it('sends a fresh Turnstile token after a refused one', async () => {
+    const onSubmit = vi
+      .fn<SubmitReviewHandler>()
+      .mockRejectedValueOnce(new ApiError(403, API_ERROR_CODE.TURNSTILE_FAILED))
+      .mockResolvedValueOnce();
+    renderForm(onSubmit);
+
+    await fill(5, VALID_TEXT);
+    await send();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('review:errors.turnstileFailed'),
+    );
+    await send();
+
+    expect(onSubmit.mock.calls.map(([draft]) => draft.turnstileToken)).toEqual([
+      'token-1',
+      'token-2',
+    ]);
+    expect(remove).toHaveBeenCalledWith('widget-1');
+  });
+
+  it('never resends a spent token while the next check is still running', async () => {
+    const onSubmit = vi
+      .fn<SubmitReviewHandler>()
+      .mockRejectedValueOnce(new ApiError(503, API_ERROR_CODE.SERVICE_UNAVAILABLE));
+    window.turnstile = {
+      render: (_container, options) => {
+        issued += 1;
+        if (issued === 1) {
+          options.callback('token-1');
+        }
+        return `widget-${issued}`;
+      },
+      remove,
+    };
+    renderForm(onSubmit);
+
+    await fill(5, VALID_TEXT);
+    await send();
+    await screen.findByRole('alert');
+
+    expect(screen.getByRole('button', { name: i18n.t('review:form.submit') })).toBeDisabled();
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it('names the minutes to wait when the API rate-limits the visitor', async () => {
+    renderForm(
+      vi
+        .fn<SubmitReviewHandler>()
+        .mockRejectedValue(new ApiError(429, API_ERROR_CODE.RATE_LIMITED, [], 600)),
+    );
+
+    await fill(5, VALID_TEXT);
+    await send();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('review:errors.rateLimited', { count: 10 }),
+    );
+  });
+
+  it('explains a link the server refused', async () => {
+    renderForm(
+      vi
+        .fn<SubmitReviewHandler>()
+        .mockRejectedValue(
+          new ApiError(422, API_ERROR_CODE.VALIDATION_FAILED, [
+            { field: 'text', reason: 'links_not_allowed' },
+          ]),
+        ),
+    );
+
+    await fill(5, VALID_TEXT);
+    await send();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('review:errors.linksNotAllowed'),
+    );
+  });
+});
+
+describe('SubmitReview without a usable Turnstile check', () => {
+  it('keeps the button disabled until the Turnstile check yields a token', () => {
+    window.turnstile = { render: () => 'widget-silent', remove };
+    renderForm(vi.fn<SubmitReviewHandler>());
+
+    expect(screen.getByRole('button', { name: i18n.t('review:form.submit') })).toBeDisabled();
+  });
+
+  it('says so when the Turnstile script cannot load', async () => {
+    delete window.turnstile;
+    const append = vi.spyOn(document.head, 'append').mockImplementation((...nodes) => {
+      for (const node of nodes) {
+        if (node instanceof HTMLScriptElement) {
+          node.dispatchEvent(new Event('error'));
+        }
+      }
+    });
+    renderForm(vi.fn<SubmitReviewHandler>());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('review:form.turnstileFailed'),
+    );
+    append.mockRestore();
+  });
+
+  it('shows a notice instead of the form when no site key is configured', () => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SubmitReview onSubmit={vi.fn<SubmitReviewHandler>()} siteKey={null} />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByText(i18n.t('review:form.closed'))).toBeInTheDocument();
+    expect(screen.queryByRole('form')).toBeNull();
   });
 });

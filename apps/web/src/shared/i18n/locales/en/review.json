@@ -8,9 +8,10 @@
     "rating": "Rating",
     "text": "Your review",
     "placeholder": "What you liked, what was missing",
-    "turnstile": "Cloudflare Turnstile check",
     "submit": "Send for moderation",
-    "submitting": "Sending…"
+    "submitting": "Sending…",
+    "turnstileFailed": "The Cloudflare check could not load. Reload the page or try again later.",
+    "closed": "Reviews are not being accepted right now. Please come back later."
   },
   "errors": {
     "ratingMissing": "Give a rating from 1 to 5.",
@@ -18,7 +19,15 @@
     "textTooShort_other": "Write at least {{count}} characters.",
     "textTooLong_one": "Keep the review to {{count}} character.",
     "textTooLong_other": "Keep the review to {{count}} characters.",
-    "failed": "The review could not be sent. Please try again."
+    "failed": "The review could not be sent. Please try again.",
+    "turnstilePending": "Wait for the Cloudflare check to finish.",
+    "linksNotAllowed": "Remove links and website addresses: reviews cannot contain them.",
+    "textTooShortAfterCleanup_one": "Without extra spaces and symbols the review is shorter than {{count}} character.",
+    "textTooShortAfterCleanup_other": "Without extra spaces and symbols the review is shorter than {{count}} characters.",
+    "turnstileFailed": "The Cloudflare check failed. Complete it again and resend your review.",
+    "rateLimited_one": "Too many reviews in a row. Try again in {{count}} minute.",
+    "rateLimited_other": "Too many reviews in a row. Try again in {{count}} minutes.",
+    "rateLimitedLater": "Too many reviews in a row. Please try again later."
   },
   "sent": {
     "title": "Thank you for your review",

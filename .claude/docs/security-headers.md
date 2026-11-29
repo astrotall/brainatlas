@@ -59,6 +59,14 @@ asks for exactly these two when no nonce is used. `connect-src 'self'` is needed
 pre-clearance mode, which the site does not use, and is already present. `style-src` and other
 directives are not mentioned.
 
+The origin is `TURNSTILE_ORIGIN` in `src/shared/config/turnstile.ts`, shared by the policy and the
+script loader. The widget loads `api.js?render=explicit` on demand from the form and renders it in
+React; if the script is blocked the form says so and keeps the send button disabled. The public
+site key comes from `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, inlined at build time so the page stays
+static. Without it, `next dev` and tests use Cloudflare's always-pass test key; a production build
+without a real key (or with a test key) shows "reviews are not accepted right now" instead of the
+form.
+
 The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): only `/`, the home page. The
 old home URLs `/index` and `/index.html` are redirects to `/` and never serve the page, so they do
 not need the policy.
