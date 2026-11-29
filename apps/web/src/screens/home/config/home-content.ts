@@ -82,3 +82,7 @@ export const LIBRARY_GROUPS = [
     ],
   },
 ] as const;
+
+export const REVIEWS_SHOWN = 12;
+
+export const REVIEW_SKELETONS = 3;

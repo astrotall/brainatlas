@@ -45,7 +45,7 @@ Do not revisit these without an explicit instruction from the user.
 | Framework       | Next.js App Router, React, Server Components by default                                                                         |
 | Language        | TypeScript, `strict: true`. Never JavaScript.                                                                                   |
 | Styling         | Tailwind CSS v4; design tokens in `src/app/styles/globals.css`, Manrope through `next/font`                                     |
-| Server state    | TanStack Query (provider and first query arrive with BRA-9)                                                                     |
+| Server state    | TanStack Query (`QueryClient` in `src/app/config/query-client.ts`; the reviews list and submission)                             |
 | Client state    | Zustand (theme and language stores in `features/switch-theme`, `features/switch-language`)                                      |
 | Validation      | Zod at every external boundary: API responses, `localStorage`, URL params                                                       |
 | i18n            | i18next + react-i18next, `ru` + `en`, set up in `src/shared/i18n`                                                               |

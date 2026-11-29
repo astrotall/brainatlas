@@ -1,5 +1,6 @@
 import type { Locale } from '@/shared/config';
-import { normalizeReviewText, validateReview } from '../lib/validate-review';
+import { toSubmitFailure } from '../lib/submit-failure';
+import { normalizeReviewText, REVIEW_ERROR, validateReview } from '../lib/validate-review';
 import type { ReviewInput } from '../lib/validate-review';
 import { INITIAL_SUBMIT_RESULT, SUBMIT_STATUS } from './review-draft';
 import type { SubmitResult, SubmitReviewHandler } from './review-draft';
@@ -9,23 +10,44 @@ export const FORM_INTENT = {
   RESET: 'reset',
 } as const;
 
+export interface SubmitInput extends ReviewInput {
+  turnstileToken: string | null;
+}
+
 export type FormIntent =
-  { kind: typeof FORM_INTENT.SUBMIT; input: ReviewInput } | { kind: typeof FORM_INTENT.RESET };
+  { kind: typeof FORM_INTENT.SUBMIT; input: SubmitInput } | { kind: typeof FORM_INTENT.RESET };
 
 const send = async (
   onSubmit: SubmitReviewHandler,
-  input: ReviewInput,
+  previous: SubmitResult,
+  input: SubmitInput,
   lang: Locale,
 ): Promise<SubmitResult> => {
   const error = validateReview(input);
-  if (error !== null) {
-    return { status: SUBMIT_STATUS.EDITING, error };
+  if (error !== null || input.turnstileToken === null) {
+    return {
+      ...previous,
+      status: SUBMIT_STATUS.EDITING,
+      error: error ?? REVIEW_ERROR.TURNSTILE_PENDING,
+      failure: null,
+    };
   }
+  const attempts = previous.attempts + 1;
   try {
-    await onSubmit({ rating: input.rating, text: normalizeReviewText(input.text), lang });
-    return { status: SUBMIT_STATUS.SENT, error: null };
-  } catch {
-    return { status: SUBMIT_STATUS.FAILED, error: null };
+    await onSubmit({
+      rating: input.rating,
+      text: normalizeReviewText(input.text),
+      lang,
+      turnstileToken: input.turnstileToken,
+    });
+    return { status: SUBMIT_STATUS.SENT, error: null, failure: null, attempts };
+  } catch (failure) {
+    return {
+      status: SUBMIT_STATUS.FAILED,
+      error: null,
+      failure: toSubmitFailure(failure),
+      attempts,
+    };
   }
 };
 
@@ -33,10 +55,10 @@ export const createSubmitReviewAction =
   (onSubmit: SubmitReviewHandler, lang: Locale) =>
   async (previous: SubmitResult, intent: FormIntent): Promise<SubmitResult> => {
     if (intent.kind === FORM_INTENT.RESET) {
-      return INITIAL_SUBMIT_RESULT;
+      return { ...INITIAL_SUBMIT_RESULT, attempts: previous.attempts };
     }
     if (previous.status === SUBMIT_STATUS.SENT) {
       return previous;
     }
-    return send(onSubmit, intent.input, lang);
+    return send(onSubmit, previous, intent.input, lang);
   };

@@ -9,6 +9,7 @@ export const REVIEW_ERROR = {
   RATING_MISSING: 'ratingMissing',
   TEXT_TOO_SHORT: 'textTooShort',
   TEXT_TOO_LONG: 'textTooLong',
+  TURNSTILE_PENDING: 'turnstilePending',
 } as const;
 
 export type ReviewError = (typeof REVIEW_ERROR)[keyof typeof REVIEW_ERROR];

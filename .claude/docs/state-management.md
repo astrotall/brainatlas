@@ -6,7 +6,8 @@ it.
 
 Zustand holds the theme (`features/switch-theme`), the language (`features/switch-language`) and
 the workbook progress (`entities/workbook`).
-TanStack Query is installed; its `QueryClient` provider arrives with the first query (BRA-9).
+TanStack Query owns the reviews list and the review submission; its `QueryClient` is created in
+`AppProviders`.
 This document is the contract both follow.
 
 ## Ownership
@@ -82,8 +83,7 @@ Used exclusively for the same-origin API under `/api`.
 
 ### Query keys
 
-Never write a key array inline. Every key comes from `src/shared/config/query-keys.ts` (created
-with the first query).
+Never write a key array inline. Every key comes from `src/shared/config/query-keys.ts`.
 
 ```ts
 import { QUERY_KEY } from '@/shared/config';
@@ -104,7 +104,7 @@ Key structure is hierarchical so a broad invalidation cascades:
 
 ### Defaults
 
-Set once on the `QueryClient` in `AppProviders` (`src/app/ui/app-providers.tsx`):
+Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppProviders` calls:
 
 - `staleTime` 60 seconds.
 - `retry` 2 with exponential backoff; never retry a 4xx.
@@ -112,12 +112,22 @@ Set once on the `QueryClient` in `AppProviders` (`src/app/ui/app-providers.tsx`)
 
 ### Mutations
 
-- Submitting a review sends the Turnstile token with the request. A `429` surfaces a translated
-  "try again later" message, not a generic error.
+- Requests go through `requestJson` in `shared/api`: it parses the body with the caller's Zod
+  schema and throws an `ApiError` (status, code, field reasons, `Retry-After`) read from the error
+  envelope. Feature code maps `code` and `reason` to translated messages; the API's English
+  `message` is never shown.
+- The list (`useReviews` in `entities/review`) asks for exactly `?lang=ru` or `?lang=en`, the
+  canonical query, and keeps every valid item while dropping a malformed one, so one bad record
+  never blanks the section. The API always returns the 50 newest; the home page shows 12.
+- Submitting a review sends the Turnstile token with the request. Each token is single use: the
+  form ties it to the attempt it was issued for and remounts the widget after every send, so a
+  retry never resends a spent token, while a client-side validation error keeps it. A `429`
+  names the minutes from `Retry-After`; `links_not_allowed`, server `too_short` and
+  `turnstile_failed` each get their own message; anything else is the generic failure.
 - A submitted review is `pending`. Do not optimistically insert it into the approved list.
 - The form is `SubmitReview` in `features/submit-review`; it does not talk to the network. The
-  caller passes `onSubmit`, a function returning a promise: BRA-9 passes the TanStack Query
-  mutation there.
+  caller passes `onSubmit`, a function returning a promise: the home page passes `usePostReview()`,
+  the TanStack Query mutation exported by the same feature.
 - Submission runs through React 19's `useActionState`, on the form's `action`: the action
   (`model/submit-review-action.ts`, a plain function, tested without React) returns
   `editing | sent | failed` plus the validation error, and `isPending` disables the button. React
@@ -130,7 +140,8 @@ Set once on the `QueryClient` in `AppProviders` (`src/app/ui/app-providers.tsx`)
   trimming and NFC, as the API does. The limits in `config/review-limits.ts` are tested against
   `.claude/backend/openapi.json`. The server stays the authority: it also rejects links and
   invisible characters the client does not check.
-- On success, invalidate the narrowest key that covers the change.
+- A successful send changes no approved list, so nothing is invalidated. A future mutation that
+  does change one invalidates the narrowest key that covers it.
 
 ## Zustand
 

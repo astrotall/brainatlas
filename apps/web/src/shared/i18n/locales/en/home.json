@@ -239,6 +239,10 @@
   },
   "reviews": {
     "title": "Reviews",
-    "intro": "Your review appears on the site after a moderator checks it. We will translate it into the other language."
+    "intro": "Your review appears on the site after a moderator checks it. We will translate it into the other language.",
+    "loading": "Loading reviews…",
+    "empty": "No reviews yet. Yours could be the first.",
+    "failed": "Could not load the reviews.",
+    "retry": "Try again"
   }
 }

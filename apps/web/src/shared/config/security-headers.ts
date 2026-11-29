@@ -1,4 +1,5 @@
 import { ROUTE } from './routes';
+import { TURNSTILE_ORIGIN } from './turnstile';
 
 export interface ResponseHeader {
   key: string;
@@ -26,7 +27,7 @@ const CSP_SOURCE = {
   UNSAFE_INLINE: "'unsafe-inline'",
   UNSAFE_EVAL: "'unsafe-eval'",
   DATA: 'data:',
-  TURNSTILE: 'https://challenges.cloudflare.com',
+  TURNSTILE: TURNSTILE_ORIGIN,
 } as const;
 
 type CspSource = (typeof CSP_SOURCE)[keyof typeof CSP_SOURCE];
