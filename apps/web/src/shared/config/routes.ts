@@ -47,6 +47,8 @@ export const API_PREFIX = '/api';
 
 export const API_PATH = {
   REVIEWS: `${API_PREFIX}/reviews`,
+  STATS: `${API_PREFIX}/stats`,
+  VISIT: `${API_PREFIX}/visit`,
 } as const;
 
 export const API_FUNCTION_PATH = `${API_PREFIX}/index`;

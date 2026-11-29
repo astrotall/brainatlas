@@ -14,7 +14,7 @@
     "today": "Today",
     "total": "Total",
     "unknown": "—",
-    "note": "Unique visitors, approximate. No cookies, no IP stored."
+    "note": "Today is unique visitors in the current UTC day; total is their sum over all days. Approximate, refreshed every half hour. No cookies, no stored IPs."
   },
   "allLicenses": "All licenses"
 }

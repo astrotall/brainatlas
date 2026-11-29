@@ -7,8 +7,8 @@ guides in `.claude/docs/` and `.claude/backend/` before touching any code.
 
 Neuroctivity is a static, bilingual (`ru` / `en`) neuroscience learning site for secondary-school
 students and lifelong learners: a course page, a searchable workbook with quizzes and private
-local notes, and an interactive 3D brain atlas. Planned additions: visitor reviews moderated
-through Telegram, translated on approval, and a privacy-preserving visit counter.
+local notes, and an interactive 3D brain atlas, with visitor reviews moderated through Telegram
+and translated on approval, and a privacy-preserving visit counter in the footer.
 
 The site has moved from hand-written HTML pages to a Next.js app: the home page, the workbook,
 the quiz and the licences are Next.js routes. Only the 3D atlas is still a legacy page, served
