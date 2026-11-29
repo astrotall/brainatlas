@@ -116,6 +116,9 @@ Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppPr
   schema and throws an `ApiError` (status, code, field reasons, `Retry-After`) read from the error
   envelope. Feature code maps `code` and `reason` to translated messages; the API's English
   `message` is never shown.
+- The list (`useReviews` in `entities/review`) asks for exactly `?lang=ru` or `?lang=en`, the
+  canonical query, and keeps every valid item while dropping a malformed one, so one bad record
+  never blanks the section. The API always returns the 50 newest; the home page shows 12.
 - Submitting a review sends the Turnstile token with the request. A `429` surfaces a translated
   "try again later" message, not a generic error.
 - A submitted review is `pending`. Do not optimistically insert it into the approved list.
