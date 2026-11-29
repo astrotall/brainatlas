@@ -86,6 +86,28 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - Unknown or extra fields are rejected; so is an unknown or repeated query parameter.
 - A body over 16 KiB, a body that is not JSON, a non-JSON content type and an absent body each
   yield `422 validation_failed` with a `body` field, never a 500.
+- Strict JSON (BRA-20, `tests/transport/test_request_parsing.py`): UTF-16 / UTF-32 in every byte
+  order, a UTF-8 BOM (also doubled), Latin-1 and CP1251 bodies, and a repeated key (different or
+  equal values, spelled with an escape, the last field, an unknown field, nested, inside an array)
+  are each `422` on `body` with no Turnstile call and nothing stored; a BOM inside a string value
+  and keys that differ only in case are not refused; the visit counter still ignores its body.
+- An oversized body on an unknown path is `404`, with a wrong method `405` with the exact `Allow`;
+  on a known route it is still `422 too_long`. `LimitBodySize` hands an unrouted request on without
+  reading the body.
+- Echoed unknown names (query and body): each unprintable class (C0, DEL, C1, bidi, zero-width,
+  BOM, line and paragraph separators, private use, no-break space, tag characters) becomes U+FFFD;
+  Cyrillic, emoji and the space are kept; the name is still cut to 64 (cutting before or after the
+  replacement is the same, one code point for one); a lone surrogate is never a `500`; a seeded
+  sweep of random code points only ever echoes printable names.
+- Parser limits: 8,000 nested arrays, an integer past Python's digit limit, `NaN` / `Infinity` and a
+  UTF-16 body declared with `charset=utf-16` are each a `422`, never a `500`; the forwarded shapes of
+  `/api/reviews` keep its size limit.
+- **Mutation checks for BRA-20** (run by hand, every one must turn a test red): the strict route
+  not installed; repeated keys allowed; no `object_pairs_hook`; decoding with `errors="replace"`
+  or as `utf-8-sig`; `json.loads` on the bytes; the route check always true, always false, or
+  accepting a partial (method) match; names not sanitised, sanitised but not cut, only ASCII
+  controls replaced, whitespace kept, non-ASCII replaced too, unprintable characters dropped
+  instead of replaced. Cutting before or after the replacement is an equivalent mutant.
 - No validation error echoes the submitted value.
 - Bad input yields `422 validation_failed` in the documented error envelope, never a 500.
 
@@ -136,8 +158,8 @@ no-store`. A sweep of client queries through every rewrite shape proves only the
   cacheable stats answer. The list always holds the 50 newest (60 approved → 50, 49 → 49; 300 →
   50 for 2 commands), and a store answering more than the page is a `500`, never cached. The path
   variants of "Cache keys" in the engineering guide that are `404` (trailing slash, case, double
-  slash, dot segments raw and encoded, path parameters, forwarded variants) are pinned on the
-  ASGI scope for `GET` and `HEAD`; the known `200` gaps of BRA-33 are deliberately not pinned. A
+  slash, dot segments raw and encoded, path parameters, encoded non-ASCII paths, forwarded
+  variants) are pinned on the ASGI scope for `GET` and `HEAD`; the known `200` gaps of BRA-33 are deliberately not pinned. A
   cacheable answer carries no `Vary` and is the same whatever `Origin`, `Accept-Language`,
   `Cookie` or `Accept-Encoding` says. The tests must keep killing these mutants: `extra="ignore"`
   on the list query, `limit` accepted and ignored, page size 49 or 51, `limit=50` redirected

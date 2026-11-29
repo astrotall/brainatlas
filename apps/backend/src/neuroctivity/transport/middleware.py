@@ -1,8 +1,9 @@
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from fastapi import FastAPI
 from starlette.datastructures import MutableHeaders
+from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_response, field_error
@@ -79,14 +80,25 @@ class ContainUnhandledErrors:
                 await error_response(ErrorCode.INTERNAL)(scope, receive, send)
 
 
+def has_route(routes: Sequence[BaseRoute], scope: Scope) -> bool:
+    return any(route.matches(scope)[0] is Match.FULL for route in routes)
+
+
 class LimitBodySize:
-    def __init__(self, app: ASGIApp, max_bytes: int, path_limits: Mapping[str, int] | None = None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        max_bytes: int,
+        routes: Sequence[BaseRoute],
+        path_limits: Mapping[str, int] | None = None,
+    ) -> None:
         self._app = app
         self._max_bytes = max_bytes
+        self._routes = routes
         self._path_limits = dict(path_limits or {})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] != "http" or not has_route(self._routes, scope):
             await self._app(scope, receive, send)
             return
         max_bytes = self._path_limits.get(scope["path"], self._max_bytes)
@@ -116,7 +128,10 @@ class LimitBodySize:
 
 def register_middleware(app: FastAPI) -> None:
     app.add_middleware(
-        LimitBodySize, max_bytes=MAX_BODY_BYTES, path_limits={WEBHOOK_URL: WEBHOOK_MAX_BODY_BYTES}
+        LimitBodySize,
+        max_bytes=MAX_BODY_BYTES,
+        routes=app.routes,
+        path_limits={WEBHOOK_URL: WEBHOOK_MAX_BODY_BYTES},
     )
     app.add_middleware(RestoreForwardedPath)
     app.add_middleware(ContainUnhandledErrors)

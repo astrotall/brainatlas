@@ -164,7 +164,11 @@ or Telegram.
 The system boundary is where trust changes. Validate hard there, trust freely inside.
 
 - **Inbound:** every body, query parameter and header is validated before any work starts.
-  Unknown fields are rejected. Text is trimmed before length checks. Bad input →
+  Unknown fields are rejected. A JSON body is parsed strictly (`transport/strict_json.py`, the
+  reviews router's `route_class`): UTF-8 only, no byte order mark, no repeated key (BRA-20); the
+  standard parser would guess UTF-16/32, accept a BOM and keep the last of two values. Unknown
+  names echoed in an error have every unprintable character replaced (`error_handlers.printable`).
+  Text is trimmed before length checks. Bad input →
   `422 validation`, never a 500.
 - **Turnstile first:** a write without a verified token is rejected before it touches Redis or
   the rate limiter's budget for valid requests.
@@ -329,7 +333,9 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 Outermost first: `ApplyResponseDefaults` (`Cache-Control: no-store` unless the route set one,
 `X-Content-Type-Options: nosniff`) → `AnswerHeadAsGet` → `ContainUnhandledErrors` →
 `RestoreForwardedPath` → `LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
-updates can carry a 4096-character message; rejects before parsing). HEAD runs the GET route
+updates can carry a 4096-character message; rejects before parsing). `LimitBodySize` applies only
+to a request that fully matches a route (path and method); any other request goes on with its body
+unread, so the router answers `404` / `405` as it would for a small body (BRA-20). HEAD runs the GET route
 and drops the body, so headers and status are identical.
 
 ## Resilience
@@ -659,7 +665,8 @@ ones go through the rewrite shape:
 | query spelled differently            | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                                             | `308` to canonical (BRA-26)                     | no                              |
 | unknown, removed or repeated param   | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=x`                                                      | `422` (BRA-26, BRA-27, BRA-31)                  | no                              |
 | trailing slash                       | `/api/reviews/`, `/api/stats//`                                                                      | `404` (`redirect_slashes=False`)                | no                              |
-| path case                            | `/api/Reviews`, `/API/stats`                                                                         | `404`                                           | no                              |
+| path case                            | `/api/Reviews`, `/API/stats`                                                                         | `404`; `/API/…` see below                       | no                              |
+| encoded non-ASCII path               | `/api/%D1%84`, `/api/reviews%D1%84`, `/api/index?__path=reviews%D1%84`                               | `404`                                           | no                              |
 | double slash                         | `//api/reviews`, `/api//stats`                                                                       | `404`                                           | no                              |
 | dot segments, raw or encoded         | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`                           | `404` at the function                           | no                              |
 | path parameter                       | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                                              | `404`                                           | no                              |
@@ -679,6 +686,18 @@ per region. A fix in the function would compare the raw path, but how Vercel's P
 fills `raw_path`, and which URL the function sees for a direct request, is not documented. A
 wrong guess would turn the canonical URLs into redirect loops, so it waits for a preview deploy.
 The tests pin the `404` rows, not these `200`s.
+
+**Accepted (BRA-20), not fixed:**
+
+- **`/API/…` in another case** never reaches the function: the rewrite source `/api/:__api_path*`
+  does not match it, so the edge answers Next's own HTML 404, not the error envelope. It costs no
+  function call and no Redis command, and it is not a cacheable API answer. Making it consistent
+  would mean a rewrite in `apps/web` (`routes.ts`), which is frontend; the function's own `404` for
+  `/api/Reviews` and `/API/stats` is pinned on the ASGI scope.
+- **A percent-encoded non-ASCII path** (`/api/%D1%84`) stays encoded after forwarding. No route
+  has a non-ASCII path, so every such spelling is a `404` (pinned, direct and forwarded). Decoding
+  it would live in `transport/forwarded_path.py`, which BRA-33 reworks after the Vercel deploy, so
+  it is left as it is.
 
 **Not verified** (Vercel-only): whether the CDN normalises encoding, dot segments, slashes or case
 before its cache lookup; whether `HEAD` shares the `GET` entry (at most a factor of 2 otherwise);

@@ -30,6 +30,7 @@ from neuroctivity.transport.canonical_query import (
     require_canonical_query,
 )
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_responses
+from neuroctivity.transport.strict_json import StrictJsonRoute
 from neuroctivity.transport.tags import Tag
 
 REVIEWS_PATH = "/reviews"
@@ -43,7 +44,7 @@ TEXT_DESCRIPTION = (
     "format characters removed (the emoji joiner is kept). Links are rejected."
 )
 
-router = APIRouter()
+router = APIRouter(route_class=StrictJsonRoute)
 
 ClientAddressReader = Callable[[Request], str | None]
 

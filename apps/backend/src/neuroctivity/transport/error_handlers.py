@@ -30,6 +30,7 @@ from neuroctivity.transport.errors import (
 
 MAX_FIELD_ERRORS = 20
 MAX_FIELD_NAME_LENGTH = 64
+UNPRINTABLE_REPLACEMENT = "\ufffd"
 BODY_FIELD = "body"
 METHOD_SEPARATOR = ", "
 
@@ -46,11 +47,15 @@ REASONS_BY_ERROR_TYPE: Mapping[str, FieldReason] = {
 }
 
 
+def printable(name: str) -> str:
+    return "".join(char if char.isprintable() else UNPRINTABLE_REPLACEMENT for char in name)
+
+
 def field_name(location: Sequence[object]) -> str:
     source, *parts = location
     if not parts or isinstance(parts[0], int):
         return str(source)
-    return ".".join(str(part) for part in parts)[:MAX_FIELD_NAME_LENGTH]
+    return printable(".".join(str(part) for part in parts)[:MAX_FIELD_NAME_LENGTH])
 
 
 def to_field_error(kind: str, location: Sequence[object]) -> FieldError:
