@@ -20,5 +20,8 @@
     "value_one": "{{count}} of 5",
     "value_other": "{{count}} of 5"
   },
-  "scrollToTop": "Back to top"
+  "scrollToTop": "Back to top",
+  "site": {
+    "description": "Learn the brain through biology and evidence: a course, a workbook, a quiz and an interactive 3D brain atlas."
+  }
 }

@@ -3,6 +3,7 @@
   "globalDependencies": [".prettierrc.json"],
   "tasks": {
     "build": {
+      "env": ["SITE_URL", "VERCEL_PROJECT_PRODUCTION_URL", "NEXT_PUBLIC_TURNSTILE_SITE_KEY"],
       "outputs": [".next/**", "!.next/cache/**"]
     },
     "typecheck": {},

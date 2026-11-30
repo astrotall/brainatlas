@@ -1,5 +1,5 @@
-Third-party data and code used by the 3D atlas (mozg-3d-atlas-2.html)
-=====================================================================
+Third-party data and code used by the 3D atlas
+==============================================
 
 The same notices are shown inside the atlas under "О модели → Лицензии и
 условия использования" / "About the model → Licences and terms of use".
@@ -7,7 +7,7 @@ The same notices are shown inside the atlas under "О модели → Лице�
 1. Cortical surface (fsaverage5) and the FreeSurfer segmentation and
    Desikan–Killiany labels of the MNI152 template
    ------------------------------------------------------------------
-   FreeSurfer Software License Agreement v1.0 — see LICENSE-freesurfer.txt
+   FreeSurfer Software License Agreement v1.0 — see the FreeSurfer licence
    (Part B and Part C, reproduced verbatim as the licence requires).
    This product includes FreeSurfer developed by CorTechs Labs, Inc. and
    The General Hospital Corporation. FreeSurfer © The General Hospital

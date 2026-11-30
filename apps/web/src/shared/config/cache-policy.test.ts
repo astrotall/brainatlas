@@ -11,8 +11,8 @@ import { buildSecurityHeaderRule, buildTurnstileHeaderRules } from './security-h
 const BASE_URL = 'http://localhost';
 
 const SERVED_URLS: ReadonlyArray<readonly [string, CacheControl]> = [
-  ['/mozg-3d-atlas-2', CACHE_CONTROL.MODERATE],
-  ['/mozg-3d-atlas-2?embed=1&mode=p:memory', CACHE_CONTROL.MODERATE],
+  ['/atlas', CACHE_CONTROL.MODERATE],
+  ['/atlas?embed=1&mode=p:memory&v=7', CACHE_CONTROL.MODERATE],
   ['/mozg-3d-atlas-2.html', CACHE_CONTROL.MODERATE],
   ['/mozg-3d-atlas-2.html?embed=1&mode=p:memory&v=5', CACHE_CONTROL.MODERATE],
   ['/atlas-preview.jpg', CACHE_CONTROL.MODERATE],

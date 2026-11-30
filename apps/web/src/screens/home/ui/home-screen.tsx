@@ -2,21 +2,23 @@ import type { ReactNode } from 'react';
 import { SiteFooter } from '@/widgets/site-footer';
 import { SiteHeader } from '@/widgets/site-header';
 import { SECTION_ID } from '@/shared/config';
-import { AtlasSection } from './atlas-section';
 import { HomeHero } from './home-hero';
-import { KnowledgeMapSection } from './knowledge-map-section';
+import { LazyAtlasSection, LazyKnowledgeMapSection, LazyTeamSection } from './lazy-home-sections';
 import { LibrarySection } from './library-section';
 import { ReviewsSection } from './reviews-section';
+import { SiteJsonLd } from './site-json-ld';
 
 export const HomeScreen = (): ReactNode => (
   <div id={SECTION_ID.TOP} className="flex min-h-screen flex-col">
+    <SiteJsonLd />
     <SiteHeader isHome />
     <main className="flex-1">
       <HomeHero />
-      <KnowledgeMapSection />
-      <AtlasSection />
+      <LazyKnowledgeMapSection />
+      <LazyAtlasSection />
       <LibrarySection />
       <ReviewsSection />
+      <LazyTeamSection />
     </main>
     <SiteFooter isHome />
   </div>

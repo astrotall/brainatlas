@@ -5,12 +5,14 @@ import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ATLAS_EMBED_URL, PUBLIC_FILE, ROUTE, toPublicPath } from '@/shared/config';
 import {
-  ATLAS_CANVAS_ID,
-  ATLAS_EMBED_TIMEOUT_MS,
+  ATLAS_EMBED_URL,
   ATLAS_PREVIEW_SIZE,
-} from '../config/home-content';
+  PUBLIC_FILE,
+  ROUTE,
+  toPublicPath,
+} from '@/shared/config';
+import { ATLAS_CANVAS_ID, ATLAS_EMBED_TIMEOUT_MS } from '../config/home-content';
 
 const hasAtlas = (frame: HTMLIFrameElement): boolean => {
   try {

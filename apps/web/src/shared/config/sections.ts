@@ -4,6 +4,7 @@ export const SECTION_ID = {
   ATLAS: 'atlas',
   RESOURCES: 'resources',
   REVIEWS: 'reviews',
+  TEAM: 'team',
 } as const;
 
 export type SectionId = (typeof SECTION_ID)[keyof typeof SECTION_ID];

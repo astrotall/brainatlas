@@ -16,5 +16,11 @@
     "unknown": "—",
     "note": "Today is unique visitors in the current UTC day; total is their sum over all days. Approximate, refreshed every half hour. No cookies, no stored IPs."
   },
-  "allLicenses": "All licenses"
+  "telegram": "Telegram channel",
+  "madeBy": "Made by {{studio}}",
+  "links": {
+    "freesurfer": "FreeSurfer licence",
+    "atlasData": "Atlas data licences",
+    "privacy": "Privacy"
+  }
 }

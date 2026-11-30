@@ -1,0 +1,45 @@
+{
+  "meta": {
+    "title": "Privacy and data policy · Neuroctivity",
+    "description": "What data Neuroctivity keeps: no accounts or cookies, notes stay in your browser, no stored IPs, moderated reviews."
+  },
+  "eyebrow": "Privacy",
+  "title": "How we handle data",
+  "lead": "Neuroctivity works without accounts, cookies or ads. Below is everything the site keeps, where and for how long.",
+  "updated": "Updated {{date}}",
+  "sections": {
+    "device": {
+      "title": "Data in your browser",
+      "text": "Your interface language, theme, workbook notes and best quiz scores are kept only in your browser’s localStorage on this device. They are never sent to the server. You can remove them by clearing the site’s data in your browser settings, or one topic’s notes with “Clear topic” in the workbook."
+    },
+    "visits": {
+      "title": "Visit counter",
+      "text": "When a page loads, the site sends a cookie-free request to count the visit. Your IP address and browser string (User-Agent) are turned into a hash with a daily salt and added to a probabilistic counter (HyperLogLog). The IP address and User-Agent themselves are never stored or logged. A day’s data is deleted when the next day begins; only the total remains."
+    },
+    "reviews": {
+      "title": "Reviews",
+      "text": "If you leave a review, its rating, text, language and time are stored. It goes to a moderator in Telegram and appears on the site only once approved, together with a translation into the other language. Rejected reviews are deleted; only a record of the decision remains for 30 days. To limit spam, submissions are rate-limited by a hash of your address; the address itself is not stored. Please don’t put personal details in a review."
+    },
+    "turnstile": {
+      "title": "Cloudflare Turnstile check",
+      "text": "The review form is protected by Cloudflare Turnstile. To tell people from bots, Cloudflare processes technical data from your browser under its own privacy policy. The Turnstile script loads only on the home page, where the form is."
+    },
+    "hosting": {
+      "title": "Hosting",
+      "text": "The site is hosted on Vercel, and review and counter data are stored in Upstash Redis. These services may keep their own technical request logs under their own terms."
+    },
+    "links": {
+      "title": "External links",
+      "text": "The library and the atlas link to other sites: articles, videos and databases. They have their own data practices; following a link takes you to their site."
+    },
+    "contact": {
+      "title": "Contact",
+      "text": "Send questions about data, or a request to remove your review, to the project’s creators — their e-mail addresses are in the Team section of the home page — or to the project’s Telegram channel."
+    }
+  },
+  "policies": {
+    "cloudflare": "Cloudflare privacy policy",
+    "vercel": "Vercel privacy policy",
+    "upstash": "Upstash privacy policy"
+  }
+}

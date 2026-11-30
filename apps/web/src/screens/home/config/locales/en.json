@@ -1,6 +1,7 @@
 {
   "meta": {
-    "title": "Neuroctivity — learn the brain"
+    "title": "Neuroctivity — neuroscience course and 3D brain atlas",
+    "description": "A free neuroscience course for school students: neurons, memory and sleep, a 3D brain atlas, a workbook with quizzes and sources."
   },
   "hero": {
     "eyebrow": "Neuroscience for the curious",
@@ -114,5 +115,17 @@
     "empty": "No reviews yet. Yours could be the first.",
     "failed": "Could not load the reviews.",
     "retry": "Try again"
+  },
+  "team": {
+    "title": "Team",
+    "intro": "The people behind Neuroctivity.",
+    "role": "Co-creator",
+    "email": "Email",
+    "instagram": "Instagram",
+    "members": {
+      "ilyaKudryashov": "Ilya Kudryashov",
+      "alexanderZhamkochyan": "Alexander Zhamkochyan",
+      "margaritaFedina": "Margarita Fedina"
+    }
   }
 }
