@@ -48,6 +48,7 @@ b,strong{font-weight:600}
 
 /* ---------- встраивание на главную ---------- */
 html.atlas-embed,html.atlas-embed body{background:transparent!important;overflow:hidden}
+html.atlas-embed #stage canvas{touch-action:pan-y}
 html.atlas-embed .head,html.atlas-embed .index,html.atlas-embed .report,html.atlas-embed .tools,html.atlas-embed .foot,
 html.atlas-embed #loader,html.atlas-embed .hint,html.atlas-embed .atlas-back,html.atlas-embed .veil,html.atlas-embed .status,html.atlas-embed #labels{display:none!important}
 
@@ -2160,6 +2161,7 @@ const BRAIN = (function () {
     });
     cv.addEventListener('pointercancel', () => { drag = false; });
     cv.addEventListener('wheel', e => {
+      if (embedMode) return;            // на главной колесо листает страницу, а не приближает мозг
       e.preventDefault(); idle = 0; camTo = null;
       cam.r = clamp(cam.r * (1 + Math.sign(e.deltaY) * 0.08), 1.8, 6.5);
     }, { passive: false });

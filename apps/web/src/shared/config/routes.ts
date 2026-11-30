@@ -12,7 +12,7 @@ export const ROUTE = {
   PRIVACY: '/privacy',
 } as const;
 
-const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=8';
+const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=9';
 
 export const ATLAS_EMBED_URL = `${ROUTE.ATLAS}?${ATLAS_EMBED_QUERY}`;
 
