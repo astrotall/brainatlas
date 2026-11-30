@@ -102,7 +102,7 @@ is reported as unverified until a preview confirms it.
 registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`,
 `/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data` and `/privacy` are Next.js pages, in Russian; each has an
 English twin under `/en` (`/en`, `/en/workbook`, …), built statically from the same screens (`app/(ru)/` and `app/en/`, two root
-layouts). `locale-init.js` sends visitors who saved English to the `/en` page
+layouts). `locale-init.js` sends visitors who saved English, or who are outside the CIS with nothing saved, to the `/en` page
 before it paints (see the i18n guide). Unknown URLs get the global not-found page. `/atlas` is a rewrite to the atlas file, one
 address for both languages. The retired
 URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`, and the atlas's old `/mozg-3d-atlas-2` and `/mozg-3d-atlas-2.html`) are permanent

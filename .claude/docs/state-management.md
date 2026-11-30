@@ -74,7 +74,7 @@ The HTML is generated at build time, so the server cannot know a visitor's theme
   element gets `suppressHydrationWarning` for that one attribute only.
 - **Language:** every page is built once per language, so the HTML is already in the right one.
   `public/locale-init.js` (loaded the same way as `theme-init.js`, before it) sends a visitor who
-  saved English from a Russian page to its `/en`
+  saved English, or who is outside the CIS with nothing saved, from a Russian page to its `/en`
   version before anything paints. Never read `localStorage` during render — the server output and
   the first client render must match.
 - Randomised content (quiz order) renders only on the client, behind `useIsClient` from
