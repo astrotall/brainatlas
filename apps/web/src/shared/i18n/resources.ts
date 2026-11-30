@@ -24,6 +24,7 @@ export const NAMESPACE = {
   HOME: 'home',
   WORKBOOK: 'workbook',
   LIBRARY: 'library',
+  PRIVACY: 'privacy',
 } as const;
 
 export type Namespace = (typeof NAMESPACE)[keyof typeof NAMESPACE];
@@ -35,6 +36,7 @@ export const PAGE_NAMESPACES = [
   NAMESPACE.HOME,
   NAMESPACE.WORKBOOK,
   NAMESPACE.LIBRARY,
+  NAMESPACE.PRIVACY,
 ] as const;
 
 export type PageNamespace = (typeof PAGE_NAMESPACES)[number];

@@ -11,6 +11,7 @@ import '../src/entities/library';
 import '../src/entities/workbook';
 import '../src/features/take-quiz';
 import '../src/screens/home';
+import '../src/screens/privacy';
 import { i18n } from '../src/shared/i18n';
 
 export interface StorybookShellProps {

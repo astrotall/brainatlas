@@ -8,6 +8,8 @@ export const PUBLIC_FILE = {
   THEME_INIT: 'theme-init.js',
 } as const;
 
+export const ATLAS_PREVIEW_SIZE = { width: 880, height: 632 } as const;
+
 export type PublicFile = (typeof PUBLIC_FILE)[keyof typeof PUBLIC_FILE];
 
 export const PUBLIC_FILES: readonly PublicFile[] = Object.values(PUBLIC_FILE);

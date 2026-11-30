@@ -6,10 +6,8 @@ import {
   API_PATH,
   DEFAULT_LOCALE,
   LOCALE,
-  PUBLIC_FILE,
   ROUTE,
   SECTION_ID,
-  toPublicPath,
   toSectionAnchor,
 } from '@/shared/config';
 import { i18n } from '@/shared/i18n';
@@ -43,14 +41,26 @@ describe('SiteFooter', () => {
     await i18n.changeLanguage(DEFAULT_LOCALE);
   });
 
-  it.each([true, false])('always links both licence files (isHome: %s)', (isHome) => {
-    stubStats('{"today":0,"total":0}');
-    renderFooter(isHome);
+  it.each([true, false])(
+    'always links the licence pages and the privacy policy (isHome: %s)',
+    (isHome) => {
+      stubStats('{"today":0,"total":0}');
+      renderFooter(isHome);
 
-    [PUBLIC_FILE.FREESURFER_LICENSE, PUBLIC_FILE.ATLAS_DATA_LICENSE].forEach((file) => {
-      expect(screen.getByRole('link', { name: file })).toHaveAttribute('href', toPublicPath(file));
-    });
-  });
+      expect(screen.getByRole('link', { name: t('links.freesurfer') })).toHaveAttribute(
+        'href',
+        ROUTE.LICENSE_FREESURFER,
+      );
+      expect(screen.getByRole('link', { name: t('links.atlasData') })).toHaveAttribute(
+        'href',
+        ROUTE.LICENSE_ATLAS_DATA,
+      );
+      expect(screen.getByRole('link', { name: t('links.privacy') })).toHaveAttribute(
+        'href',
+        ROUTE.PRIVACY,
+      );
+    },
+  );
 
   it('sends the home page back to the top and other pages home', () => {
     stubStats('{"today":0,"total":0}');
@@ -65,6 +75,22 @@ describe('SiteFooter', () => {
     stubStats('{"today":0,"total":0}');
     renderFooter(false);
     expect(screen.getByRole('link', { name: t('up.page') })).toHaveAttribute('href', ROUTE.ROOT);
+  });
+});
+
+describe('SiteFooter credits', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('links the Telegram channel and names who made the site', () => {
+    stubStats('{"today":0,"total":0}');
+    renderFooter(false);
+
+    const telegram = screen.getByRole('link', { name: new RegExp(t('telegram'), 'u') });
+    expect(telegram).toHaveAttribute('href', 'https://t.me/weareconnectedd');
+    expect(telegram).toHaveAttribute('target', '_blank');
+    expect(screen.getByText(t('madeBy', { studio: 'Cerkovez Tech' }))).toBeInTheDocument();
   });
 });
 

@@ -91,7 +91,7 @@ tightening is not done.
 
 **Our own code adds no new inline scripts.** Anything that must run before first paint is a static
 file. `'unsafe-inline'` is there for the framework and for the atlas page, and is not permission
-to write more.
+to write more. The one inline `<script>` the site renders is the home page's JSON-LD (`type="application/ld+json"`): a data block the browser never executes, so CSP does not govern it. It is built from constants and escapes `<` so it cannot close its own tag; anything executable still goes in a static file.
 
 ### `'unsafe-eval'` exists only under `next dev`
 

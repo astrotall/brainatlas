@@ -4,9 +4,12 @@ export const ROUTE = {
   ROOT: '/',
   WORKBOOK: '/workbook',
   KIRA: '/kira',
-  ATLAS: '/mozg-3d-atlas-2',
+  ATLAS: '/atlas',
   LICENSES: '/licenses',
   LIBRARY: '/library',
+  LICENSE_FREESURFER: '/licenses/freesurfer',
+  LICENSE_ATLAS_DATA: '/licenses/atlas-data',
+  PRIVACY: '/privacy',
 } as const;
 
 const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=7';
@@ -35,6 +38,8 @@ export const RETIRED_PAGE_PATH = {
   HOME_HTML: '/index.html',
   WORKBOOK_HTML: '/workbook.html',
   KIRA_HTML: '/kira.html',
+  ATLAS: '/mozg-3d-atlas-2',
+  ATLAS_HTML: '/mozg-3d-atlas-2.html',
 } as const;
 
 export const LEGACY_REDIRECTS: readonly Redirect[] = [
@@ -42,6 +47,8 @@ export const LEGACY_REDIRECTS: readonly Redirect[] = [
   { source: RETIRED_PAGE_PATH.HOME_HTML, destination: ROUTE.ROOT, permanent: true },
   { source: RETIRED_PAGE_PATH.WORKBOOK_HTML, destination: ROUTE.WORKBOOK, permanent: true },
   { source: RETIRED_PAGE_PATH.KIRA_HTML, destination: ROUTE.KIRA, permanent: true },
+  { source: RETIRED_PAGE_PATH.ATLAS, destination: ROUTE.ATLAS, permanent: true },
+  { source: RETIRED_PAGE_PATH.ATLAS_HTML, destination: ROUTE.ATLAS, permanent: true },
 ];
 
 export const API_PREFIX = '/api';

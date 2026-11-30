@@ -71,6 +71,8 @@ const REQUEST_URLS: readonly string[] = [
   '/WORKBOOK',
   '/kira',
   '/kira.html',
+  '/atlas',
+  '/atlas?embed=1&mode=p:memory&v=7',
   '/mozg-3d-atlas-2',
   '/mozg-3d-atlas-2.html?embed=1&mode=p:memory&v=5',
   '/atlas-preview.jpg',

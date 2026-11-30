@@ -1,0 +1,60 @@
+import { BRAND_COLOR } from '@/shared/config';
+import type { BrandColor } from '@/shared/config';
+
+export const TEAM_MEMBER = {
+  ILYA_KUDRYASHOV: 'ilyaKudryashov',
+  ALEXANDER_ZHAMKOCHYAN: 'alexanderZhamkochyan',
+  MARGARITA_FEDINA: 'margaritaFedina',
+} as const;
+
+export type TeamMemberId = (typeof TEAM_MEMBER)[keyof typeof TEAM_MEMBER];
+
+export const TEAM_CONTACT = {
+  EMAIL: 'email',
+  INSTAGRAM: 'instagram',
+} as const;
+
+export type TeamContactKind = (typeof TEAM_CONTACT)[keyof typeof TEAM_CONTACT];
+
+export interface TeamContact {
+  kind: TeamContactKind;
+  href: string;
+  handle: string;
+}
+
+export interface TeamMember {
+  id: TeamMemberId;
+  color: BrandColor;
+  contacts: readonly TeamContact[];
+}
+
+const email = (address: string): TeamContact => ({
+  kind: TEAM_CONTACT.EMAIL,
+  href: `mailto:${address}`,
+  handle: address,
+});
+
+export const TEAM: readonly TeamMember[] = [
+  {
+    id: TEAM_MEMBER.ILYA_KUDRYASHOV,
+    color: BRAND_COLOR.RED,
+    contacts: [email('ilyakudrcorp@gmail.com')],
+  },
+  {
+    id: TEAM_MEMBER.ALEXANDER_ZHAMKOCHYAN,
+    color: BRAND_COLOR.AMBER,
+    contacts: [
+      email('alexzham13@gmail.com'),
+      {
+        kind: TEAM_CONTACT.INSTAGRAM,
+        href: 'https://www.instagram.com/alexzham13/',
+        handle: '@alexzham13',
+      },
+    ],
+  },
+  {
+    id: TEAM_MEMBER.MARGARITA_FEDINA,
+    color: BRAND_COLOR.GREEN,
+    contacts: [email('mafedina17@gmail.com')],
+  },
+];

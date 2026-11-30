@@ -3,11 +3,15 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useVisitStats } from '@/entities/visit';
-import { PUBLIC_FILE, ROUTE, SECTION_ID, toPublicPath, toSectionAnchor } from '@/shared/config';
+import { MADE_BY, ROUTE, SECTION_ID, SOCIAL_LINK, toSectionAnchor } from '@/shared/config';
 import { formatCount } from '@/shared/lib';
 import { TEXT_LINK_UNDERLINE, TextLink } from '@/shared/ui';
 
-const LICENSE_FILES = [PUBLIC_FILE.FREESURFER_LICENSE, PUBLIC_FILE.ATLAS_DATA_LICENSE] as const;
+const FOOTER_LINKS = [
+  { key: 'freesurfer', href: ROUTE.LICENSE_FREESURFER },
+  { key: 'atlasData', href: ROUTE.LICENSE_ATLAS_DATA },
+  { key: 'privacy', href: ROUTE.PRIVACY },
+] as const;
 
 export interface SiteFooterProps {
   isHome?: boolean;
@@ -26,18 +30,24 @@ export const SiteFooter = ({ isHome = false }: SiteFooterProps): ReactNode => {
         <span className="text-body font-bold">{t(`line.${variant}`)}</span>
         <p className="m-0 text-fine text-muted">{t('about')}</p>
         <nav aria-label={t('licenses')} className="flex flex-wrap gap-x-5 gap-y-2 text-fine">
-          {LICENSE_FILES.map((file) => (
-            <TextLink key={file} href={toPublicPath(file)} underline={TEXT_LINK_UNDERLINE.ALWAYS}>
-              {file}
+          {FOOTER_LINKS.map((link) => (
+            <TextLink key={link.key} href={link.href} underline={TEXT_LINK_UNDERLINE.ALWAYS}>
+              {t(`links.${link.key}`)}
             </TextLink>
           ))}
-          <TextLink href={ROUTE.LICENSES} underline={TEXT_LINK_UNDERLINE.ALWAYS}>
-            {t('allLicenses')}
-          </TextLink>
         </nav>
-        <TextLink href={isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT} className="text-nav">
-          {t(`up.${variant}`)}
-        </TextLink>
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
+          <TextLink
+            href={isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT}
+            className="text-nav"
+          >
+            {t(`up.${variant}`)}
+          </TextLink>
+          <TextLink href={SOCIAL_LINK.TELEGRAM} isExternal className="text-nav">
+            {t('telegram')}
+          </TextLink>
+        </div>
+        <p className="m-0 text-fine text-muted">{t('madeBy', { studio: MADE_BY })}</p>
       </div>
       <section
         aria-label={t('visits.label')}

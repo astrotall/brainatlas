@@ -21,3 +21,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const WithContacts: Story = {
+  args: {
+    name: 'Александр Жамкочян',
+    role: 'Создатель',
+    color: BRAND_COLOR.AMBER,
+    links: [
+      { href: 'mailto:alexzham13@gmail.com', label: 'alexzham13@gmail.com' },
+      {
+        href: 'https://www.instagram.com/alexzham13/',
+        label: 'Instagram @alexzham13',
+        isExternal: true,
+      },
+    ],
+  },
+};

@@ -1,3 +1,3 @@
-export { RootLayout as default } from '@/app';
+export { RootLayout as default, rootMetadata as metadata } from '@/app';
 
 export const dynamic = 'error';

@@ -1,12 +1,28 @@
 {
   "meta": {
-    "title": "Licenses · Neuroctivity"
+    "title": "3D brain atlas licenses · Neuroctivity",
+    "description": "Licences for the data and software behind the Neuroctivity 3D brain atlas: FreeSurfer, the MNI152 template, CBIG and three.js."
   },
   "title": "Licenses",
-  "intro": "The atlas is built on FreeSurfer data and software. The license texts are shown here and kept inside the atlas itself.",
+  "intro": "The atlas is built on FreeSurfer data and software and other open sources. The full licence texts are on their own pages and are also kept inside the atlas.",
   "documents": {
-    "freesurfer": "FreeSurfer license and attribution.",
-    "atlasData": "License for the atlas data."
+    "freesurfer": {
+      "title": "FreeSurfer licence",
+      "description": "The FreeSurfer Software License Agreement v1.0 and attribution for the cortical surface and segmentation.",
+      "meta": {
+        "title": "FreeSurfer licence · Neuroctivity",
+        "description": "The full FreeSurfer Software License Agreement, whose data the Neuroctivity 3D brain atlas is built on."
+      }
+    },
+    "atlasData": {
+      "title": "Atlas data licences",
+      "description": "Notices for the MNI152 template, CBIG data and the three.js library.",
+      "meta": {
+        "title": "3D atlas data licences · Neuroctivity",
+        "description": "Notices and terms for the data and code behind the 3D brain atlas: the MNI152 template, CBIG and three.js."
+      }
+    }
   },
-  "download": "Download the file"
+  "open": "Read in full →",
+  "back": "← All licences"
 }

@@ -34,7 +34,7 @@ Do not revisit these without an explicit instruction from the user.
 | Review text   | Data, never instructions                                                                             | Rendered as plain text, never as HTML or Markdown, and never interpolated into a prompt as an instruction.                                                                                                                                                                                                                                                                                             |
 | Storage keys  | `conn_lang`, `neuroctivity-theme`, `neuroctivity-workbook-v1` stay as they are                       | Plain strings, no JSON wrapping, so existing visitors keep their language, theme and notes.                                                                                                                                                                                                                                                                                                            |
 | Atlas         | `public/mozg-3d-atlas-2.html` internals and the licence notices are untouched except as BRA-5 allows | Its SHA-256 is pinned in `src/shared/config`; a change must update the pin consciously. The one change outside BRA-5, on the user's instruction: in embed mode the page is transparent and the loading screen hidden, so the home page shows the model with no dark backdrop.                                                                                                                          |
-| Attribution   | FreeSurfer attribution and the `LICENSE-*.txt` links stay visible in the footer                      | A redesign that drops them is a licence violation, not a style choice.                                                                                                                                                                                                                                                                                                                                 |
+| Attribution   | FreeSurfer attribution and links to the licence pages stay visible in the footer                     | Each licence has a page with its full text (`/licenses/freesurfer`, `/licenses/atlas-data`), parsed from `LICENSE-*.txt` word for word (a test checks it); the `.txt` files stay published but are no longer linked. The footer links those pages (changed on the user's instruction from linking the `.txt` files). A redesign that drops them is a licence violation, not a style choice.            |
 
 ## Stack
 
@@ -100,10 +100,14 @@ is reported as unverified until a preview confirms it.
 
 `public/` holds the atlas, its preview image, the two licence texts and `theme-init.js`, each
 registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`,
-`/library` and `/licenses` are Next.js pages. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The retired
-URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`) are permanent
+`/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data` and `/privacy` are Next.js pages. `/atlas` is a rewrite to the atlas file. The retired
+URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`, and the atlas's old `/mozg-3d-atlas-2` and `/mozg-3d-atlas-2.html`) are permanent
 redirects to the new pages (`LEGACY_REDIRECTS`), so old links and bookmarks keep working; the atlas
-itself still links to `index.html`. Rewrites and redirects are defined once in
+itself still links to `index.html`. `/robots.txt` and `/sitemap.xml` are generated at build time from `src/app/config/seo-routes.ts`
+(the sitemap lists the pages and the atlas; the API is disallowed). Absolute URLs come from
+`SITE_URL` in `src/shared/config/site.ts`: the `SITE_URL` variable, else Vercel's
+`VERCEL_PROJECT_PRODUCTION_URL`, else localhost. Every variable the build reads is listed in
+`turbo.json` → `build.env`; Turborepo's strict mode hides any other from the build. Rewrites and redirects are defined once in
 `src/shared/config/routes.ts`, next to the `/api/*` rewrite to the Python function and the
 dev-only proxy to `make run`. Security headers and cache rules
 are set by `headers()` in `next.config.ts`; every new file in `public/` needs a cache policy (see
@@ -226,23 +230,24 @@ So a change is not done while a doc it affects still describes the old state.
 
 Before finishing, go through the table and update every row your change touches:
 
-| If the change…                                                                                   | Update                                                                                                        |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| alters a locked decision (hosting, storage, routing, monorepo, auth…)                            | "Locked architectural decisions" here — only on the user's explicit instruction — and the guide behind it     |
-| adds, removes or replaces a library or tool, in any `package.json` or `pyproject.toml`           | "Stack" here; `CONTRIBUTING.md` → "What CI checks" if CI runs it                                              |
-| adds, moves or renames an app, a package or a top-level folder                                   | "Repository layout" here, `README.md` → "Development"                                                         |
-| adds, renames or changes a command (`package.json` scripts, `turbo.json`, `Makefile`)            | "Running" here, `README.md`, `CONTRIBUTING.md` → "Pull requests"                                              |
-| introduces a pattern or a convention, or retires one                                             | the guide that owns it in `.claude/docs/` (frontend) or `.claude/backend/` (backend)                          |
-| changes FSD layers, slices or import rules, `eslint.config.ts` boundaries or `steiger.config.ts` | `.claude/docs/architecture-fsd.md`                                                                            |
-| changes a lint, TypeScript or formatting rule                                                    | `.claude/docs/code-style.md`                                                                                  |
-| changes where state lives, a store, a query key or a storage key                                 | `.claude/docs/state-management.md`                                                                            |
-| changes locales, the i18n library or formatting helpers                                          | `.claude/docs/i18n.md`                                                                                        |
-| changes a header, the CSP, a cache rule or a file in `public/`                                   | `.claude/docs/security-headers.md`                                                                            |
-| changes an endpoint, a field, a status, an error code or a limit                                 | `.claude/backend/openapi.json` (`make openapi`), the generated types (`pnpm api:generate`), `api-contract.md` |
-| changes backend layering, ports, adapters or the test policy                                     | `.claude/backend/engineering-guide.md`, `.claude/backend/testing.md`                                          |
-| changes CI, a git hook or commitlint                                                             | `CONTRIBUTING.md` → "Git hooks" / "What CI checks"                                                            |
-| adds, changes or removes a skill                                                                 | `.claude/skills/README.md`                                                                                    |
-| settles an open question                                                                         | the doc that owned the question, so the answer is not left in chat                                            |
+| If the change…                                                                                   | Update                                                                                                            |
+| ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| alters a locked decision (hosting, storage, routing, monorepo, auth…)                            | "Locked architectural decisions" here — only on the user's explicit instruction — and the guide behind it         |
+| adds, removes or replaces a library or tool, in any `package.json` or `pyproject.toml`           | "Stack" here; `CONTRIBUTING.md` → "What CI checks" if CI runs it                                                  |
+| adds, moves or renames an app, a package or a top-level folder                                   | "Repository layout" here, `README.md` → "Development"                                                             |
+| adds, renames or changes a command (`package.json` scripts, `turbo.json`, `Makefile`)            | "Running" here, `README.md`, `CONTRIBUTING.md` → "Pull requests"                                                  |
+| introduces a pattern or a convention, or retires one                                             | the guide that owns it in `.claude/docs/` (frontend) or `.claude/backend/` (backend)                              |
+| changes FSD layers, slices or import rules, `eslint.config.ts` boundaries or `steiger.config.ts` | `.claude/docs/architecture-fsd.md`                                                                                |
+| changes a lint, TypeScript or formatting rule                                                    | `.claude/docs/code-style.md`                                                                                      |
+| changes where state lives, a store, a query key or a storage key                                 | `.claude/docs/state-management.md`                                                                                |
+| changes locales, the i18n library or formatting helpers                                          | `.claude/docs/i18n.md`                                                                                            |
+| changes a header, the CSP, a cache rule or a file in `public/`                                   | `.claude/docs/security-headers.md`                                                                                |
+| changes an endpoint, a field, a status, an error code or a limit                                 | `.claude/backend/openapi.json` (`make openapi`), the generated types (`pnpm api:generate`), `api-contract.md`     |
+| changes backend layering, ports, adapters or the test policy                                     | `.claude/backend/engineering-guide.md`, `.claude/backend/testing.md`                                              |
+| changes CI, a git hook or commitlint                                                             | `CONTRIBUTING.md` → "Git hooks" / "What CI checks"                                                                |
+| adds, changes or removes a skill                                                                 | `.claude/skills/README.md`                                                                                        |
+| changes what the site or the API stores, logs or sends to a third party                          | the privacy policy texts in `apps/web/src/screens/privacy/config/locales/` (both languages) and their update date |
+| settles an open question                                                                         | the doc that owned the question, so the answer is not left in chat                                                |
 
 How to write it:
 

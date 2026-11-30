@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { BRAND_COLOR } from '@/shared/config';
 import type { BrandColor } from '@/shared/config';
 import { classNames } from '@/shared/lib';
+import { TextLink } from '@/shared/ui';
 
 const RING_CLASS: Readonly<Record<BrandColor, string>> = {
   [BRAND_COLOR.RED]: 'border-brand-red',
@@ -11,13 +12,25 @@ const RING_CLASS: Readonly<Record<BrandColor, string>> = {
   [BRAND_COLOR.VIOLET]: 'border-brand-violet',
 };
 
+export interface TeamMemberLink {
+  href: string;
+  label: string;
+  isExternal?: boolean;
+}
+
 export interface TeamMemberCardProps {
   name: string;
   role: string;
   color: BrandColor;
+  links?: readonly TeamMemberLink[];
 }
 
-export const TeamMemberCard = ({ name, role, color }: TeamMemberCardProps): ReactNode => (
+export const TeamMemberCard = ({
+  name,
+  role,
+  color,
+  links = [],
+}: TeamMemberCardProps): ReactNode => (
   <div className="flex flex-col gap-1.5 border-t border-line pt-6">
     <span
       aria-hidden="true"
@@ -25,5 +38,16 @@ export const TeamMemberCard = ({ name, role, color }: TeamMemberCardProps): Reac
     />
     <span className="text-heading font-extrabold tracking-heading">{name}</span>
     <span className="text-nav text-muted">{role}</span>
+    {links.length === 0 ? null : (
+      <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 text-small">
+        {links.map((link) => (
+          <li key={link.href}>
+            <TextLink href={link.href} isExternal={link.isExternal ?? false}>
+              {link.label}
+            </TextLink>
+          </li>
+        ))}
+      </ul>
+    )}
   </div>
 );

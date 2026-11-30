@@ -5,6 +5,7 @@ import '@/entities/library';
 import '@/entities/workbook';
 import '@/features/take-quiz';
 import '@/screens/home';
+import '@/screens/privacy';
 
 afterEach(() => {
   cleanup();

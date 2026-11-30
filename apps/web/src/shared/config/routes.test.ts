@@ -9,12 +9,9 @@ import type { LegacyRewrite, Redirect } from './routes';
 const BASE_URL = 'http://localhost';
 
 const LEGACY_URLS: ReadonlyArray<readonly [string, PublicFile]> = [
-  ['/mozg-3d-atlas-2.html', PUBLIC_FILE.ATLAS],
-  ['/mozg-3d-atlas-2', PUBLIC_FILE.ATLAS],
-  ['/mozg-3d-atlas-2.html?mode=p:memory&embed=1', PUBLIC_FILE.ATLAS],
-  ['/mozg-3d-atlas-2.html?mode=c:dopamine', PUBLIC_FILE.ATLAS],
-  ['/mozg-3d-atlas-2?embed=1&mode=p:memory', PUBLIC_FILE.ATLAS],
-  ['/mozg-3d-atlas-2?mode=c:dopamine', PUBLIC_FILE.ATLAS],
+  ['/atlas', PUBLIC_FILE.ATLAS],
+  ['/atlas?embed=1&mode=p:memory', PUBLIC_FILE.ATLAS],
+  ['/atlas?mode=c:dopamine', PUBLIC_FILE.ATLAS],
   ['/atlas-preview.jpg', PUBLIC_FILE.ATLAS_PREVIEW],
   ['/LICENSE-freesurfer.txt', PUBLIC_FILE.FREESURFER_LICENSE],
   ['/LICENSE-atlas-data.txt', PUBLIC_FILE.ATLAS_DATA_LICENSE],
@@ -35,7 +32,6 @@ const UNSERVED_URLS: readonly string[] = [
   '/_headers',
   '/.account-data',
   '/.idea/misc.xml',
-  '/atlas',
   '/mozg',
   '/api/health',
 ];
@@ -55,6 +51,8 @@ const REDIRECTED_URLS: ReadonlyArray<readonly [string, string]> = [
   ['/index.html', ROUTE.ROOT],
   ['/workbook.html', ROUTE.WORKBOOK],
   ['/kira.html', ROUTE.KIRA],
+  ['/mozg-3d-atlas-2', ROUTE.ATLAS],
+  ['/mozg-3d-atlas-2.html', ROUTE.ATLAS],
 ];
 
 const loadRedirects = async (): Promise<readonly Redirect[]> => {
