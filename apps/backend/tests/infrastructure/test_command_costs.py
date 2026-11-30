@@ -167,6 +167,57 @@ def test_every_percent_encoded_path_costs_no_command_and_the_three_keys_cost_two
     assert [cost for _, cost in runner.take()] == [2, 2, 3]
 
 
+def cached_endpoints_client(runner: CountingRedisRunner) -> TestClient:
+    with_approved(runner, 60)
+    reviews = ReviewEndpoints(
+        listing=ListReviews(store_for(runner)), submit=None, read_client_address=vercel_client_address
+    )
+    counter = RedisVisitCounter(runner, KEYS)
+    asyncio.run(counter.record(COST_SEQUENCE[0]))
+    runner.take()
+    visits = VisitEndpoints(
+        record=None, stats=ReadVisitStats(counter, lambda: T0), read_client_address=vercel_client_address
+    )
+    return TestClient(create_app(Settings(), reviews, visit_endpoints=visits), follow_redirects=False)
+
+
+CANONICAL_URLS = ["/api/reviews?lang=ru", "/api/reviews?lang=en", "/api/stats"]
+
+
+def test_a_head_on_a_canonical_url_costs_no_command_and_the_get_still_costs_two_two_and_three() -> None:
+    runner = CountingRedisRunner()
+    client = cached_endpoints_client(runner)
+
+    for _ in range(3):
+        assert [client.head(url).status_code for url in CANONICAL_URLS] == [200, 200, 200]
+    assert runner.take() == []
+
+    assert [client.get(url).status_code for url in CANONICAL_URLS] == [200, 200, 200]
+    assert [cost for _, cost in runner.take()] == [2, 2, 3]
+
+
+def test_a_head_on_an_invalid_or_non_canonical_url_costs_no_command() -> None:
+    runner = CountingRedisRunner()
+    client = cached_endpoints_client(runner)
+    invalid = [
+        *(f"/api/reviews?lang={lang}&limit={limit}" for lang in ("ru", "en") for limit in range(102)),
+        "/api/reviews",
+        "/api/reviews?lang=de",
+        "/api/reviews?lang=ru&lang=ru",
+        "/api/stats?x=1",
+    ]
+    non_canonical = [
+        "/api/reviews?lang=r%75",
+        "/api/reviews?lang=ru&",
+        "/api/stats?&",
+        "/api/%72eviews?lang=en",
+    ]
+
+    assert {client.head(url).status_code for url in invalid} == {422}
+    assert {client.head(url).status_code for url in non_canonical} == {308}
+    assert runner.take() == []
+
+
 @pytest.mark.parametrize(("approved", "before"), [(1, 3), (20, 22), (50, 52)])
 def test_the_legacy_list_cost_two_plus_one_per_review(approved: int, before: int) -> None:
     runner = CountingRedisRunner()
