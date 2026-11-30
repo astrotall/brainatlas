@@ -7,7 +7,7 @@ export interface PageHeadingProps {
 }
 
 export const PageHeading = ({ title, eyebrow, lead }: PageHeadingProps): ReactNode => (
-  <div className="flex max-w-heading flex-col gap-6">
+  <div className="flex max-w-heading animate-rise-in flex-col gap-6 motion-reduce:animate-none">
     {eyebrow === undefined ? null : (
       <span className="text-nav font-bold text-muted">{eyebrow}</span>
     )}

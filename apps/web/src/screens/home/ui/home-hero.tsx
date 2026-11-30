@@ -15,7 +15,7 @@ export const HomeHero = (): ReactNode => {
       <title>{t('meta.title')}</title>
       <div className="flex flex-col gap-8">
         <PageHeading eyebrow={t('hero.eyebrow')} title={t('hero.title')} lead={t('hero.lead')} />
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="flex animate-rise-in flex-wrap items-center gap-x-6 gap-y-3 motion-reduce:animate-none">
           <ButtonLink href={toSectionAnchor(SECTION_ID.COURSE)}>{t('hero.start')}</ButtonLink>
           <ButtonLink href={ROUTE.ATLAS} variant={BUTTON_VARIANT.GHOST}>
             {t('hero.openAtlas')}
