@@ -21,7 +21,7 @@ from neuroctivity.application.ports import (
     VisitOutcome,
 )
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, to_milliseconds
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
@@ -39,7 +39,6 @@ from neuroctivity.infrastructure.redis_store import (
     RedisReviewStore,
     RedisUpdateLedger,
     RedisVisitCounter,
-    to_milliseconds,
 )
 from tests.fakes import T0, Clock
 from tests.redis_runner import FakeRedisRunner
@@ -134,7 +133,7 @@ def pending(number: int, minutes: int = 0) -> StoredReview:
 def test_a_pending_review_is_never_listed(backend: Backend) -> None:
     asyncio.run(backend.store.add_pending(pending(1)))
 
-    assert asyncio.run(backend.store.list_approved(50)) == []
+    assert asyncio.run(backend.store.list_approved(50)).reviews == []
 
 
 def test_an_approved_review_comes_back_exactly_as_stored_newest_first(backend: Backend) -> None:
@@ -143,7 +142,7 @@ def test_an_approved_review_comes_back_exactly_as_stored_newest_first(backend: B
         asyncio.run(backend.store.add_pending(review))
         backend.approve(review)
 
-    listed = asyncio.run(backend.store.list_approved(50))
+    listed = asyncio.run(backend.store.list_approved(50)).reviews
 
     assert [(item.id, item.text, item.status, item.created_at) for item in listed] == [
         (newer.id, newer.text, ReviewStatus.APPROVED, newer.created_at),
@@ -157,7 +156,7 @@ def test_the_listing_honours_the_limit(backend: Backend) -> None:
         asyncio.run(backend.store.add_pending(review))
         backend.approve(review)
 
-    assert [item.id.int for item in asyncio.run(backend.store.list_approved(2))] == [4, 3]
+    assert [item.id.int for item in asyncio.run(backend.store.list_approved(2)).reviews] == [4, 3]
 
 
 def test_acquires_up_to_the_hourly_limit_and_then_names_the_window(backend: Backend) -> None:
@@ -226,7 +225,7 @@ def test_a_translation_is_read_back_for_its_language(backend: Backend) -> None:
         )
     )
 
-    [listed] = asyncio.run(backend.store.list_approved(50))
+    [listed] = asyncio.run(backend.store.list_approved(50)).reviews
 
     assert listed.translations == {Language.EN: "Translated."}
 
@@ -256,7 +255,7 @@ def test_approve_publishes_a_pending_review_with_its_translation_once(backend: B
     second = asyncio.run(backend.moderation.approve(review.id, Language.EN, "Second."))
 
     assert (first, second) == (ReviewStatus.PENDING, ReviewStatus.APPROVED)
-    [listed] = asyncio.run(backend.store.list_approved(50))
+    [listed] = asyncio.run(backend.store.list_approved(50)).reviews
     assert (listed.id, listed.text, listed.created_at) == (review.id, review.text, review.created_at)
     assert listed.translations == {Language.EN: "First."}
     assert asyncio.run(backend.moderation.list_pending(50)).total == 0
@@ -273,7 +272,7 @@ def test_reject_is_final_and_a_rejected_review_is_never_listed(backend: Backend)
     ]
 
     assert outcomes == [ReviewStatus.PENDING, ReviewStatus.REJECTED, ReviewStatus.REJECTED]
-    assert asyncio.run(backend.store.list_approved(50)) == []
+    assert asyncio.run(backend.store.list_approved(50)).reviews == []
     assert asyncio.run(backend.moderation.list_pending(50)).total == 0
 
 
@@ -283,7 +282,7 @@ def test_an_approved_review_cannot_be_rejected(backend: Backend) -> None:
     asyncio.run(backend.moderation.approve(review.id, Language.EN, "Kept."))
 
     assert asyncio.run(backend.moderation.reject(review.id)) is ReviewStatus.APPROVED
-    assert [item.id for item in asyncio.run(backend.store.list_approved(50))] == [review.id]
+    assert [item.id for item in asyncio.run(backend.store.list_approved(50)).reviews] == [review.id]
 
 
 def test_deciding_an_unknown_review_changes_nothing(backend: Backend) -> None:
@@ -291,7 +290,7 @@ def test_deciding_an_unknown_review_changes_nothing(backend: Backend) -> None:
 
     assert asyncio.run(backend.moderation.approve(unknown, Language.EN, "Ghost.")) is None
     assert asyncio.run(backend.moderation.reject(unknown)) is None
-    assert asyncio.run(backend.store.list_approved(50)) == []
+    assert asyncio.run(backend.store.list_approved(50)).reviews == []
     assert asyncio.run(backend.moderation.lookup(unknown)) is None
 
 
@@ -475,7 +474,7 @@ def test_the_name_survives_every_read_and_the_approval_unchanged(backend: Backen
     looked_up = asyncio.run(backend.moderation.lookup(review.id))
     [listed_pending] = asyncio.run(backend.moderation.list_pending(50)).reviews
     asyncio.run(backend.moderation.approve(review.id, Language.EN, "Translated."))
-    [published] = asyncio.run(backend.store.list_approved(50))
+    [published] = asyncio.run(backend.store.list_approved(50)).reviews
 
     assert looked_up == listed_pending == review
     assert published.name == name
@@ -488,4 +487,4 @@ def test_a_rejected_named_review_reads_back_only_as_rejected(backend: Backend) -
     asyncio.run(backend.moderation.reject(review.id))
 
     assert asyncio.run(backend.moderation.lookup(review.id)) is ReviewStatus.REJECTED
-    assert asyncio.run(backend.store.list_approved(50)) == []
+    assert asyncio.run(backend.store.list_approved(50)).reviews == []

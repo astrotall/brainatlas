@@ -48,15 +48,69 @@ local function rebuild_published(published, approved, prefix, names)
 end
 """
 
+PUBLISHED_PAGE = """
+local function page_of(rows, first, size)
+  local out = {0}
+  local last = math.min(#rows, first + 2 * size - 1)
+  for i = first, last do out[#out + 1] = rows[i] end
+  if #rows > last then out[1] = 1 end
+  return out
+end
+"""
+
 LIST_APPROVED = Script(
     "list_approved",
     PUBLISHED_MEMBER
+    + PUBLISHED_PAGE
     + """
-local last = tonumber(ARGV[1]) - 1
-local members = redis.call('ZREVRANGE', KEYS[1], 0, last)
-if #members > 0 then return members end
-if rebuild_published(KEYS[1], KEYS[2], ARGV[2], {unpack(ARGV, 3)}) == 0 then return members end
-return redis.call('ZREVRANGE', KEYS[1], 0, last)
+local size = tonumber(ARGV[1])
+local rows = redis.call('ZREVRANGE', KEYS[1], 0, size, 'WITHSCORES')
+if #rows == 0 and rebuild_published(KEYS[1], KEYS[2], ARGV[2], {unpack(ARGV, 3)}) > 0 then
+  rows = redis.call('ZREVRANGE', KEYS[1], 0, size, 'WITHSCORES')
+end
+return page_of(rows, 1, size)
+""",
+)
+
+LIST_APPROVED_AFTER = Script(
+    "list_approved_after",
+    PUBLISHED_MEMBER
+    + PUBLISHED_PAGE
+    + """
+local size = tonumber(ARGV[1])
+local score = ARGV[2]
+local position = ARGV[3]
+local window = size + 1 + tonumber(ARGV[4])
+
+local function shown(member)
+  for i = 1, #position do
+    local stored, wanted = string.byte(member, i) or -1, string.byte(position, i)
+    if stored ~= wanted then return stored > wanted end
+  end
+  return true
+end
+
+local function read_after()
+  local rows = redis.call('ZREVRANGEBYSCORE', KEYS[1], score, '-inf', 'WITHSCORES', 'LIMIT', 0, window)
+  local skip = 0
+  while 2 * skip < #rows and tonumber(rows[2 * skip + 2]) == tonumber(score) and shown(rows[2 * skip + 1]) do
+    skip = skip + 1
+  end
+  if #rows < 2 * window or #rows - 2 * skip >= 2 * (size + 1) then return rows, skip end
+  local ties = redis.call('ZREVRANGEBYSCORE', KEYS[1], score, score)
+  skip = 0
+  for i = 1, #ties do
+    if shown(ties[i]) then skip = skip + 1 end
+  end
+  return redis.call('ZREVRANGEBYSCORE', KEYS[1], score, '-inf', 'WITHSCORES', 'LIMIT', skip, size + 1), 0
+end
+
+local rows, skip = read_after()
+if #rows == 0 and redis.call('EXISTS', KEYS[1]) == 0
+  and rebuild_published(KEYS[1], KEYS[2], ARGV[5], {unpack(ARGV, 6)}) > 0 then
+  rows, skip = read_after()
+end
+return page_of(rows, 2 * skip + 1, size)
 """,
 )
 

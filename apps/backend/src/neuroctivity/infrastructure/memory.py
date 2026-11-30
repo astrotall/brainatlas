@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from neuroctivity.application.ports import (
+    ApprovedPage,
     Clock,
     MessageRef,
     PendingReviews,
@@ -14,7 +15,7 @@ from neuroctivity.application.ports import (
     VisitOutcome,
 )
 from neuroctivity.domain.rate_limit import RateWindow, window_index, window_subject
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.review import Language, ReviewPosition, ReviewStatus, StoredReview, position_of
 from neuroctivity.domain.visit import VISIT_WINDOW_SECONDS, next_visit_day
 
 
@@ -26,9 +27,13 @@ class MemoryReviewStore:
     async def add_pending(self, review: StoredReview) -> None:
         self.reviews[str(review.id)] = review
 
-    async def list_approved(self, limit: int) -> list[StoredReview]:
+    async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage:
         approved = [review for review in self.reviews.values() if review.status is ReviewStatus.APPROVED]
-        return sorted(approved, key=lambda review: review.created_at, reverse=True)[:limit]
+        newest_first = sorted(approved, key=position_of, reverse=True)
+        following = [review for review in newest_first if after is None or position_of(review) < after]
+        page = following[:limit]
+        more = len(following) > len(page)
+        return ApprovedPage(reviews=page, next=position_of(page[-1]) if more else None)
 
     async def lookup(self, review_id: UUID) -> StoredReview | ReviewStatus | None:
         review = self.reviews.get(str(review_id))

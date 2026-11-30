@@ -1,5 +1,7 @@
 import pytest
 
+from neuroctivity.domain.review import REVIEW_PAGE_SIZE
+from neuroctivity.transport.review_cursor import CURSOR_PATTERN
 from tests.transport.openapi import declared_statuses, node
 
 SCHEMAS = ("components", "schemas")
@@ -73,19 +75,28 @@ def test_publishes_exactly_the_stable_error_codes() -> None:
     ]
 
 
-def test_publishes_lang_as_the_only_list_parameter() -> None:
+def test_publishes_the_optional_cursor_and_lang_as_the_only_list_parameters() -> None:
     parameters = node("paths", "/api/reviews")["get"]
     assert isinstance(parameters, dict)
 
     assert [(item["name"], item["in"], item["required"]) for item in parameters["parameters"]] == [
-        ("lang", "query", True)
+        ("cursor", "query", False),
+        ("lang", "query", True),
     ]
+    assert parameters["parameters"][0]["schema"]["pattern"] == CURSOR_PATTERN
 
 
-def test_publishes_the_fixed_page_size_of_the_list() -> None:
-    items = node("components", "schemas", "ReviewList", "properties", "items")
+def test_publishes_the_fixed_page_size_of_the_list_and_a_required_nullable_next_cursor() -> None:
+    page = node("components", "schemas", "ReviewList")
+    properties = page["properties"]
+    assert isinstance(properties, dict)
 
-    assert items["maxItems"] == 50
+    assert properties["items"]["maxItems"] == REVIEW_PAGE_SIZE == 6
+    assert properties["nextCursor"]["anyOf"] == [
+        {"pattern": CURSOR_PATTERN, "type": "string"},
+        {"type": "null"},
+    ]
+    assert page["required"] == ["items", "nextCursor"]
 
 
 @pytest.mark.parametrize(

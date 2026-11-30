@@ -176,9 +176,14 @@ export interface components {
         ReviewList: {
             /**
              * Items
-             * @description Approved reviews only, newest first, at most 50
+             * @description Approved reviews only, newest first, at most 6
              */
             items: components["schemas"]["Review"][];
+            /**
+             * Nextcursor
+             * @description Cursor of the next page, or null when nothing follows this page
+             */
+            nextCursor: string | null;
         };
         /**
          * ServiceStatus
@@ -239,6 +244,8 @@ export interface operations {
     list_reviews: {
         parameters: {
             query: {
+                /** @description Opaque, signed by the server: the nextCursor of the previous page, sent back unchanged. Valid in both languages. Absent for the first page. */
+                cursor?: string;
                 lang: components["schemas"]["Language"];
             };
             header?: never;

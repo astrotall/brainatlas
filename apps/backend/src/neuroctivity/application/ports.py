@@ -6,7 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 from neuroctivity.domain.rate_limit import RateWindow
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.review import Language, ReviewPosition, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
 
 Clock = Callable[[], datetime]
@@ -14,10 +14,16 @@ IdFactory = Callable[[], UUID]
 Stopwatch = Callable[[], float]
 
 
+@dataclass(frozen=True, slots=True)
+class ApprovedPage:
+    reviews: Sequence[StoredReview]
+    next: ReviewPosition | None
+
+
 class ReviewStore(Protocol):
     async def add_pending(self, review: StoredReview) -> None: ...
 
-    async def list_approved(self, limit: int) -> Sequence[StoredReview]: ...
+    async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage: ...
 
 
 @dataclass(frozen=True, slots=True)

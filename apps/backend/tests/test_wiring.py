@@ -1,14 +1,20 @@
 import logging
+from uuid import UUID
 
 import pytest
 
 from neuroctivity.config import Settings
+from neuroctivity.domain.review import ReviewPosition
+from neuroctivity.infrastructure.memory import MemoryReviewStore
+from neuroctivity.transport.review_cursor import ReviewCursors
 from neuroctivity.transport.reviews import ReviewEndpoints
 from neuroctivity.wiring import (
     build_endpoints,
+    build_listing,
     build_moderator_chat,
     build_storage,
     build_telegram,
+    missing_listing_settings,
     missing_storage_settings,
     missing_submission_settings,
 )
@@ -19,6 +25,8 @@ UPSTASH = {
     "redis_key_prefix": "preview",
 }
 SUBMISSION = {"turnstile_secret_key": "real-secret", "client_hash_secret": "h" * 32}
+LISTING = {"review_cursor_secret": "k" * 32}
+CURSOR_POSITION = ReviewPosition(1_764_325_800_000, UUID(int=7))
 TEST_SECRET = "1x0000000000000000000000000000000AA"
 
 
@@ -31,14 +39,14 @@ def build_review_endpoints(configured: Settings) -> ReviewEndpoints:
 
 
 def test_a_complete_upstash_configuration_wires_both_endpoints() -> None:
-    endpoints = build_review_endpoints(settings(**UPSTASH, **SUBMISSION))
+    endpoints = build_review_endpoints(settings(**UPSTASH, **SUBMISSION, **LISTING))
 
     assert endpoints.listing is not None
     assert endpoints.submit is not None
 
 
 def test_the_memory_backend_wires_both_endpoints_locally() -> None:
-    endpoints = build_review_endpoints(settings(storage_backend="memory", **SUBMISSION))
+    endpoints = build_review_endpoints(settings(storage_backend="memory", **SUBMISSION, **LISTING))
 
     assert endpoints.listing is not None
     assert endpoints.submit is not None
@@ -64,11 +72,73 @@ def test_a_missing_storage_variable_disables_both_endpoints_and_names_it(
 def test_a_missing_submission_variable_disables_only_submission(missing: str) -> None:
     values = {key: value for key, value in SUBMISSION.items() if key != missing}
 
-    endpoints = build_review_endpoints(settings(**UPSTASH, **values))
+    endpoints = build_review_endpoints(settings(**UPSTASH, **values, **LISTING))
 
     assert endpoints.listing is not None
     assert endpoints.submit is None
     assert missing_submission_settings(settings(**values)) == [missing.upper()]
+
+
+def configuration_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if record.getMessage() == "review_configuration_missing"]
+
+
+def test_a_missing_cursor_secret_disables_only_the_list_and_names_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    endpoints = build_review_endpoints(settings(**UPSTASH, **SUBMISSION))
+
+    assert endpoints.listing is None
+    assert endpoints.submit is not None
+    [record] = configuration_records(caplog)
+    assert record.__dict__["variables"] == ["REVIEW_CURSOR_SECRET"]
+
+
+def test_a_missing_cursor_secret_is_named_with_the_storage_variables(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    build_review_endpoints(settings(**SUBMISSION))
+
+    [record] = configuration_records(caplog)
+    assert "REVIEW_CURSOR_SECRET" in record.__dict__["variables"]
+
+
+@pytest.mark.parametrize("name", ["review_cursor_secret", "review_cursor_previous_secret"])
+def test_a_cursor_secret_equal_to_the_client_hash_secret_disables_the_list_without_logging_it(
+    name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    shared = SUBMISSION["client_hash_secret"]
+    endpoints = build_review_endpoints(settings(**UPSTASH, **{**SUBMISSION, **LISTING, name: shared}))
+
+    assert endpoints.listing is None
+    assert endpoints.submit is not None
+    [record] = configuration_records(caplog)
+    assert record.__dict__["variables"] == [f"{name.upper()} (must differ from CLIENT_HASH_SECRET)"]
+    assert shared not in str(record.__dict__)
+
+
+def test_a_cursor_secret_needs_no_client_hash_secret_to_differ_from() -> None:
+    assert missing_listing_settings(settings(**LISTING)) == []
+    assert build_review_endpoints(settings(storage_backend="memory", **LISTING)).listing is not None
+
+
+def test_the_list_signs_with_the_secret_and_still_reads_the_previous_one() -> None:
+    previous = "p" * 32
+    rotated = settings(
+        **UPSTASH, **SUBMISSION, review_cursor_secret="n" * 32, review_cursor_previous_secret=previous
+    )
+
+    listing = build_review_endpoints(rotated).listing
+
+    assert listing is not None
+    old_cursor = ReviewCursors(previous.encode()).encode(CURSOR_POSITION)
+    assert listing.cursors.decode(old_cursor) == CURSOR_POSITION
+    assert listing.cursors.encode(CURSOR_POSITION) == ReviewCursors(b"n" * 32).encode(CURSOR_POSITION)
+
+
+def test_building_the_list_without_its_secret_names_the_secret() -> None:
+    with pytest.raises(ValueError, match="REVIEW_CURSOR_SECRET"):
+        build_listing(settings(), MemoryReviewStore())
 
 
 def test_the_memory_backend_is_refused_on_vercel() -> None:
@@ -93,9 +163,13 @@ def test_production_refuses_test_keys_and_a_disabled_replay_guard(values: dict[s
 
 
 def test_nothing_is_missing_for_a_complete_configuration() -> None:
-    complete = settings(**UPSTASH, **SUBMISSION)
+    complete = settings(**UPSTASH, **SUBMISSION, **LISTING)
 
-    assert (missing_storage_settings(complete), missing_submission_settings(complete)) == ([], [])
+    assert (
+        missing_storage_settings(complete),
+        missing_submission_settings(complete),
+        missing_listing_settings(complete),
+    ) == ([], [], [])
 
 
 @pytest.mark.parametrize(
@@ -105,6 +179,8 @@ def test_nothing_is_missing_for_a_complete_configuration() -> None:
         {"redis_key_prefix": "a b"},
         {"redis_key_prefix": "x" * 41},
         {"client_hash_secret": "short"},
+        {"review_cursor_secret": "k" * 31},
+        {"review_cursor_previous_secret": "p" * 31},
         {"review_limit_per_hour": 0},
         {"review_limit_per_day": "many"},
         {"storage_backend": "postgres"},
@@ -148,10 +224,12 @@ def test_the_defaults_are_three_per_hour_ten_per_day_and_two_hundred_globally() 
 
 
 def test_secrets_never_appear_in_the_settings_repr() -> None:
-    text = repr(settings(**UPSTASH, **SUBMISSION))
+    text = repr(settings(**UPSTASH, **SUBMISSION, **LISTING, review_cursor_previous_secret="p" * 32))
 
     assert "rest-token" not in text
     assert "real-secret" not in text
+    assert "k" * 32 not in text
+    assert "p" * 32 not in text
 
 
 def test_a_missing_configuration_is_logged_once_at_startup(caplog: pytest.LogCaptureFixture) -> None:
@@ -190,7 +268,7 @@ def test_a_missing_telegram_variable_disables_only_the_webhook_and_names_it(
 ) -> None:
     values = {key: value for key, value in TELEGRAM.items() if key != missing}
 
-    endpoints = build_endpoints(settings(**UPSTASH, **SUBMISSION, **values))
+    endpoints = build_endpoints(settings(**UPSTASH, **SUBMISSION, **LISTING, **values))
 
     assert endpoints.telegram.moderate is None
     assert endpoints.reviews.submit is not None

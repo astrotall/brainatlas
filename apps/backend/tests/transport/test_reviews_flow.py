@@ -7,14 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
+from neuroctivity.application.ports import ApprovedPage
 from neuroctivity.application.reviews import ListReviews
 from neuroctivity.config import Settings
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.review import Language, ReviewPosition, ReviewStatus
 from neuroctivity.infrastructure.memory import MemoryReviewStore
 from neuroctivity.main import create_app
-from neuroctivity.transport.reviews import ReviewEndpoints, peer_client_address
-from tests.fakes import CLIENT_ADDRESS, Harness, pending_review
+from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing, peer_client_address
+from tests.fakes import CLIENT_ADDRESS, CURSORS, Harness, pending_review
 from tests.logs import logged_text
 from tests.transport.openapi import assert_documented, assert_error, field_reasons
 
@@ -46,7 +47,7 @@ def test_a_submitted_review_is_pending_and_absent_from_the_list() -> None:
 
     assert created.status_code == HTTPStatus.ACCEPTED
     assert created.json() == {"status": "pending"}
-    assert listed.json() == {"items": []}
+    assert listed.json() == {"items": [], "nextCursor": None}
     assert_documented(listed, URL, "get")
 
 
@@ -218,20 +219,20 @@ def test_nothing_identifying_reaches_the_store_or_the_logs(caplog: pytest.LogCap
 
 
 class DownStore(MemoryReviewStore):
-    async def list_approved(self, limit: int) -> list[StoredReview]:
-        del limit
+    async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage:
+        del limit, after
         raise DependencyUnavailableError(Dependency.STORE)
 
 
 def test_a_store_outage_on_the_list_is_503_and_never_cached() -> None:
-    endpoints = replace(Harness().endpoints(), listing=ListReviews(DownStore()))
+    endpoints = replace(Harness().endpoints(), listing=ReviewListing(ListReviews(DownStore()), CURSORS))
     response = TestClient(create_app(Settings(), endpoints)).get(LIST_URL)
 
     assert_error(response, HTTPStatus.SERVICE_UNAVAILABLE, "service_unavailable")
 
 
 def test_a_head_on_the_list_during_a_store_outage_is_200_because_it_never_reads_the_store() -> None:
-    endpoints = replace(Harness().endpoints(), listing=ListReviews(DownStore()))
+    endpoints = replace(Harness().endpoints(), listing=ReviewListing(ListReviews(DownStore()), CURSORS))
     client = TestClient(create_app(Settings(), endpoints))
 
     head = client.head(LIST_URL)
@@ -253,14 +254,16 @@ def test_a_head_on_an_unconfigured_list_is_the_same_503_as_the_get() -> None:
 
 
 class OversizedStore(MemoryReviewStore):
-    async def list_approved(self, limit: int) -> list[StoredReview]:
-        return [
+    async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage:
+        del after
+        reviews = [
             replace(pending_review(number), status=ReviewStatus.APPROVED) for number in range(1, limit + 2)
         ]
+        return ApprovedPage(reviews=reviews, next=None)
 
 
 def test_a_store_answer_longer_than_the_page_is_a_500_and_never_cached() -> None:
-    endpoints = replace(Harness().endpoints(), listing=ListReviews(OversizedStore()))
+    endpoints = replace(Harness().endpoints(), listing=ReviewListing(ListReviews(OversizedStore()), CURSORS))
     client = TestClient(create_app(Settings(), endpoints), raise_server_exceptions=False)
 
     response = client.get(LIST_URL)

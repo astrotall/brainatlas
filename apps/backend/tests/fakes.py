@@ -44,11 +44,14 @@ from neuroctivity.infrastructure.memory import (
     MemoryUpdateLedger,
     MemoryVisitCounter,
 )
-from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
+from neuroctivity.transport.review_cursor import ReviewCursors
+from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing, vercel_client_address
 from neuroctivity.transport.visits import VisitEndpoints
 
 T0 = datetime(2026, 11, 28, 10, 30, tzinfo=UTC)
 CLIENT_SECRET = b"s" * 32
+CURSOR_SECRET = b"c" * 32
+CURSORS = ReviewCursors(CURSOR_SECRET)
 CLIENT_ADDRESS = "203.0.113.7"
 VALID_TOKEN = "valid-token"
 GENEROUS = ReviewLimits(per_hour=100, per_day=100, global_per_day=100)
@@ -136,7 +139,9 @@ class Harness:
 
     def endpoints(self) -> ReviewEndpoints:
         return ReviewEndpoints(
-            listing=ListReviews(self.store), submit=self.submit(), read_client_address=vercel_client_address
+            listing=ReviewListing(ListReviews(self.store), CURSORS),
+            submit=self.submit(),
+            read_client_address=vercel_client_address,
         )
 
     def record_visit(self) -> RecordVisit:

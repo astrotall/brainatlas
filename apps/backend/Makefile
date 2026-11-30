@@ -54,6 +54,7 @@ run:
 	TURNSTILE_SECRET_KEY=$${TURNSTILE_SECRET_KEY:-$(TURNSTILE_TEST_SECRET)} \
 	TURNSTILE_REPLAY_GUARD=$${TURNSTILE_REPLAY_GUARD:-false} \
 	CLIENT_HASH_SECRET=$${CLIENT_HASH_SECRET:-$$(uv run python -c 'import secrets; print(secrets.token_hex(32))')} \
+	REVIEW_CURSOR_SECRET=$${REVIEW_CURSOR_SECRET:-$$(uv run python -c 'import secrets; print(secrets.token_hex(32))')} \
 	uv run uvicorn neuroctivity.main:create_app --factory --reload
 
 telegram-webhook:

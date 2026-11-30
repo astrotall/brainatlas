@@ -14,7 +14,9 @@ MIN_TEXT_LENGTH = 10
 MAX_TEXT_LENGTH = 1000
 MIN_TRANSLATION_LENGTH = 2
 MAX_NAME_LENGTH = 50
-REVIEW_PAGE_SIZE = 50
+REVIEW_PAGE_SIZE = 6
+MILLISECONDS = 1000
+MAX_POSITION_MILLISECONDS = 2**48 - 1
 
 ZERO_WIDTH_JOINER = chr(0x200D)
 KEPT_CONTROLS = frozenset({"\n"})
@@ -169,6 +171,25 @@ class StoredReview:
     created_at: datetime
     translations: Mapping[Language, str] = field(default_factory=dict)
     name: str | None = None
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class ReviewPosition:
+    created_ms: int
+    id: UUID
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.created_ms <= MAX_POSITION_MILLISECONDS:
+            message = "the position is outside the stored range"
+            raise ValueError(message)
+
+
+def to_milliseconds(moment: datetime) -> int:
+    return round(moment.timestamp() * MILLISECONDS)
+
+
+def position_of(review: StoredReview) -> ReviewPosition:
+    return ReviewPosition(to_milliseconds(review.created_at), review.id)
 
 
 @dataclass(frozen=True, slots=True)

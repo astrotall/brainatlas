@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from hmac import compare_digest
 
 import httpx
 
@@ -47,9 +48,11 @@ from neuroctivity.infrastructure.system import monotonic_seconds, new_review_id,
 from neuroctivity.infrastructure.telegram import TelegramBotApi, TelegramModeratorChat, quiet_http_client_logs
 from neuroctivity.infrastructure.turnstile import TEST_SECRET_KEYS, TurnstileVerifier
 from neuroctivity.infrastructure.upstash import BoundedScriptRunner, UpstashEvaluate
+from neuroctivity.transport.review_cursor import ReviewCursors
 from neuroctivity.transport.reviews import (
     ClientAddressReader,
     ReviewEndpoints,
+    ReviewListing,
     peer_client_address,
     vercel_client_address,
 )
@@ -114,6 +117,25 @@ def missing_submission_settings(settings: Settings) -> list[str]:
     if settings.is_production and not settings.turnstile_replay_guard:
         missing.append("TURNSTILE_REPLAY_GUARD=false is refused in production")
     return missing
+
+
+def missing_listing_settings(settings: Settings) -> list[str]:
+    secret = settings.review_cursor_secret
+    if secret is None:
+        return ["REVIEW_CURSOR_SECRET"]
+    client_secret = settings.client_hash_secret
+    if client_secret is None:
+        return []
+    cursor_secrets = {
+        "REVIEW_CURSOR_SECRET": secret,
+        "REVIEW_CURSOR_PREVIOUS_SECRET": settings.review_cursor_previous_secret,
+    }
+    return [
+        f"{name} (must differ from CLIENT_HASH_SECRET)"
+        for name, value in cursor_secrets.items()
+        if value is not None
+        and compare_digest(value.get_secret_value().encode(), client_secret.get_secret_value().encode())
+    ]
 
 
 def missing_telegram_settings(settings: Settings) -> list[str]:
@@ -193,6 +215,17 @@ def build_submit(settings: Settings, storage: Storage, notifier: ModerationNotif
     return SubmitReview(guards, effects)
 
 
+def build_listing(settings: Settings, store: ReviewStore) -> ReviewListing:
+    secret, previous = settings.review_cursor_secret, settings.review_cursor_previous_secret
+    if secret is None:
+        raise ValueError(", ".join(missing_listing_settings(settings)))
+    cursors = ReviewCursors(
+        secret.get_secret_value().encode(),
+        None if previous is None else previous.get_secret_value().encode(),
+    )
+    return ReviewListing(read=ListReviews(store), cursors=cursors)
+
+
 def build_telegram(settings: Settings, storage: Storage, chat: TelegramModeratorChat) -> TelegramEndpoints:
     secret, chat_id = settings.telegram_webhook_secret, settings.telegram_moderation_chat_id
     if secret is None or chat_id is None:
@@ -256,7 +289,9 @@ def build_endpoints(settings: Settings) -> Endpoints:
         logger.warning("moderation_notifier_unconfigured", extra={"variables": sorted(missing_telegram)})
     missing_storage = missing_storage_settings(settings)
     if missing_storage:
-        report_missing([*missing_storage, *missing_submission_settings(settings)])
+        report_missing(
+            [*missing_storage, *missing_submission_settings(settings), *missing_listing_settings(settings)]
+        )
         return Endpoints(
             reviews=disabled, telegram=TelegramEndpoints(moderate=None), visits=build_visits(settings, None)
         )
@@ -269,7 +304,11 @@ def build_endpoints(settings: Settings) -> Endpoints:
         submit = None
     else:
         submit = build_submit(settings, storage, chat or UnconfiguredModerationNotifier())
+    missing_listing = missing_listing_settings(settings)
+    if missing_listing:
+        report_missing(missing_listing)
+    listing = None if missing_listing else build_listing(settings, storage.store)
     reviews = ReviewEndpoints(
-        listing=ListReviews(storage.store), submit=submit, read_client_address=disabled.read_client_address
+        listing=listing, submit=submit, read_client_address=disabled.read_client_address
     )
     return Endpoints(reviews=reviews, telegram=telegram, visits=build_visits(settings, storage))

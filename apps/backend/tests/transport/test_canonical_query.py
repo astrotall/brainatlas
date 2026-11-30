@@ -12,9 +12,9 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.types import Message, Scope
 
-from neuroctivity.application.ports import VisitCounts
+from neuroctivity.application.ports import ApprovedPage, VisitCounts
 from neuroctivity.config import Settings
-from neuroctivity.domain.review import StoredReview
+from neuroctivity.domain.review import ReviewPosition
 from neuroctivity.infrastructure.memory import MemoryReviewStore, MemoryVisitCounter
 from neuroctivity.main import create_app
 from neuroctivity.transport.canonical_query import redirect_to_canonical
@@ -54,9 +54,9 @@ class CountingStore(MemoryReviewStore):
         super().__init__()
         self.reads = 0
 
-    async def list_approved(self, limit: int) -> list[StoredReview]:
+    async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage:
         self.reads += 1
-        return await super().list_approved(limit)
+        return await super().list_approved(limit, after)
 
 
 class CountingVisitCounter(MemoryVisitCounter):
