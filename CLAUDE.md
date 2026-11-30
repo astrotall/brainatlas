@@ -99,8 +99,8 @@ is reported as unverified until a preview confirms it.
 ## Public surface
 
 `public/` holds the atlas, its preview image, the two licence texts and `theme-init.js`, each
-registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`
-and `/licenses` are Next.js pages. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The retired
+registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`,
+`/library` and `/licenses` are Next.js pages. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The retired
 URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`) are permanent
 redirects to the new pages (`LEGACY_REDIRECTS`), so old links and bookmarks keep working; the atlas
 itself still links to `index.html`. Rewrites and redirects are defined once in

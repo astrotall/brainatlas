@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { ReviewCard } from '../../src/entities/review';
 import { TopicList } from '../../src/entities/topic';
 import { SubmitReview } from '../../src/features/submit-review';
-import { ResourceGroup, TeamMemberCard } from '../../src/screens/home';
+import { ResourceGroup } from '../../src/entities/library';
+import { TeamMemberCard } from '../../src/screens/home';
 import { BRAND_COLORS, TURNSTILE_TEST_SITE_KEY } from '../../src/shared/config';
 import { ShowcaseItem } from './showcase-item';
 import { ShowcaseSection } from './showcase-section';
@@ -58,7 +59,7 @@ export const DomainSection = (): ReactNode => {
         <ShowcaseItem name="features/submit-review · SubmitReview">
           <SubmitReview onSubmit={sendAfterDelay} siteKey={TURNSTILE_TEST_SITE_KEY} />
         </ShowcaseItem>
-        <ShowcaseItem name="screens/home · ResourceGroup">
+        <ShowcaseItem name="entities/library · ResourceGroup">
           <ResourceGroup title="Атласы и базы данных" tag="START HERE" links={LINKS} />
         </ShowcaseItem>
         <ShowcaseItem name="screens/home · TeamMemberCard">

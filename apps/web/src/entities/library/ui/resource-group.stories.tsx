@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { ResourceGroup } from './resource-group';
 
 const meta = {
-  title: 'screens/home/ResourceGroup',
+  title: 'entities/library/ResourceGroup',
   component: ResourceGroup,
   args: {
     title: 'Атласы и базы данных',

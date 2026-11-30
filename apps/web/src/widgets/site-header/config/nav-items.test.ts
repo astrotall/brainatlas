@@ -3,11 +3,11 @@ import { ROUTE } from '@/shared/config';
 import { buildNavItems, homeHref, NAV_KEY } from './nav-items';
 
 describe('header navigation', () => {
-  it('uses in-page anchors on the home page', () => {
+  it('uses in-page anchors on the home page, except for the library page', () => {
     expect(buildNavItems(true).map(({ href }) => href)).toEqual([
       '#course',
       '#atlas',
-      '#resources',
+      ROUTE.LIBRARY,
       '#reviews',
     ]);
   });
@@ -16,7 +16,7 @@ describe('header navigation', () => {
     expect(buildNavItems(false)).toEqual([
       { key: NAV_KEY.COURSE, href: `${ROUTE.ROOT}#course` },
       { key: NAV_KEY.ATLAS, href: ROUTE.ATLAS },
-      { key: NAV_KEY.LIBRARY, href: `${ROUTE.ROOT}#resources` },
+      { key: NAV_KEY.LIBRARY, href: ROUTE.LIBRARY },
       { key: NAV_KEY.REVIEWS, href: `${ROUTE.ROOT}#reviews` },
     ]);
   });

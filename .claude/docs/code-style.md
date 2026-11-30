@@ -76,8 +76,9 @@ One component per file, and the file is named after it.
 - **Split heavy parts below the first screen.** Interactive code the first screen does not need
   goes behind `lazy()` and `<Suspense>` with a fallback the same height as the content, so it
   ships in its own chunk and nothing jumps when it arrives. Keep anything a link targets (a
-  section `id`, its heading) outside the boundary, so `#anchor` links work before it loads. The
-  home page's reviews body is the example. A heavy `iframe` gets `loading="lazy"`, and any timeout
+  section `id`, its heading) outside the boundary, so `#anchor` links work before it loads. The home page's reviews
+  and library bodies are the examples; in a statically rendered page the server HTML stays in
+  place while the chunk loads, so the fallback only shows on client-side renders. A heavy `iframe` gets `loading="lazy"`, and any timeout
   that judges it starts only when it comes into view (`IntersectionObserver`), or it fails while
   still off screen.
 

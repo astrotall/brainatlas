@@ -9,6 +9,7 @@ The pages are Next.js routes in `apps/web`; the atlas and the licence texts are 
 - `/` — course topics, the atlas entry point, and the curated external resource library.
 - `/workbook` — bilingual searchable topic guide, topic-specific quizzes with explanations, and private local notes with text export.
 - `/kira` — short, self-contained neuroscience quiz. Answers are not saved.
+- `/library` — every external source (atlases, articles, videos, scientific libraries) with search and a category filter; the home page shows three picks per category.
 - `/licenses` — the licence texts of the atlas data.
 - `mozg-3d-atlas-2.html` — the interactive 3D brain atlas: 28 structures, 13 animated processes (memory, stress physiology, reward prediction error, sleep, vision, speech, movement, pain, attention, circadian rhythm, plasticity, hunger, breathing), 9 neurotransmitters, a "find the structure" trainer, search, and reference cards (what is real on the model, limits of the model, licences). Opens with `?mode=<id>` to start on a given topic, for example `?mode=p:memory` or `?mode=c:dopamine`.
 - `LICENSE-freesurfer.txt` — required licence for the modified surface data.
@@ -54,7 +55,7 @@ Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLA
 
 ## What is public
 
-The Next.js pages (`/`, `/workbook`, `/kira`, `/licenses`) and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts and `theme-init.js`, which applies the saved theme before the first paint. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
+The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`) and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts and `theme-init.js`, which applies the saved theme before the first paint. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 

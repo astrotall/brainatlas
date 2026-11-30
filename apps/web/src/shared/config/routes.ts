@@ -6,6 +6,7 @@ export const ROUTE = {
   KIRA: '/kira',
   ATLAS: '/mozg-3d-atlas-2',
   LICENSES: '/licenses',
+  LIBRARY: '/library',
 } as const;
 
 const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=7';

@@ -12,7 +12,7 @@ export type NavKey = (typeof NAV_KEY)[keyof typeof NAV_KEY];
 
 interface NavTarget {
   key: NavKey;
-  section: SectionId;
+  section?: SectionId;
   pageHref: string;
 }
 
@@ -21,11 +21,7 @@ const homeSection = (section: SectionId): string => `${ROUTE.ROOT}${toSectionAnc
 const NAV_TARGETS: readonly NavTarget[] = [
   { key: NAV_KEY.COURSE, section: SECTION_ID.COURSE, pageHref: homeSection(SECTION_ID.COURSE) },
   { key: NAV_KEY.ATLAS, section: SECTION_ID.ATLAS, pageHref: ROUTE.ATLAS },
-  {
-    key: NAV_KEY.LIBRARY,
-    section: SECTION_ID.RESOURCES,
-    pageHref: homeSection(SECTION_ID.RESOURCES),
-  },
+  { key: NAV_KEY.LIBRARY, pageHref: ROUTE.LIBRARY },
   { key: NAV_KEY.REVIEWS, section: SECTION_ID.REVIEWS, pageHref: homeSection(SECTION_ID.REVIEWS) },
 ];
 
@@ -37,7 +33,7 @@ export interface NavItem {
 export const buildNavItems = (isHome: boolean): NavItem[] =>
   NAV_TARGETS.map(({ key, section, pageHref }) => ({
     key,
-    href: isHome ? toSectionAnchor(section) : pageHref,
+    href: isHome && section !== undefined ? toSectionAnchor(section) : pageHref,
   }));
 
 export const homeHref = (isHome: boolean): string =>
