@@ -202,14 +202,20 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   rendered as plain text by the site — never as HTML or Markdown.
 - The moderator's card shows the review as **plain text** (no `parse_mode`, link previews off), so
   nothing in it can format or inject into the Telegram message.
-- The optional **author name** (BRA-40) is data the same way: validated with the text's
-  normalization plus whitespace collapsed to one space (`validated_name`, at most 50 code points,
-  no links; blank means no name), stored as written, shown on the card on its own line
-  (`Имя: …`, or `Имя: не указано`) so a right-to-left name cannot mix with the rating or the id,
-  and **never translated**: `publish()` returns it unchanged in both languages. The moderator
-  cannot drop a name and keep the review; an unacceptable name means rejecting the review.
-  BRA-42 will make the name required in the request once the form sends it; that flip must never
-  be merged together with BRA-40.
+- The **author name** (BRA-40, required since BRA-42) is data the same way: validated with the
+  text's normalization plus whitespace collapsed to one space (`validated_name`, at most 50 code
+  points, no links; blank after normalization is `RuleViolation.REQUIRED`), stored as written,
+  shown on the card on its own line (`Имя: …`) so a right-to-left name cannot mix with the rating
+  or the id, and **never translated**: `publish()` returns it unchanged in both languages. The
+  moderator cannot drop a name and keep the review; an unacceptable name means rejecting the
+  review. `ReviewSubmission.name` is a plain `str`, so a new review always has one;
+  `StoredReview.name` and `PublishedReview.name` stay `str | None` because reviews submitted
+  before BRA-40, or with a blank name before BRA-42, have none. `Имя: не указано` on the card and
+  a list item without `name` exist only for those legacy reviews; never remove that path or the
+  legacy-hash and legacy-member compatibility while such a review can still be stored. The
+  transport checks the name before Turnstile: a model validator turns an absent `name` key into
+  `null`, and `normalize_name_input` raises `required` for `null` or a blank result, so every
+  blank name is one reason and is reported together with the other fields' errors.
 - The translation is written **by the moderator**, on approval (BRA-7); there is no model. It is
   still validated as text input with the domain rules of a review (`validated_translation`: the
   same normalization, at most 1000 code points, no links) except the minimum, which is **2**
@@ -560,14 +566,14 @@ the text.
 number of fields; any other count is damaged. A name may hold `|`, `:` and any non-ASCII
 character: lengths are bytes, so nothing is escaped.
 
-| Record                                   | Read as                                                     |
-| ---------------------------------------- | ----------------------------------------------------------- |
-| hash without `name` (legacy, or no name) | no name; `create_review` writes no `name` field when absent |
-| hash with `name`                         | that name; more than 50 code points is damaged              |
-| member, id + 8 fields (before BRA-40)    | no name                                                     |
-| member, id + 9 fields, last slot `0:`    | no name                                                     |
-| member, id + 9 fields, last slot filled  | that name                                                   |
-| member with any other number of fields   | damaged: skipped and logged                                 |
+| Record                                      | Read as                                                     |
+| ------------------------------------------- | ----------------------------------------------------------- |
+| hash without `name` (legacy, before BRA-42) | no name; `create_review` writes no `name` field when absent |
+| hash with `name`                            | that name; more than 50 code points is damaged              |
+| member, id + 8 fields (before BRA-40)       | no name                                                     |
+| member, id + 9 fields, last slot `0:`       | no name                                                     |
+| member, id + 9 fields, last slot filled     | that name                                                   |
+| member with any other number of fields      | damaged: skipped and logged                                 |
 
 The hashes and `reviews:approved` stay the **source of truth** (moderation, rollback, rebuild).
 The projection is derived from them and can be deleted at any time:
