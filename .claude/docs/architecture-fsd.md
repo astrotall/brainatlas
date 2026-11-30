@@ -27,8 +27,9 @@ there is a second consumer.
 Next.js owns a top-level `app/` directory and FSD also names a layer `app`. The resolution:
 
 - The package-root `app/` (`apps/web/app/`) contains **route files only** (`layout.tsx`, `page.tsx`,
-  `global-not-found.tsx`, `robots.ts`, `sitemap.ts`). Each one is a thin re-export and uses a default export because
-  Next requires it. The pages sit twice, under two root layouts: `app/(ru)/` (Russian, at the root URLs; the group
+  `global-not-found.tsx`, `robots.ts`, `sitemap.ts`) and the site icons (`favicon.ico`, `icon.svg`, `apple-icon.png`,
+  Next's file convention, so Next serves them and writes their `<link>` tags; they are not in `public/`). Each route file
+  is a thin re-export and uses a default export because Next requires it. The pages sit twice, under two root layouts: `app/(ru)/` (Russian, at the root URLs; the group
   name does not reach the URL) and `app/en/` (English). A page's two route files differ only in the metadata they
   pick (`homeMetadata.ru` / `homeMetadata.en`); route files may import only `@/app` and `@/screens`, so they read
   the language by key instead of importing `LOCALE`.
