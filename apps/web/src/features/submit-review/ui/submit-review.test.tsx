@@ -69,7 +69,9 @@ describe('SubmitReview', () => {
     await fill(null, VALID_TEXT);
     await send();
 
-    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('review:errors.ratingMissing'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('review:errors.ratingMissing'),
+    );
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -80,7 +82,7 @@ describe('SubmitReview', () => {
     await fill(4, 'Коротко');
     await send();
 
-    expect(screen.getByRole('alert')).toHaveTextContent(String(REVIEW_TEXT_MIN_LENGTH));
+    expect(await screen.findByRole('alert')).toHaveTextContent(String(REVIEW_TEXT_MIN_LENGTH));
     expect(screen.getByLabelText(i18n.t('review:form.text'))).toHaveAttribute(
       'aria-invalid',
       'true',
@@ -138,7 +140,7 @@ describe('SubmitReview', () => {
     await send();
     await userEvent.click(await screen.findByRole('button', { name: i18n.t('review:sent.again') }));
 
-    expect(screen.getByLabelText(i18n.t('review:form.text'))).toHaveValue('');
+    expect(await screen.findByLabelText(i18n.t('review:form.text'))).toHaveValue('');
     expect(screen.queryAllByRole('button', { pressed: true })).toHaveLength(0);
   });
 });

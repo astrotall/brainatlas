@@ -1,3 +1,4 @@
+import type { LibraryTranslations } from '@/entities/library';
 import type { WorkbookTranslations } from '@/entities/workbook';
 import type { QuizTranslations } from '@/features/take-quiz';
 import type { HomeTranslations } from '@/screens/home';
@@ -10,6 +11,7 @@ declare module 'i18next' {
       [NAMESPACE.WORKBOOK]: WorkbookTranslations;
       [NAMESPACE.QUIZ]: QuizTranslations;
       [NAMESPACE.HOME]: HomeTranslations;
+      [NAMESPACE.LIBRARY]: LibraryTranslations;
     };
   }
 }

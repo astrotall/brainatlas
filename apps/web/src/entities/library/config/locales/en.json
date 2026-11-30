@@ -1,0 +1,164 @@
+{
+  "section": {
+    "title": "Scientific library",
+    "intro": "Open atlases, educational materials, articles and video lectures from the project team’s list.",
+    "all": "All sources →"
+  },
+  "note": "Articles and external videos open on the publishers’ and authors’ sites; their content and age suitability may vary. For GCSE/IGCSE, IB and AP levels, use these materials as a supplement to the school curriculum and discuss complex publications with a teacher.",
+  "page": {
+    "meta": {
+      "title": "Scientific library · Neuroctivity"
+    },
+    "eyebrow": "Sources for self-study",
+    "search": {
+      "label": "Search sources",
+      "placeholder": "For example: memory, atlas, TED…"
+    },
+    "filter": {
+      "label": "Category",
+      "all": "All categories"
+    },
+    "count": "{{shown}} of {{total}}",
+    "empty": "Nothing found. Try another word or category."
+  },
+  "groups": {
+    "atlases": {
+      "title": "Atlases and databases",
+      "tag": "START HERE"
+    },
+    "articles": {
+      "title": "Articles and reviews",
+      "tag": "ADVANCED"
+    },
+    "videos": {
+      "title": "Videos and lectures",
+      "tag": "WATCH & DISCUSS"
+    },
+    "libraries": {
+      "title": "Scientific libraries",
+      "tag": "LOOK UP"
+    }
+  },
+  "kinds": {
+    "database": "database",
+    "explainer": "explainer",
+    "course": "course",
+    "article": "article",
+    "record": "PubMed record",
+    "video": "video",
+    "lectures": "lectures",
+    "journal": "journal",
+    "search": "article search",
+    "organization": "institute"
+  },
+  "sources": {
+    "allenBrainAtlas": {
+      "label": "Allen Human Brain Atlas",
+      "description": "Gene expression, MRI and data viewing tools."
+    },
+    "brainAtlases": {
+      "label": "Human Brain Project · Brain Atlases",
+      "description": "EBRAINS, BigBrain and brain atlases."
+    },
+    "brainFacts": {
+      "label": "BrainFacts.org",
+      "description": "Explanations of anatomy, functions and neuroscience methods."
+    },
+    "allenEducation": {
+      "label": "Allen Institute · Education Resources",
+      "description": "Free lessons and hands-on resources for classrooms."
+    },
+    "connectome": {
+      "label": "Human Connectome Project",
+      "description": "Data and tools for studying brain connections."
+    },
+    "memoryEngrams": {
+      "label": "Memory engrams · PMC10618102",
+      "description": "A review of how memories form and change."
+    },
+    "pubmedRecord": {
+      "label": "PubMed · PMID 26876924",
+      "description": "A bibliographic record; use the abstract and related materials."
+    },
+    "memoryNetworks": {
+      "label": "Memory across brain networks · PMC12945457",
+      "description": "Perspectives on systems memory consolidation."
+    },
+    "neuroplasticityReview": {
+      "label": "Neuroplasticity review · PMC11234674",
+      "description": "A review of research on plasticity and experience."
+    },
+    "cerebralPlasticity": {
+      "label": "Cerebral plasticity · PMC11852462",
+      "description": "A review of molecular aspects of neuroplasticity."
+    },
+    "synapticPlasticity": {
+      "label": "Synaptic plasticity · PMC9700665",
+      "description": "Mechanisms of synaptic plasticity and how it is studied."
+    },
+    "mappingTheBrain": {
+      "label": "Mapping the Brain · BrainFacts",
+      "description": "An introductory overview of brain structure and main regions."
+    },
+    "youtubeNeuron": {
+      "label": "PostNauka · How the brain works",
+      "description": "Neurophysiologist Vyacheslav Dubynin’s course on how the brain is built and works, in Russian."
+    },
+    "youtubeBrain": {
+      "label": "Knowledge and Brain · Konstantin Anokhin",
+      "description": "A lecture on what we do and do not know about the brain today, in Russian."
+    },
+    "youtubeMemory": {
+      "label": "Neuroscientifically Challenged · Major Brain Structures",
+      "description": "A short overview of the major brain structures and their functions."
+    },
+    "tedSleep": {
+      "label": "TED · Russell Foster: Why do we sleep?",
+      "description": "Neuroscientist Russell Foster on why we sleep."
+    },
+    "tedStroke": {
+      "label": "TED · Jill Bolte Taylor: My stroke of insight",
+      "description": "Neuroanatomist Jill Bolte Taylor on her own stroke and the two hemispheres."
+    },
+    "brainInstitute": {
+      "label": "VK Video · Brain Institute channel",
+      "description": "Recorded lectures on the brain and consciousness, in Russian."
+    },
+    "rutubeLecture": {
+      "label": "Rutube · video lecture",
+      "description": "A neuroscience video lecture, in Russian."
+    },
+    "hseVideos": {
+      "label": "HSE University · neuroscience video lectures",
+      "description": "Lectures and seminars on neuroscience from HSE University."
+    },
+    "neurobiologyRu": {
+      "label": "Neurobiology.ru · lectures and materials",
+      "description": "Neurobiology lectures and study materials, in Russian."
+    },
+    "pubmed": {
+      "label": "PubMed",
+      "description": "Search for biomedical publications."
+    },
+    "pubmedCentral": {
+      "label": "PubMed Central",
+      "description": "Free full texts of articles."
+    },
+    "nature": {
+      "label": "Nature · Neuroscience",
+      "description": "New neuroscience research and reviews across the Nature journals."
+    },
+    "science": {
+      "label": "Science",
+      "description": "The journal Science, including brain research."
+    },
+    "frontiers": {
+      "label": "Frontiers in Neuroscience",
+      "description": "Open-access peer-reviewed neuroscience articles."
+    },
+    "hseNeuroscience": {
+      "label": "HSE University · Neuroscience",
+      "description": "HSE University’s neuroscience research and study programmes."
+    }
+  }
+}

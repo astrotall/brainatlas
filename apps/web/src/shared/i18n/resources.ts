@@ -23,13 +23,19 @@ export const NAMESPACE = {
   QUIZ: 'quiz',
   HOME: 'home',
   WORKBOOK: 'workbook',
+  LIBRARY: 'library',
 } as const;
 
 export type Namespace = (typeof NAMESPACE)[keyof typeof NAMESPACE];
 
 export const DEFAULT_NAMESPACE = NAMESPACE.COMMON;
 
-export const PAGE_NAMESPACES = [NAMESPACE.QUIZ, NAMESPACE.HOME, NAMESPACE.WORKBOOK] as const;
+export const PAGE_NAMESPACES = [
+  NAMESPACE.QUIZ,
+  NAMESPACE.HOME,
+  NAMESPACE.WORKBOOK,
+  NAMESPACE.LIBRARY,
+] as const;
 
 export type PageNamespace = (typeof PAGE_NAMESPACES)[number];
 

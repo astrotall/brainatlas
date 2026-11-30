@@ -1,0 +1,164 @@
+{
+  "section": {
+    "title": "Научная библиотека",
+    "intro": "Открытые атласы, образовательные материалы, статьи и видеолекции из списка команды проекта.",
+    "all": "Все источники →"
+  },
+  "note": "Статьи и внешние видео открываются на сайтах издателей и авторов; их содержание и возрастная уместность могут различаться. Для уровня GCSE/IGCSE, IB и AP используйте эти материалы как дополнение к школьной программе и обсуждайте сложные публикации с преподавателем.",
+  "page": {
+    "meta": {
+      "title": "Научная библиотека · Neuroctivity"
+    },
+    "eyebrow": "Источники для самостоятельного изучения",
+    "search": {
+      "label": "Поиск по источникам",
+      "placeholder": "Например: память, атлас, TED…"
+    },
+    "filter": {
+      "label": "Раздел",
+      "all": "Все разделы"
+    },
+    "count": "{{shown}} из {{total}}",
+    "empty": "Ничего не найдено. Попробуйте другое слово или раздел."
+  },
+  "groups": {
+    "atlases": {
+      "title": "Атласы и базы данных",
+      "tag": "START HERE"
+    },
+    "articles": {
+      "title": "Статьи и обзоры",
+      "tag": "ADVANCED"
+    },
+    "videos": {
+      "title": "Видео и лекции",
+      "tag": "WATCH & DISCUSS"
+    },
+    "libraries": {
+      "title": "Научные библиотеки",
+      "tag": "LOOK UP"
+    }
+  },
+  "kinds": {
+    "database": "база данных",
+    "explainer": "объяснение",
+    "course": "курс",
+    "article": "статья",
+    "record": "запись PubMed",
+    "video": "видео",
+    "lectures": "лекции",
+    "journal": "журнал",
+    "search": "поиск статей",
+    "organization": "институт"
+  },
+  "sources": {
+    "allenBrainAtlas": {
+      "label": "Allen Human Brain Atlas",
+      "description": "Экспрессия генов, МРТ и инструменты просмотра данных."
+    },
+    "brainAtlases": {
+      "label": "Human Brain Project · Brain Atlases",
+      "description": "EBRAINS, BigBrain и атласы мозга."
+    },
+    "brainFacts": {
+      "label": "BrainFacts.org",
+      "description": "Объяснения по анатомии, функциям и методам нейронауки."
+    },
+    "allenEducation": {
+      "label": "Allen Institute · Education Resources",
+      "description": "Бесплатные уроки и практические ресурсы для классов."
+    },
+    "connectome": {
+      "label": "Human Connectome Project",
+      "description": "Данные и инструменты для изучения связей мозга."
+    },
+    "memoryEngrams": {
+      "label": "Memory engrams · PMC10618102",
+      "description": "Обзор механизмов формирования и изменения памяти."
+    },
+    "pubmedRecord": {
+      "label": "PubMed · PMID 26876924",
+      "description": "Библиографическая запись; используйте аннотацию и связанные материалы."
+    },
+    "memoryNetworks": {
+      "label": "Memory across brain networks · PMC12945457",
+      "description": "Перспективы системной консолидации памяти."
+    },
+    "neuroplasticityReview": {
+      "label": "Neuroplasticity review · PMC11234674",
+      "description": "Обзор исследований пластичности и опыта."
+    },
+    "cerebralPlasticity": {
+      "label": "Cerebral plasticity · PMC11852462",
+      "description": "Обзор молекулярных аспектов нейропластичности."
+    },
+    "synapticPlasticity": {
+      "label": "Synaptic plasticity · PMC9700665",
+      "description": "Механизмы и способы изучения синаптической пластичности."
+    },
+    "mappingTheBrain": {
+      "label": "Mapping the Brain · BrainFacts",
+      "description": "Вводный обзор строения мозга и основных областей."
+    },
+    "youtubeNeuron": {
+      "label": "ПостНаука · Устройство и работа мозга",
+      "description": "Курс нейрофизиолога Вячеслава Дубынина о том, как устроен и работает мозг."
+    },
+    "youtubeBrain": {
+      "label": "Знания и Мозг · Константин Анохин",
+      "description": "Лекция «Что мы знаем и не знаем сегодня о мозге»."
+    },
+    "youtubeMemory": {
+      "label": "Neuroscientifically Challenged · Major Brain Structures",
+      "description": "Короткий обзор основных структур мозга и их функций, на английском."
+    },
+    "tedSleep": {
+      "label": "TED · Russell Foster: Why do we sleep?",
+      "description": "Нейробиолог Рассел Фостер о том, зачем нам сон. На английском, есть субтитры."
+    },
+    "tedStroke": {
+      "label": "TED · Jill Bolte Taylor: My stroke of insight",
+      "description": "Нейроанатом Джилл Болти Тейлор о собственном инсульте и работе полушарий."
+    },
+    "brainInstitute": {
+      "label": "VK Видео · Канал Института мозга",
+      "description": "Видеозаписи лекций о мозге и сознании."
+    },
+    "rutubeLecture": {
+      "label": "Rutube · видеолекция",
+      "description": "Видеолекция по нейробиологии."
+    },
+    "hseVideos": {
+      "label": "НИУ ВШЭ · видеолекции по нейронауке",
+      "description": "Записи лекций и семинаров НИУ ВШЭ по нейронауке."
+    },
+    "neurobiologyRu": {
+      "label": "Neurobiology.ru · лекции и материалы",
+      "description": "Лекции и учебные материалы по нейробиологии."
+    },
+    "pubmed": {
+      "label": "PubMed",
+      "description": "Поиск биомедицинских публикаций."
+    },
+    "pubmedCentral": {
+      "label": "PubMed Central",
+      "description": "Полные тексты статей в открытом доступе."
+    },
+    "nature": {
+      "label": "Nature · Neuroscience",
+      "description": "Новые исследования и обзоры по нейронауке в журналах Nature."
+    },
+    "science": {
+      "label": "Science",
+      "description": "Журнал Science, в том числе исследования мозга."
+    },
+    "frontiers": {
+      "label": "Frontiers in Neuroscience",
+      "description": "Рецензируемые статьи по нейронауке в открытом доступе."
+    },
+    "hseNeuroscience": {
+      "label": "НИУ ВШЭ · Нейронауки",
+      "description": "Исследования и образовательные программы ВШЭ по нейронауке."
+    }
+  }
+}
