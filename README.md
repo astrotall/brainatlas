@@ -18,7 +18,7 @@ The pages are Next.js routes in `apps/web`; the atlas and the licence texts are 
 
 There is no account system. The API in `apps/backend/` accepts visitor reviews, holds them until a moderator approves them (supplying the translation) or rejects them in Telegram, and lists approved ones; it also counts unique visits per UTC day without cookies or stored IP addresses (see [`.claude/backend/api-contract.md`](.claude/backend/api-contract.md)). The home page shows the approved reviews and sends new ones through it, behind Cloudflare Turnstile; every page reports one visit per load and shows today's and the total count in the footer. Workbook notes and best quiz scores are stored in the browser's local storage on the learner's device; notes can be exported as a text file. Nothing is sent to a server. The atlas has Three.js, its data and the fonts embedded in the page, so it works offline; the fonts are embedded too (Manrope, SIL OFL 1.1; monospaced labels use the system font), so the site makes no third-party requests apart from Cloudflare Turnstile, which the home page loads for the review form.
 
-The brain atlas always uses a dark interface and 3D viewport for consistent contrast. The light/dark theme preference changes the homepage, workbook, and quiz, but does not affect the atlas. The language choice (`RU / EN`) is shared between all pages.
+The brain atlas always uses a dark interface and 3D viewport for consistent contrast. The light/dark theme preference changes the homepage, workbook, and quiz, but does not affect the atlas. Every page has an English version under `/en` (`/en`, `/en/workbook`, …); the flags switch between the two addresses. A visitor who chose English is taken to the English page. The choice is shared with the atlas.
 
 ## Brain model
 
@@ -56,7 +56,7 @@ Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLA
 
 ## What is public
 
-The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`) and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts and `theme-init.js`, which applies the saved theme before the first paint. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
+The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`, `/privacy`), each also under `/en`, and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts, `theme-init.js`, which applies the saved theme before the first paint, and `locale-init.js`, which picks the language before the first paint. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 

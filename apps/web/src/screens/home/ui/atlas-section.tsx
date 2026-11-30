@@ -3,7 +3,8 @@
 import '../config/home-translations';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ROUTE, SECTION_ID } from '@/shared/config';
+import { localePath, ROUTE, SECTION_ID } from '@/shared/config';
+import { useLocale } from '@/shared/i18n';
 import {
   BUTTON_VARIANT,
   ButtonLink,
@@ -19,6 +20,7 @@ import { ATLAS_STATS, ATLAS_STEP_IDS } from '../config/home-content';
 
 export const AtlasSection = (): ReactNode => {
   const { t } = useTranslation('home');
+  const locale = useLocale();
 
   const steps: NumberedItem[] = ATLAS_STEP_IDS.map((id) => ({
     id,
@@ -45,8 +47,8 @@ export const AtlasSection = (): ReactNode => {
           <p className="m-0 text-body text-muted">{t('atlas.book.text')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <ButtonLink href={ROUTE.WORKBOOK}>{t('atlas.book.open')}</ButtonLink>
-          <ButtonLink href={ROUTE.KIRA} variant={BUTTON_VARIANT.GHOST}>
+          <ButtonLink href={localePath(ROUTE.WORKBOOK, locale)}>{t('atlas.book.open')}</ButtonLink>
+          <ButtonLink href={localePath(ROUTE.KIRA, locale)} variant={BUTTON_VARIANT.GHOST}>
             {t('atlas.book.quiz')}
           </ButtonLink>
         </div>

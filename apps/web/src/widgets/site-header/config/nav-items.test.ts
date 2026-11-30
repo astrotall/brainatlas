@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ROUTE } from '@/shared/config';
+import { LOCALE, ROUTE } from '@/shared/config';
 import { buildNavItems, homeHref, NAV_KEY } from './nav-items';
 
 describe('header navigation', () => {
   it('uses in-page anchors on the home page, except for the library page', () => {
-    expect(buildNavItems(true).map(({ href }) => href)).toEqual([
+    expect(buildNavItems(true, LOCALE.RU).map(({ href }) => href)).toEqual([
       '#course',
       '#atlas',
       ROUTE.LIBRARY,
@@ -13,7 +13,7 @@ describe('header navigation', () => {
   });
 
   it('links other pages to the home sections and the atlas page', () => {
-    expect(buildNavItems(false)).toEqual([
+    expect(buildNavItems(false, LOCALE.RU)).toEqual([
       { key: NAV_KEY.COURSE, href: `${ROUTE.ROOT}#course` },
       { key: NAV_KEY.ATLAS, href: ROUTE.ATLAS },
       { key: NAV_KEY.LIBRARY, href: ROUTE.LIBRARY },
@@ -21,8 +21,24 @@ describe('header navigation', () => {
     ]);
   });
 
-  it('sends the logo to the top of the home page or to the root', () => {
-    expect(homeHref(true)).toBe('#top');
-    expect(homeHref(false)).toBe(ROUTE.ROOT);
+  it('keeps English pages in English, except the one shared atlas', () => {
+    expect(buildNavItems(false, LOCALE.EN)).toEqual([
+      { key: NAV_KEY.COURSE, href: '/en#course' },
+      { key: NAV_KEY.ATLAS, href: ROUTE.ATLAS },
+      { key: NAV_KEY.LIBRARY, href: '/en/library' },
+      { key: NAV_KEY.REVIEWS, href: '/en#reviews' },
+    ]);
+    expect(buildNavItems(true, LOCALE.EN).map(({ href }) => href)).toEqual([
+      '#course',
+      '#atlas',
+      '/en/library',
+      '#reviews',
+    ]);
+  });
+
+  it('sends the logo to the top of the home page or to the home page of its language', () => {
+    expect(homeHref(true, LOCALE.RU)).toBe('#top');
+    expect(homeHref(false, LOCALE.RU)).toBe(ROUTE.ROOT);
+    expect(homeHref(false, LOCALE.EN)).toBe('/en');
   });
 });

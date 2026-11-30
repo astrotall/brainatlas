@@ -1,3 +1,5 @@
+import { localePath } from './locale-paths';
+import { LOCALES } from './locales';
 import { ROUTE } from './routes';
 import { TURNSTILE_ORIGIN } from './turnstile';
 
@@ -17,7 +19,9 @@ export interface SecurityHeadersOptions {
 
 export const ALL_PATHS = '/:path*';
 
-export const TURNSTILE_ROUTES: readonly string[] = [ROUTE.ROOT];
+export const TURNSTILE_ROUTES: readonly string[] = LOCALES.map((locale) =>
+  localePath(ROUTE.ROOT, locale),
+);
 
 const CSP_HEADER = 'Content-Security-Policy';
 

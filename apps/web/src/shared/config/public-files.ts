@@ -6,6 +6,7 @@ export const PUBLIC_FILE = {
   FREESURFER_LICENSE: 'LICENSE-freesurfer.txt',
   ATLAS_DATA_LICENSE: 'LICENSE-atlas-data.txt',
   THEME_INIT: 'theme-init.js',
+  LOCALE_INIT: 'locale-init.js',
 } as const;
 
 export const ATLAS_PREVIEW_SIZE = { width: 880, height: 632 } as const;

@@ -1,17 +1,19 @@
 import type { Metadata } from 'next';
-import { DEFAULT_LOCALE } from '@/shared/config';
+import type { Locale } from '@/shared/config';
 import { i18n } from '@/shared/i18n';
-import { pageMetadata } from '@/shared/lib';
+import { byLocale, pageMetadata } from '@/shared/lib';
 import { LICENSE_DOCUMENT, licenseDocument } from './license-documents';
 import type { LicenseDocumentId } from './license-documents';
 
-const t = i18n.getFixedT(DEFAULT_LOCALE, 'licenses');
-
-const documentMetadata = (id: LicenseDocumentId): Metadata =>
-  pageMetadata({
-    title: t(`documents.${id}.meta.title`),
-    description: t(`documents.${id}.meta.description`),
-    path: licenseDocument(id).route,
+const documentMetadata = (id: LicenseDocumentId): Readonly<Record<Locale, Metadata>> =>
+  byLocale((locale) => {
+    const t = i18n.getFixedT(locale, 'licenses');
+    return pageMetadata({
+      title: t(`documents.${id}.meta.title`),
+      description: t(`documents.${id}.meta.description`),
+      path: licenseDocument(id).route,
+      locale,
+    });
   });
 
 export const freesurferLicenseMetadata = documentMetadata(LICENSE_DOCUMENT.FREESURFER);

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocale } from '@/shared/i18n';
 import { classNames } from '@/shared/lib';
 import { buildNavItems } from '../config/nav-items';
 import type { NavKey } from '../config/nav-items';
@@ -20,10 +21,11 @@ export const NavLinks = ({
   onNavigate,
 }: NavLinksProps): ReactNode => {
   const { t } = useTranslation('header');
+  const locale = useLocale();
 
   return (
     <nav aria-label={t('nav.label')} className={className}>
-      {buildNavItems(isHome).map((item) => {
+      {buildNavItems(isHome, locale).map((item) => {
         const isActive = item.key === activeItem;
         return (
           <a

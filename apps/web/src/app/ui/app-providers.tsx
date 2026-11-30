@@ -5,25 +5,25 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { ScrollToTopButton } from '@/features/scroll-to-top';
-import { useLanguageSync } from '@/features/switch-language';
 import { useThemeSync } from '@/features/switch-theme';
 import { useRecordVisit } from '@/entities/visit';
-import { i18n } from '@/shared/i18n';
+import type { Locale } from '@/shared/config';
+import { i18nFor } from '@/shared/i18n';
 import { createQueryClient } from '../config/query-client';
 
 export interface AppProvidersProps {
   children: ReactNode;
+  locale: Locale;
 }
 
-export const AppProviders = ({ children }: AppProvidersProps): ReactNode => {
+export const AppProviders = ({ children, locale }: AppProvidersProps): ReactNode => {
   useThemeSync();
-  useLanguageSync();
   useRecordVisit();
   const [queryClient] = useState(createQueryClient);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <I18nextProvider i18n={i18n}>
+      <I18nextProvider i18n={i18nFor(locale)}>
         {children}
         <ScrollToTopButton />
       </I18nextProvider>

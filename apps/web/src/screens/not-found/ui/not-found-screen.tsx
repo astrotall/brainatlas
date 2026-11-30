@@ -4,12 +4,14 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SiteFooter } from '@/widgets/site-footer';
 import { SiteHeader } from '@/widgets/site-header';
-import { ROUTE } from '@/shared/config';
+import { localePath, ROUTE } from '@/shared/config';
+import { useLocale } from '@/shared/i18n';
 import { BUTTON_VARIANT, ButtonLink } from '@/shared/ui';
 import { NotFoundRings } from './not-found-rings';
 
 export const NotFoundScreen = (): ReactNode => {
   const { t } = useTranslation('notFound');
+  const locale = useLocale();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -23,7 +25,7 @@ export const NotFoundScreen = (): ReactNode => {
         <h1 className="m-0 text-title-sm font-extrabold tracking-title">{t('title')}</h1>
         <p className="m-0 max-w-intro text-lead-sm text-muted">{t('text')}</p>
         <div className="mt-2 flex flex-wrap justify-center gap-3">
-          <ButtonLink href={ROUTE.ROOT}>{t('home')}</ButtonLink>
+          <ButtonLink href={localePath(ROUTE.ROOT, locale)}>{t('home')}</ButtonLink>
           <ButtonLink href={ROUTE.ATLAS} variant={BUTTON_VARIANT.OUTLINE}>
             {t('atlas')}
           </ButtonLink>

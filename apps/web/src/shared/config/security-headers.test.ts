@@ -87,13 +87,22 @@ const REQUEST_URLS: readonly string[] = [
   '/api/index?__path=reviews',
   '/missing',
   '/missing/deeply/nested.html',
+  '/en/workbook',
+  '/en/licenses/freesurfer',
+  '/english',
   '/README.md',
   '/.env',
   '/%D0%BC%D0%BE%D0%B7%D0%B3',
   '/a%20b?x=%3Cscript%3E',
 ];
 
-const WIDGET_URLS: readonly string[] = ['/', '/?lang=en', '/?utm_source=a#resources'];
+const WIDGET_URLS: readonly string[] = [
+  '/',
+  '/?lang=en',
+  '/?utm_source=a#resources',
+  '/en',
+  '/en?utm_source=a#reviews',
+];
 
 const PLAIN_URLS: readonly string[] = [
   ...new Set([
@@ -299,8 +308,8 @@ describe('content security policy', () => {
 });
 
 describe('turnstile content security policy', () => {
-  it('is limited to the home page that hosts the review form', () => {
-    expect(TURNSTILE_ROUTES).toEqual([ROUTE.ROOT]);
+  it('is limited to the home pages that host the review form', () => {
+    expect(TURNSTILE_ROUTES).toEqual([ROUTE.ROOT, '/en']);
   });
 
   it.each(WIDGET_URLS)('sends %s the extended policy', async (url) => {

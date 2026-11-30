@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ROUTE } from '@/shared/config';
+import { localePath, ROUTE } from '@/shared/config';
+import { useLocale } from '@/shared/i18n';
 import { PageHeading, Section, TextLink } from '@/shared/ui';
 import type { LicenseDocumentSource } from '../config/license-documents';
 import { LICENSE_BLOCK } from '../lib/parse-license-text';
@@ -18,12 +19,13 @@ export const LicenseDocumentContent = ({
   blocks,
 }: LicenseDocumentContentProps): ReactNode => {
   const { t } = useTranslation('licenses');
+  const locale = useLocale();
   const key = `documents.${document.id}` as const;
 
   return (
     <Section>
       <title>{t(`${key}.meta.title`)}</title>
-      <TextLink href={ROUTE.LICENSES} className="self-start text-nav">
+      <TextLink href={localePath(ROUTE.LICENSES, locale)} className="self-start text-nav">
         {t('back')}
       </TextLink>
       <PageHeading title={t(`${key}.title`)} lead={t(`${key}.description`)} />

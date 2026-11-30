@@ -1,68 +1,57 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_LOCALE, LOCALE, STORAGE_KEY } from '@/shared/config';
-import { i18n } from '@/shared/i18n';
-import { useLanguageStore } from '../model/language-store';
-import { useLanguageSync } from '../model/use-language-sync';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LOCALE, STORAGE_KEY } from '@/shared/config';
+import type { Locale } from '@/shared/config';
+import { i18nFor } from '@/shared/i18n';
 import { LanguageSwitch } from './language-switch';
 
-const SyncedSwitch = (): ReactNode => {
-  useLanguageSync();
-  return <LanguageSwitch />;
-};
+const assign = vi.fn();
 
-const renderSwitch = (): void => {
+const renderSwitch = (locale: Locale): void => {
   render(
-    <I18nextProvider i18n={i18n}>
-      <SyncedSwitch />
+    <I18nextProvider i18n={i18nFor(locale)}>
+      <LanguageSwitch />
     </I18nextProvider>,
   );
 };
 
 beforeEach(() => {
-  useLanguageStore.setState({ locale: DEFAULT_LOCALE, hasHydrated: false });
+  vi.stubGlobal('location', { pathname: '/workbook', search: '', hash: '#notes', assign });
 });
 
-afterEach(async () => {
-  await i18n.changeLanguage(DEFAULT_LOCALE);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assign.mockReset();
+  window.localStorage.clear();
 });
 
 describe('LanguageSwitch', () => {
-  it('starts in Russian for a first-time visitor', () => {
-    renderSwitch();
+  it('marks the language of the page it is on', () => {
+    renderSwitch(LOCALE.EN);
 
-    expect(document.documentElement.lang).toBe(LOCALE.RU);
-    expect(screen.getByRole('button', { name: 'Русский' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Русский' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   });
 
-  it('restores English saved under conn_lang by the legacy pages', () => {
-    window.localStorage.setItem(STORAGE_KEY.LANGUAGE, LOCALE.EN);
-
-    renderSwitch();
-
-    expect(document.documentElement.lang).toBe(LOCALE.EN);
-    expect(i18n.language).toBe(LOCALE.EN);
-    expect(screen.getByRole('group', { name: 'Language' })).toBeInTheDocument();
-  });
-
-  it('switches the language and stores it as a plain string', async () => {
-    renderSwitch();
+  it('opens the same page in the other language and remembers the choice', async () => {
+    renderSwitch(LOCALE.RU);
 
     await userEvent.click(screen.getByRole('button', { name: 'English' }));
 
+    expect(assign).toHaveBeenCalledWith('/en/workbook#notes');
     expect(window.localStorage.getItem(STORAGE_KEY.LANGUAGE)).toBe(LOCALE.EN);
-    expect(document.documentElement.lang).toBe(LOCALE.EN);
-    expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it.each(['de', 'EN', '', 'en-GB'])('falls back to Russian for the stored value %j', (value) => {
-    window.localStorage.setItem(STORAGE_KEY.LANGUAGE, value);
+  it('does nothing when the current language is pressed again', async () => {
+    renderSwitch(LOCALE.RU);
 
-    renderSwitch();
+    await userEvent.click(screen.getByRole('button', { name: 'Русский' }));
 
-    expect(document.documentElement.lang).toBe(LOCALE.RU);
+    expect(assign).not.toHaveBeenCalled();
   });
 });
