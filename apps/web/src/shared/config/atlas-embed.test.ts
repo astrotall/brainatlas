@@ -48,4 +48,9 @@ describe('atlas embed mode', () => {
     expect(atlas).toContain('id="loader"');
     expect(ruleFor('#loader', 'display:none!important')).toBe(true);
   });
+
+  it('draws the embedded atlas at most 30 times a second and the full atlas at full rate', () => {
+    expect(atlas).toContain('const EMBED_FRAME_MS = 1000 / 30 - 1;');
+    expect(atlas).toContain('if (embedMode && ts - lastDraw < EMBED_FRAME_MS) return;');
+  });
 });

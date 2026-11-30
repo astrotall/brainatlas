@@ -2235,7 +2235,9 @@ const BRAIN = (function () {
       window.addEventListener('orientationchange', () => setTimeout(resize, 220));
       resize();
 
-      let prev = 0, visible = true;
+      let prev = 0, visible = true, lastDraw = -Infinity;
+      /* на главной атлас маленький и вращается медленно: 30 кадров в секунду хватает, а нагрузка вдвое меньше */
+      const EMBED_FRAME_MS = 1000 / 30 - 1;
       document.addEventListener('visibilitychange', () => { visible = !document.hidden; });
       if ('IntersectionObserver' in window) {
         new IntersectionObserver(es => { onScreen = es[0].isIntersecting; }, { threshold: 0.02 }).observe(cv);
@@ -2243,6 +2245,8 @@ const BRAIN = (function () {
       const loop = (ts) => {
         requestAnimationFrame(loop);
         if (!visible || !onScreen) { prev = ts / 1000; return; }
+        if (embedMode && ts - lastDraw < EMBED_FRAME_MS) return;
+        lastDraw = ts;
         const t = ts / 1000, dt = Math.min(0.05, t - prev); prev = t;
         nowT = t; idle += dt;
         if (camTo) {
