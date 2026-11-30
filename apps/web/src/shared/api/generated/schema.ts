@@ -83,9 +83,9 @@ export interface components {
             lang: components["schemas"]["Language"];
             /**
              * Name
-             * @description Optional author name, shown as written in both languages, never translated. Normalized like text, then every run of whitespace becomes one space; counted in code points after that. Omitted, null, or empty after normalization means no name. Links are rejected.
+             * @description Required author name, shown as written in both languages, never translated. Normalized like text, then every run of whitespace becomes one space; counted in code points after that. Omitted, null, or empty after normalization is rejected with reason required. Links are rejected.
              */
-            name?: string | null;
+            name: string;
             /** Rating */
             rating: number;
             /**
@@ -125,7 +125,7 @@ export interface components {
          * FieldReason
          * @enum {string}
          */
-        FieldReason: "missing" | "invalid" | "too_short" | "too_long" | "links_not_allowed" | "unknown_field";
+        FieldReason: "missing" | "invalid" | "too_short" | "too_long" | "links_not_allowed" | "unknown_field" | "required";
         /** HealthResponse */
         HealthResponse: {
             status: components["schemas"]["ServiceStatus"];

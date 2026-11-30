@@ -19,7 +19,7 @@ const contractSchema = z.object({
         properties: z.object({
           rating: z.object({ minimum: z.number(), maximum: z.number() }),
           text: z.object({ minLength: z.number(), maxLength: z.number() }),
-          name: z.object({ anyOf: z.array(z.object({ maxLength: z.number().optional() })) }),
+          name: z.object({ maxLength: z.number() }),
         }),
       }),
     }),
@@ -36,6 +36,6 @@ describe('review limits', () => {
       text.minLength,
       text.maxLength,
     ]);
-    expect(name.anyOf.map((option) => option.maxLength)).toContain(REVIEW_NAME_MAX_LENGTH);
+    expect(REVIEW_NAME_MAX_LENGTH).toBe(name.maxLength);
   });
 });

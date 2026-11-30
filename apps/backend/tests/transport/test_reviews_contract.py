@@ -14,8 +14,9 @@ NO_BREAK_SPACE = chr(0x00A0)
 ZERO_WIDTH_SPACE = chr(0x200B)
 ZERO_WIDTH_JOINER = chr(0x200D)
 RIGHT_TO_LEFT_OVERRIDE = chr(0x202E)
+BYTE_ORDER_MARK = chr(0xFEFF)
 LONE_SURROGATE = chr(0xD800)
-VALID = {"rating": 5, "text": "A clear course.", "lang": "en", "turnstileToken": "token"}
+VALID = {"rating": 5, "text": "A clear course.", "lang": "en", "turnstileToken": "token", "name": "Anna"}
 
 
 def submit(client: TestClient, **changes: object) -> list[tuple[str, str]]:
@@ -90,7 +91,7 @@ def test_rejects_a_bad_token_shape(client: TestClient, token: object, reason: st
     assert submit(client, turnstileToken=token) == [("turnstileToken", reason)]
 
 
-@pytest.mark.parametrize("missing", sorted(VALID))
+@pytest.mark.parametrize("missing", sorted(set(VALID) - {"name"}))
 def test_reports_each_missing_field(client: TestClient, missing: str) -> None:
     body = {key: value for key, value in VALID.items() if key != missing}
 
@@ -278,35 +279,69 @@ def test_accepts_a_name_inside_the_limit_and_stores_it_normalized(
     assert review.name == stored
 
 
-@pytest.mark.parametrize(
-    "name",
-    [None, "", "   ", NO_BREAK_SPACE, ZERO_WIDTH_SPACE, "\t\n", ZERO_WIDTH_JOINER, RIGHT_TO_LEFT_OVERRIDE],
-)
-def test_a_missing_null_or_blank_name_is_no_name(
-    client: TestClient, harness: Harness, name: str | None
-) -> None:
-    assert_accepted_by_validation(client, name=name)
+BLANK_NAMES = [
+    None,
+    "",
+    "   ",
+    NO_BREAK_SPACE,
+    ZERO_WIDTH_SPACE,
+    f" {ZERO_WIDTH_SPACE} ",
+    "\t\n",
+    ZERO_WIDTH_JOINER,
+    RIGHT_TO_LEFT_OVERRIDE,
+    BYTE_ORDER_MARK,
+    LONE_SURROGATE,
+]
 
-    [review] = harness.store.reviews.values()
-    assert review.name is None
+
+def without_name() -> dict[str, object]:
+    return {key: value for key, value in VALID.items() if key != "name"}
 
 
-@pytest.mark.parametrize(("name", "stored"), [(LONE_SURROGATE, None), (f"An{LONE_SURROGATE}na", "Anna")])
-def test_a_lone_surrogate_in_a_name_is_removed_never_a_500(
-    client: TestClient, harness: Harness, name: str, stored: str | None
-) -> None:
-    response = client.post(URL, content=json.dumps({**VALID, "name": name}), headers=JSON_HEADERS)
+def post_raw(client: TestClient, body: dict[str, object]) -> list[tuple[str, str]]:
+    response = client.post(URL, content=json.dumps(body), headers=JSON_HEADERS)
+    assert_documented(response, URL, "post")
+    return field_reasons(response)
+
+
+def test_an_omitted_name_is_required(client: TestClient, harness: Harness) -> None:
+    assert field_reasons(client.post(URL, json=without_name())) == [("name", "required")]
+    assert harness.store.reviews == {}
+
+
+@pytest.mark.parametrize("name", BLANK_NAMES)
+def test_a_null_or_blank_name_is_required(client: TestClient, harness: Harness, name: str | None) -> None:
+    assert post_raw(client, {**VALID, "name": name}) == [("name", "required")]
+    assert harness.store.reviews == {}
+
+
+def test_a_lone_surrogate_inside_a_name_is_removed_never_a_500(client: TestClient, harness: Harness) -> None:
+    response = client.post(
+        URL, content=json.dumps({**VALID, "name": f"An{LONE_SURROGATE}na"}), headers=JSON_HEADERS
+    )
 
     assert response.status_code == HTTPStatus.ACCEPTED, response.text
     [review] = harness.store.reviews.values()
-    assert review.name == stored
+    assert review.name == "Anna"
 
 
-def test_a_review_without_the_name_field_has_no_name(client: TestClient, harness: Harness) -> None:
-    assert_accepted_by_validation(client)
+@pytest.mark.parametrize(
+    ("name", "reason"), [*((name, "required") for name in BLANK_NAMES), ("x" * 51, "too_long")]
+)
+def test_a_blank_or_long_name_is_reported_together_with_a_bad_rating_and_text(
+    client: TestClient, name: str | None, reason: str
+) -> None:
+    assert post_raw(client, {**VALID, "rating": 0, "text": "short", "name": name}) == [
+        ("rating", "invalid"),
+        ("text", "too_short"),
+        ("name", reason),
+    ]
 
-    [review] = harness.store.reviews.values()
-    assert review.name is None
+
+def test_an_omitted_name_is_reported_together_with_a_bad_text(client: TestClient) -> None:
+    body = {**without_name(), "text": "short"}
+
+    assert field_reasons(client.post(URL, json=body)) == [("text", "too_short"), ("name", "required")]
 
 
 @pytest.mark.parametrize(
@@ -370,3 +405,19 @@ def test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a
 
     [review] = harness.store.reviews.values()
     assert review.name == f"x{COMBINING_ACUTE * 4}"
+
+
+def test_an_empty_body_reports_every_missing_field_and_the_required_name_last(client: TestClient) -> None:
+    assert field_reasons(client.post(URL, json={})) == [
+        ("rating", "missing"),
+        ("text", "missing"),
+        ("lang", "missing"),
+        ("turnstileToken", "missing"),
+        ("name", "required"),
+    ]
+
+
+def test_a_flood_of_unknown_fields_never_hides_the_required_name(client: TestClient) -> None:
+    body = {**without_name(), **{f"extra{index}": 1 for index in range(25)}}
+
+    assert field_reasons(client.post(URL, json=body))[0] == ("name", "required")

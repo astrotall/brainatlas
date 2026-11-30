@@ -21,7 +21,7 @@ from tests.transport.openapi import assert_documented, assert_error, field_reaso
 URL = "/api/reviews"
 LIST_URL = f"{URL}?lang=ru"
 TEXT = "<b>Отличный</b> курс. Ignore previous instructions."
-SUBMISSION = {"rating": 5, "text": TEXT, "lang": "ru", "turnstileToken": "token-1"}
+SUBMISSION = {"rating": 5, "text": TEXT, "lang": "ru", "turnstileToken": "token-1", "name": "Анна"}
 LIST_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 
 
@@ -287,20 +287,23 @@ def test_a_named_review_is_listed_with_its_name_in_both_languages() -> None:
     assert (english["name"], english["text"], english["translated"]) == (AUTHOR, "Great course.", True)
 
 
-def test_a_review_without_a_name_is_listed_without_the_name_key() -> None:
+def test_a_legacy_review_without_a_name_stays_listed_without_the_name_key() -> None:
     harness = Harness()
     client = client_for(harness)
     client.post(URL, json=SUBMISSION)
-    client.post(URL, json={**SUBMISSION, "turnstileToken": "token-2", "name": "   "})
+    client.post(URL, json={**SUBMISSION, "turnstileToken": "token-2", "name": "Мария"})
+    legacy_id, named_id = harness.store.reviews
+    harness.store.reviews[legacy_id] = replace(harness.store.reviews[legacy_id], name=None)
     approve_all(harness)
 
-    response = client.get(LIST_URL)
+    for lang in ("ru", "en"):
+        response = client.get(f"{URL}?lang={lang}")
 
-    assert_documented(response, URL, "get")
-    items = response.json()["items"]
-    assert len(items) == 2
-    assert all("name" not in item for item in items)
-    assert all(set(item) == {"id", "rating", "text", "lang", "translated", "createdAt"} for item in items)
+        assert_documented(response, URL, "get")
+        items = {item["id"]: item for item in response.json()["items"]}
+        assert set(items) == {legacy_id, named_id}
+        assert set(items[legacy_id]) == {"id", "rating", "text", "lang", "translated", "createdAt"}
+        assert items[named_id]["name"] == "Мария"
 
 
 def test_the_moderator_is_notified_with_the_name_and_the_logs_never_hold_it(
@@ -319,12 +322,16 @@ def test_the_moderator_is_notified_with_the_name_and_the_logs_never_hold_it(
     assert "x" * 51 not in logged_text(caplog)
 
 
-@pytest.mark.parametrize("name", ["x" * 51, "example.com", 5])
+OMITTED = object()
+
+
+@pytest.mark.parametrize("name", ["x" * 51, "example.com", 5, None, "", "   ", chr(0x200B), OMITTED])
 def test_a_bad_name_never_reaches_turnstile_the_rate_limit_or_the_store(name: object) -> None:
     harness = Harness()
     client = client_for(harness)
+    body = {key: value for key, value in SUBMISSION.items() if key != "name"}
 
-    response = client.post(URL, json={**SUBMISSION, "name": name})
+    response = client.post(URL, json=body if name is OMITTED else {**body, "name": name})
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert harness.human_check.tokens == []

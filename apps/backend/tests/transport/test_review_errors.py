@@ -17,7 +17,13 @@ from neuroctivity.transport import reviews, telegram
 from tests.fakes import CLIENT_ADDRESS, Harness
 from tests.transport.openapi import field_reasons
 
-SUBMISSION = {"rating": 5, "text": "A clear and careful course.", "lang": "en", "turnstileToken": "t"}
+SUBMISSION = {
+    "rating": 5,
+    "text": "A clear and careful course.",
+    "lang": "en",
+    "turnstileToken": "t",
+    "name": "Anna",
+}
 
 
 class RuleBreakingSubmit(SubmitReview):
@@ -35,6 +41,7 @@ class RuleBreakingSubmit(SubmitReview):
         (ReviewRuleError(ReviewField.TEXT, RuleViolation.LINKS_NOT_ALLOWED), ("text", "links_not_allowed")),
         (ReviewRuleError(ReviewField.RATING, RuleViolation.INVALID), ("rating", "invalid")),
         (ReviewRuleError(ReviewField.TEXT, RuleViolation.TOO_LONG), ("text", "too_long")),
+        (ReviewRuleError(ReviewField.NAME, RuleViolation.REQUIRED), ("name", "required")),
     ],
 )
 def test_a_domain_rule_that_fires_after_the_schema_is_still_a_422(

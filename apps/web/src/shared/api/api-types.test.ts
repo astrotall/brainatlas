@@ -13,7 +13,7 @@ describe('generated API types', () => {
       text: string;
       lang: 'ru' | 'en';
       turnstileToken: string;
-      name?: string | null;
+      name: string;
     }>();
     expectTypeOf<CreatedBody>().toEqualTypeOf<{ status: 'pending' }>();
   });
@@ -47,7 +47,13 @@ describe('generated API types', () => {
       | 'internal'
     >();
     expectTypeOf<ApiSchemas['FieldReason']>().toEqualTypeOf<
-      'missing' | 'invalid' | 'too_short' | 'too_long' | 'links_not_allowed' | 'unknown_field'
+      | 'missing'
+      | 'invalid'
+      | 'too_short'
+      | 'too_long'
+      | 'links_not_allowed'
+      | 'unknown_field'
+      | 'required'
     >();
     expectTypeOf<ApiSchemas['ErrorDetail']['fields']>().toEqualTypeOf<
       ApiSchemas['FieldError'][] | undefined
