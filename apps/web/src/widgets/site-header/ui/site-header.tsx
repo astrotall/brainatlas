@@ -5,10 +5,11 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitch } from '@/features/switch-language';
 import { ThemeToggle } from '@/features/switch-theme';
-import { classNames } from '@/shared/lib';
+import { classNames, useIsScrolledPast } from '@/shared/lib';
 import { Button, BUTTON_SIZE, BUTTON_VARIANT, Icon, ICON, Logo } from '@/shared/ui';
-import { homeHref } from '../config/nav-items';
+import { HEADER_FLOAT_OFFSET_PX, homeHref } from '../config/nav-items';
 import type { NavKey } from '../config/nav-items';
+import { MobileMenu } from './mobile-menu';
 import { NavLinks } from './nav-links';
 
 export interface SiteHeaderProps {
@@ -22,6 +23,7 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
   const { t } = useTranslation(['header', 'common']);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuId = useId();
+  const isFloating = useIsScrolledPast(HEADER_FLOAT_OFFSET_PX);
 
   useEffect(() => {
     if (!isMenuOpen) {
@@ -54,48 +56,46 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
         <NavLinks
           isHome={isHome}
           activeItem={activeItem}
-          className="hidden gap-8 md:flex"
+          className={classNames(
+            'hidden gap-8 md:flex',
+            isFloating &&
+              'fixed inset-x-0 top-3 mx-auto w-fit animate-float-in rounded-full border border-line bg-page px-7 shadow-lg motion-reduce:animate-none',
+          )}
           linkClassName="text-nav"
         />
         <div className="hidden items-center gap-2 md:flex">
           <LanguageSwitch />
           <ThemeToggle />
         </div>
-        <Button
-          variant={BUTTON_VARIANT.OUTLINE}
-          size={BUTTON_SIZE.ICON}
-          aria-expanded={isMenuOpen}
-          aria-controls={menuId}
-          aria-label={isMenuOpen ? t('header:menu.close') : t('header:menu.open')}
-          onClick={() => {
-            setIsMenuOpen((isOpen) => !isOpen);
-          }}
-          className="md:hidden"
+        <div
+          className={classNames(
+            'md:hidden',
+            isFloating &&
+              'fixed top-3 right-5 animate-float-in rounded-full bg-page shadow-lg motion-reduce:animate-none',
+          )}
         >
-          <Icon name={isMenuOpen ? ICON.CROSS : ICON.MENU} className="h-5 w-5" />
-        </Button>
-      </div>
-      <div
-        id={menuId}
-        aria-hidden={!isMenuOpen}
-        inert={!isMenuOpen}
-        className={classNames(
-          'absolute inset-x-0 top-full flex flex-col gap-4 border-b border-line bg-page px-5 pb-5 transition-[opacity,translate,visibility] duration-200 ease-out motion-reduce:transition-none md:hidden',
-          isMenuOpen ? 'visible translate-y-0 opacity-100' : 'invisible -translate-y-2 opacity-0',
-        )}
-      >
-        <NavLinks
-          isHome={isHome}
-          activeItem={activeItem}
-          className="flex flex-col"
-          linkClassName="border-b border-line text-lead"
-          onNavigate={closeMenu}
-        />
-        <div className="flex items-center gap-2">
-          <LanguageSwitch />
-          <ThemeToggle />
+          <Button
+            variant={BUTTON_VARIANT.OUTLINE}
+            size={BUTTON_SIZE.ICON}
+            aria-expanded={isMenuOpen}
+            aria-controls={menuId}
+            aria-label={isMenuOpen ? t('header:menu.close') : t('header:menu.open')}
+            onClick={() => {
+              setIsMenuOpen((isOpen) => !isOpen);
+            }}
+          >
+            <Icon name={isMenuOpen ? ICON.CROSS : ICON.MENU} className="h-5 w-5" />
+          </Button>
         </div>
       </div>
+      <MobileMenu
+        id={menuId}
+        isOpen={isMenuOpen}
+        isFloating={isFloating}
+        isHome={isHome}
+        activeItem={activeItem}
+        onNavigate={closeMenu}
+      />
     </header>
   );
 };

@@ -65,6 +65,14 @@
   --color-flag-navy: #012169;
   --color-flag-crimson: #c8102e;
   --aspect-atlas: 880 / 632;
+  --animate-float-in: float-in 200ms ease-out;
+
+  @keyframes float-in {
+    from {
+      opacity: 0;
+      translate: 0 -0.5rem;
+    }
+  }
 
   --text-giant: 7.5rem;
   --text-giant--line-height: 1;

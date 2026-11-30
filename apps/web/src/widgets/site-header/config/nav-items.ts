@@ -38,3 +38,5 @@ export const buildNavItems = (isHome: boolean): NavItem[] =>
 
 export const homeHref = (isHome: boolean): string =>
   isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT;
+
+export const HEADER_FLOAT_OFFSET_PX = 80;

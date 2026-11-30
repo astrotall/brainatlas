@@ -1,10 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_LOCALE, SECTION_ID, toSectionAnchor } from '@/shared/config';
 import { i18n } from '@/shared/i18n';
-import { NAV_KEY } from '../config/nav-items';
+import { HEADER_FLOAT_OFFSET_PX, NAV_KEY } from '../config/nav-items';
 import { SiteHeader } from './site-header';
 
 const t = i18n.getFixedT(DEFAULT_LOCALE, 'header');
@@ -93,5 +93,54 @@ describe('SiteHeader menu', () => {
     await openMenu();
     await userEvent.click(menuButton());
     expectClosed(menu);
+  });
+});
+
+const scrollPageTo = (y: number): void => {
+  act(() => {
+    Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+    fireEvent.scroll(window);
+  });
+};
+
+const desktopNav = (): HTMLElement => {
+  const [nav] = screen.getAllByRole('navigation');
+  if (nav === undefined) {
+    throw new Error('header navigation is not rendered');
+  }
+  return nav;
+};
+
+describe('SiteHeader while scrolling', () => {
+  afterEach(() => {
+    scrollPageTo(0);
+  });
+
+  it('keeps the sections and the menu button in the header at the top of the page', () => {
+    renderHeader();
+    scrollPageTo(HEADER_FLOAT_OFFSET_PX);
+
+    expect(desktopNav()).not.toHaveClass('fixed');
+    expect(menuButton().parentElement).not.toHaveClass('fixed');
+  });
+
+  it('pins the sections and the menu button once the header has scrolled away', () => {
+    renderHeader();
+    scrollPageTo(HEADER_FLOAT_OFFSET_PX + 1);
+
+    expect(desktopNav()).toHaveClass('fixed');
+    expect(within(desktopNav()).getAllByRole('link')).toHaveLength(Object.values(NAV_KEY).length);
+    expect(menuButton().parentElement).toHaveClass('fixed');
+  });
+
+  it('opens the menu under the pinned button and unpins it back at the top', async () => {
+    renderHeader();
+    scrollPageTo(HEADER_FLOAT_OFFSET_PX + 1);
+    const menu = await openMenu();
+
+    expect(menu).toHaveClass('fixed');
+    scrollPageTo(0);
+    expect(menu).not.toHaveClass('fixed');
+    expect(desktopNav()).not.toHaveClass('fixed');
   });
 });
