@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -261,7 +262,7 @@ def test_the_moderation_reads_and_writes_cost_what_the_budget_says() -> None:
 
     assert runner.take() == [
         ("read_hash", 2),
-        ("reject_review", 10),
+        ("reject_review", 11),
         ("list_pending", 5),
         ("remember_prompt", 3),
         ("read_hash", 2),
@@ -299,6 +300,42 @@ def test_the_legacy_acquire_cost_ten_to_thirteen() -> None:
         costs.extend(cost for _, cost in runner.take())
 
     assert costs == [13, 10, 12]
+
+
+NAME = "Анна Мария"
+
+
+def named(number: int) -> StoredReview:
+    return replace(pending(number), name=NAME)
+
+
+def test_a_name_costs_no_command_on_submit_approve_list_or_rebuild() -> None:
+    runner = CountingRedisRunner()
+    store = store_for(runner)
+    for number in (1, 2):
+        asyncio.run(store.add_pending(named(number)))
+    asyncio.run(store.add_pending(pending(3)))
+    assert [cost for _, cost in runner.take()] == [4, 4, 4]
+
+    for number in (1, 2, 3):
+        asyncio.run(store.approve(UUID(int=number), Language.EN, "Good course."))
+    assert [cost for _, cost in runner.take()] == [8, 8, 8]
+
+    assert list_cost(runner) == 2
+    runner.redis.delete(KEYS.published())
+    assert list_cost(runner) == 3 + 4 + 1
+    assert [review.name for review in asyncio.run(store.list_approved(50))] == [None, NAME, NAME]
+
+
+def test_a_reject_of_a_named_review_costs_eleven() -> None:
+    runner = CountingRedisRunner()
+    store = store_for(runner)
+    asyncio.run(store.add_pending(named(1)))
+    runner.take()
+
+    asyncio.run(store.reject(UUID(int=1)))
+
+    assert runner.take() == [("reject_review", 11)]
 
 
 def test_a_typical_submit_costs_thirteen() -> None:

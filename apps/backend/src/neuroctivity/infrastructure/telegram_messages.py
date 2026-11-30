@@ -19,6 +19,7 @@ EMPTY_STAR = "☆"
 TIME_FORMAT = "%d.%m.%Y %H:%M UTC"
 APPROVE_LABEL = "✅ Одобрить"
 REJECT_LABEL = "❌ Отклонить"
+NO_NAME = "не указано"
 
 LANGUAGE_NAMES: Mapping[Language, str] = {Language.RU: "русский", Language.EN: "английский"}
 
@@ -51,6 +52,7 @@ NOTICES: Mapping[Notice, str] = {
         "«Одобрить» — бот попросит перевод; ответьте на его сообщение текстом перевода, "
         "и отзыв будет опубликован на обоих языках.\n"
         "«Отклонить» — отзыв не будет опубликован, его текст удаляется.\n"
+        "Имя автора публикуется как есть, без перевода.\n"
         "/pending — заново показать отзывы, ожидающие модерации."
     ),
     Notice.TEMPORARY_ERROR: "Временная ошибка. Попробуйте ещё раз через минуту.",
@@ -67,6 +69,7 @@ def card_text(review: StoredReview) -> str:
     header = (
         f"Отзыв на модерации · {short_id(review.id)}\n"
         f"Оценка: {stars} ({review.rating}/{MAX_RATING})\n"
+        f"Имя: {review.name or NO_NAME}\n"
         f"Язык: {LANGUAGE_NAMES[review.lang]}\n"
         f"Получен: {received}"
     )

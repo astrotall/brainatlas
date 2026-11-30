@@ -13,6 +13,7 @@ MAX_RATING = 5
 MIN_TEXT_LENGTH = 10
 MAX_TEXT_LENGTH = 1000
 MIN_TRANSLATION_LENGTH = 2
+MAX_NAME_LENGTH = 50
 REVIEW_PAGE_SIZE = 50
 
 ZERO_WIDTH_JOINER = chr(0x200D)
@@ -43,6 +44,7 @@ class ReviewStatus(StrEnum):
 class ReviewField(StrEnum):
     RATING = "rating"
     TEXT = "text"
+    NAME = "name"
 
 
 class RuleViolation(StrEnum):
@@ -111,6 +113,21 @@ def validated_text(raw: str, min_length: int = MIN_TEXT_LENGTH) -> str:
     return text
 
 
+def normalize_author_name(name: str) -> str:
+    return " ".join(normalize_review_text(name).split())
+
+
+def validated_name(raw: str | None) -> str | None:
+    name = normalize_author_name(raw) if raw is not None else ""
+    if not name:
+        return None
+    if len(name) > MAX_NAME_LENGTH:
+        raise ReviewRuleError(ReviewField.NAME, RuleViolation.TOO_LONG)
+    if contains_link(name):
+        raise ReviewRuleError(ReviewField.NAME, RuleViolation.LINKS_NOT_ALLOWED)
+    return name
+
+
 def validated_translation(raw: str) -> str:
     return validated_text(raw, MIN_TRANSLATION_LENGTH)
 
@@ -138,6 +155,7 @@ class ReviewSubmission:
     rating: int
     text: str
     lang: Language
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +167,7 @@ class StoredReview:
     status: ReviewStatus
     created_at: datetime
     translations: Mapping[Language, str] = field(default_factory=dict)
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +178,7 @@ class PublishedReview:
     lang: Language
     translated: bool
     created_at: datetime
+    name: str | None = None
 
 
 def new_pending_review(submission: ReviewSubmission, review_id: UUID, created_at: datetime) -> StoredReview:
@@ -169,6 +189,7 @@ def new_pending_review(submission: ReviewSubmission, review_id: UUID, created_at
         lang=submission.lang,
         status=ReviewStatus.PENDING,
         created_at=created_at,
+        name=validated_name(submission.name),
     )
 
 
@@ -183,4 +204,5 @@ def publish(review: StoredReview, lang: Language) -> PublishedReview | None:
         lang=lang if translation else review.lang,
         translated=bool(translation),
         created_at=review.created_at,
+        name=review.name,
     )

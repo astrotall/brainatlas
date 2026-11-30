@@ -311,3 +311,33 @@ def test_moderation_writes_ids_and_events_never_the_text_the_translation_or_the_
     assert events(output) == ["review_approved", "telegram_update_ignored"]
     assert review_id in output
     assert_private(output, REVIEW_TEXT, TRANSLATION, SECRET)
+
+
+AUTHOR_NAME = "Секретная Анна Private"
+
+
+def test_a_damaged_name_is_logged_without_the_name(capsys: pytest.CaptureFixture[str]) -> None:
+    secret = f"{AUTHOR_NAME} {'x' * 50}"
+    runner = FakeRedisRunner()
+    keys = RedisKeys("dev")
+    runner.redis.hset(
+        keys.review(UUID(int=1)),
+        mapping={
+            "rating": "5",
+            "text": REVIEW_TEXT,
+            "lang": "ru",
+            "status": "pending",
+            "created_at": "1",
+            "name": secret,
+        },
+    )
+    runner.redis.zadd(keys.index(ReviewStatus.PENDING), {str(UUID(int=1)): 1})
+    configure_logging("debug")
+
+    page = asyncio.run(RedisReviewStore(runner, keys, 60).list_pending(10))
+    assert parse_published([with_value(8, secret)]) == []
+
+    output = written(capsys)
+    assert page.reviews == []
+    assert set(events(output)) == {"review_record_skipped"}
+    assert_private(output, secret, AUTHOR_NAME, "Секрет")

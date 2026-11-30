@@ -1,3 +1,5 @@
+import random
+import unicodedata
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -5,6 +7,9 @@ from uuid import UUID
 import pytest
 
 from neuroctivity.domain.review import (
+    COMBINING_CATEGORIES,
+    MAX_COMBINING_RUN,
+    MAX_NAME_LENGTH,
     Language,
     ReviewField,
     ReviewRuleError,
@@ -14,9 +19,11 @@ from neuroctivity.domain.review import (
     StoredReview,
     is_untranslated,
     new_pending_review,
+    normalize_author_name,
     normalize_review_text,
     other_language,
     publish,
+    validated_name,
     validated_rating,
     validated_text,
     validated_translation,
@@ -266,3 +273,215 @@ def test_a_translation_equal_to_the_original_after_normalization_and_case_is_unt
 )
 def test_a_different_text_or_one_without_letters_is_not_untranslated(translation: str, original: str) -> None:
     assert not is_untranslated(translation, original)
+
+
+LEFT_TO_RIGHT_MARK = chr(0x200E)
+RIGHT_TO_LEFT_MARK = chr(0x200F)
+FIRST_STRONG_ISOLATE = chr(0x2068)
+POP_DIRECTIONAL_ISOLATE = chr(0x2069)
+ARABIC_LETTER_MARK = chr(0x061C)
+NARROW_NO_BREAK_SPACE = chr(0x202F)
+NEXT_LINE = chr(0x85)
+VARIATION_SELECTOR = chr(0xFE0F)
+SCIENTIST = f"👩{ZERO_WIDTH_JOINER}🔬"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "",
+        "   ",
+        NO_BREAK_SPACE,
+        NARROW_NO_BREAK_SPACE,
+        IDEOGRAPHIC_SPACE,
+        ZERO_WIDTH_SPACE,
+        ZERO_WIDTH_JOINER,
+        BYTE_ORDER_MARK,
+        RIGHT_TO_LEFT_OVERRIDE,
+        LONE_SURROGATE,
+        "\t\n\r\v\f",
+        f"{LINE_SEPARATOR}{NEXT_LINE}\x00",
+        f"{ZERO_WIDTH_SPACE} {SOFT_HYPHEN} {PRIVATE_USE}",
+    ],
+)
+def test_a_name_that_is_blank_after_normalization_is_no_name(raw: str | None) -> None:
+    assert validated_name(raw) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"),
+    [
+        (" Анна ", "Анна"),
+        ("Anna\nMaria", "Anna Maria"),
+        ("Anna\r\nMaria", "Anna Maria"),
+        (f"Anna{LINE_SEPARATOR}Maria", "Anna Maria"),
+        (f"Anna{NEXT_LINE}Maria", "Anna Maria"),
+        ("Anna\tMaria", "Anna Maria"),
+        ("Anna  \n\n  Maria", "Anna Maria"),
+        (f"Anna{NO_BREAK_SPACE}Maria", "Anna Maria"),
+        (f"Anna{NARROW_NO_BREAK_SPACE}{IDEOGRAPHIC_SPACE}Maria", "Anna Maria"),
+        (f"An{ZERO_WIDTH_SPACE}na", "Anna"),
+        (f"{RIGHT_TO_LEFT_OVERRIDE}anna", "anna"),
+        (f"{LEFT_TO_RIGHT_MARK}a{RIGHT_TO_LEFT_MARK}b{ARABIC_LETTER_MARK}c", "abc"),
+        (f"{FIRST_STRONG_ISOLATE}anna{POP_DIRECTIONAL_ISOLATE}", "anna"),
+        ("nul\x00name", "nulname"),
+        (f"a{LONE_SURROGATE}", "a"),
+        (f"e{COMBINING_ACUTE}", "é"),
+        (f"x{COMBINING_ACUTE * 10}", f"x{COMBINING_ACUTE * 4}"),
+        (SCIENTIST, SCIENTIST),
+        (f"a{ZERO_WIDTH_JOINER} b", "a b"),
+        (f"❤{VARIATION_SELECTOR}", f"❤{VARIATION_SELECTOR}"),
+        ("דוד", "דוד"),
+        ("محمد", "محمد"),
+        ("Anna אבי", "Anna אבי"),
+        ("a|b:c", "a|b:c"),
+        ("36:00000000-0000-0000-0000-000000000001|", "36:00000000-0000-0000-0000-000000000001|"),
+        ("J.R.R. Tolkien", "J.R.R. Tolkien"),
+        ("г.Москва", "г.Москва"),
+        ("<b>Anna</b>", "<b>Anna</b>"),
+        ("x" * MAX_NAME_LENGTH, "x" * MAX_NAME_LENGTH),
+        ("🧠" * MAX_NAME_LENGTH, "🧠" * MAX_NAME_LENGTH),
+        (f"  {'ж' * MAX_NAME_LENGTH}\n ", "ж" * MAX_NAME_LENGTH),
+        (f"{'x' * MAX_NAME_LENGTH}{ZERO_WIDTH_SPACE * 20}", "x" * MAX_NAME_LENGTH),
+    ],
+)
+def test_a_name_is_normalized_to_one_visible_line(raw: str, name: str) -> None:
+    assert validated_name(raw) == name
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "x" * (MAX_NAME_LENGTH + 1),
+        "🧠" * (MAX_NAME_LENGTH + 1),
+        f"{'x' * 25} {'x' * 25}",
+        SCIENTIST * 17,
+        f"{'e' * MAX_NAME_LENGTH}{COMBINING_ACUTE}{COMBINING_ACUTE}",
+    ],
+)
+def test_a_name_longer_than_the_limit_in_code_points_is_too_long(raw: str) -> None:
+    with pytest.raises(ReviewRuleError) as raised:
+        validated_name(raw)
+
+    assert (raised.value.field, raised.value.violation) == (ReviewField.NAME, RuleViolation.TOO_LONG)
+
+
+@pytest.mark.parametrize("raw", ["site.com", "Anna from t.me/anna", "www.anna", "https://x", "anna@mail.ru"])
+def test_a_name_with_a_link_is_refused(raw: str) -> None:
+    with pytest.raises(ReviewRuleError) as raised:
+        validated_name(raw)
+
+    assert (raised.value.field, raised.value.violation) == (
+        ReviewField.NAME,
+        RuleViolation.LINKS_NOT_ALLOWED,
+    )
+
+
+def test_the_name_normalization_is_idempotent() -> None:
+    once = normalize_author_name(f" {ZERO_WIDTH_SPACE}e{COMBINING_ACUTE}\r\n{NO_BREAK_SPACE}x{TAG_LETTER_A} ")
+
+    assert normalize_author_name(once) == once == "é x"
+
+
+def test_a_pending_review_keeps_the_validated_name_or_none() -> None:
+    named = ReviewSubmission(rating=5, text="A clear course.", lang=Language.EN, name="  Anna\nMaria ")
+    anonymous = ReviewSubmission(rating=5, text="A clear course.", lang=Language.EN)
+
+    assert new_pending_review(named, REVIEW_ID, T0).name == "Anna Maria"
+    assert new_pending_review(anonymous, REVIEW_ID, T0).name is None
+
+
+def test_a_pending_review_with_a_bad_name_is_refused_on_the_name() -> None:
+    submission = ReviewSubmission(rating=5, text="A clear course.", lang=Language.EN, name="x" * 51)
+
+    with pytest.raises(ReviewRuleError) as raised:
+        new_pending_review(submission, REVIEW_ID, T0)
+
+    assert raised.value.field is ReviewField.NAME
+
+
+@pytest.mark.parametrize("original", list(Language))
+@pytest.mark.parametrize("lang", list(Language))
+@pytest.mark.parametrize("name", ["Анна", None])
+def test_the_name_is_published_unchanged_in_both_languages(
+    original: Language, lang: Language, name: str | None
+) -> None:
+    review = StoredReview(
+        id=REVIEW_ID,
+        rating=5,
+        text="Отличный курс.",
+        lang=original,
+        status=ReviewStatus.APPROVED,
+        created_at=T0,
+        translations={other_language(original): "A great course."},
+        name=name,
+    )
+
+    published = publish(review, lang)
+
+    assert published is not None
+    assert published.name == name
+
+
+HOSTILE_POOLS = (
+    "aZ09 .|:-_",
+    "абвЖЯ דוד محمد",
+    "🧠👩🔬❤",
+    "".join(
+        chr(code) for code in (0x00, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x1F, 0x7F, 0x85, 0xA0, 0x3000, 0x202F)
+    ),
+    "".join(chr(code) for code in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202E, 0x2066, 0x2069, 0x061C)),
+    "".join(chr(code) for code in (0xFEFF, 0x00AD, 0xE000, 0xE0061, 0xD800, 0x2028, 0x2029, 0xFE0F)),
+    "".join(chr(code) for code in (0x0301, 0x0300, 0x030A, 0x0350, 0x0327, 0x1100, 0x1161, 0x11A8)),
+)
+REMOVED_FROM_NAMES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})
+
+
+def hostile_name(generator: random.Random) -> str:
+    pool = "".join(generator.sample(HOSTILE_POOLS, generator.randint(1, len(HOSTILE_POOLS))))
+    return "".join(generator.choice(pool) for _ in range(generator.randint(0, 80)))
+
+
+def longest_combining_run(text: str) -> int:
+    longest = run = 0
+    for character in text:
+        run = run + 1 if unicodedata.category(character) in COMBINING_CATEGORIES else 0
+        longest = max(longest, run)
+    return longest
+
+
+def test_a_name_as_the_endpoint_stores_it_is_a_single_trimmed_visible_line_and_stable() -> None:
+    generator = random.Random(4040)
+    for case in range(3000):
+        raw = hostile_name(generator)
+        stored = normalize_author_name(normalize_author_name(raw))
+
+        assert normalize_author_name(stored) == stored, (case, raw)
+        assert stored == stored.strip(), (case, raw)
+        assert "  " not in stored, (case, raw)
+        assert longest_combining_run(stored) <= MAX_COMBINING_RUN, (case, raw)
+        assert all(not character.isspace() or character == " " for character in stored), (case, raw)
+        assert all(
+            unicodedata.category(character) not in REMOVED_FROM_NAMES or character == ZERO_WIDTH_JOINER
+            for character in stored
+        ), (case, raw)
+
+
+def validation_outcome(raw: str) -> str | ReviewRuleError | None:
+    try:
+        return validated_name(normalize_author_name(raw))
+    except ReviewRuleError as error:
+        return error
+
+
+def test_any_name_after_the_transport_either_validates_to_a_stable_name_or_is_refused_on_the_name() -> None:
+    generator = random.Random(4041)
+    for case in range(3000):
+        raw = hostile_name(generator)
+        outcome = validation_outcome(raw)
+        if isinstance(outcome, ReviewRuleError):
+            assert outcome.field is ReviewField.NAME, (case, raw)
+        else:
+            assert outcome is None or 1 <= len(outcome) <= MAX_NAME_LENGTH, (case, raw)
+            assert validated_name(outcome) == outcome, (case, raw)

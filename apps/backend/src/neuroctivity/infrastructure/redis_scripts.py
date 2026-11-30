@@ -11,8 +11,12 @@ CREATE_REVIEW = Script(
     "create_review",
     """
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
-redis.call('HSET', KEYS[1], 'rating', ARGV[1], 'text', ARGV[2], 'lang', ARGV[3],
-  'status', ARGV[4], 'created_at', ARGV[5])
+local fields = {'rating', ARGV[1], 'text', ARGV[2], 'lang', ARGV[3], 'status', ARGV[4], 'created_at', ARGV[5]}
+if ARGV[7] ~= '' then
+  fields[#fields + 1] = 'name'
+  fields[#fields + 1] = ARGV[7]
+end
+redis.call('HSET', KEYS[1], unpack(fields))
 redis.call('ZADD', KEYS[2], ARGV[5], ARGV[6])
 return 1
 """,

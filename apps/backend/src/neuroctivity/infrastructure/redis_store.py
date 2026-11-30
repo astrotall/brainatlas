@@ -16,6 +16,7 @@ from neuroctivity.application.ports import (
 )
 from neuroctivity.domain.rate_limit import RateWindow, window_index, window_subject
 from neuroctivity.domain.review import (
+    MAX_NAME_LENGTH,
     MAX_RATING,
     MAX_TEXT_LENGTH,
     MIN_RATING,
@@ -50,9 +51,12 @@ VISIT_OUTCOMES = {
 TRANSLATION_FIELD_PREFIX = "translation_"
 STATUS_FIELD = "status"
 CREATED_FIELD = "created_at"
+NAME_FIELD = "name"
 TRANSLATION_FIELDS = tuple(f"{TRANSLATION_FIELD_PREFIX}{lang.value}" for lang in Language)
-CONTENT_FIELDS = ("rating", "text", "lang", *TRANSLATION_FIELDS)
+CONTENT_FIELDS = ("rating", "text", "lang", *TRANSLATION_FIELDS, NAME_FIELD)
 MEMBER_FIELDS = (STATUS_FIELD, CREATED_FIELD, *CONTENT_FIELDS)
+LEGACY_MEMBER_FIELDS = MEMBER_FIELDS[:-1]
+MEMBER_LAYOUTS = {len(layout): layout for layout in (MEMBER_FIELDS, LEGACY_MEMBER_FIELDS)}
 MEMBER_SEPARATOR = b"|"
 LENGTH_SEPARATOR = b":"
 DAMAGED_REVIEW_REASON = "review_record_malformed"
@@ -133,6 +137,13 @@ def bounded_rating(value: str) -> int:
     return rating
 
 
+def bounded_name(value: str) -> str | None:
+    if len(value) > MAX_NAME_LENGTH:
+        message = "name outside the stored bounds"
+        raise MalformedRecordError(message)
+    return value or None
+
+
 def translations(fields: Mapping[str, str]) -> dict[Language, str]:
     return {
         lang: bounded_text(fields[name])
@@ -151,6 +162,7 @@ def parse_review(review_id: str, fields: Mapping[str, str]) -> StoredReview:
             status=ReviewStatus(fields["status"]),
             created_at=from_milliseconds(as_int(fields[CREATED_FIELD])),
             translations=translations(fields),
+            name=bounded_name(fields.get(NAME_FIELD, "")),
         )
     except (KeyError, ValueError) as error:
         raise MalformedRecordError(type(error).__name__) from error
@@ -189,7 +201,8 @@ def member_values(member: bytes) -> list[str]:
 def parse_published_member(member: object) -> StoredReview:
     try:
         review_id, *values = member_values(as_bytes(member))
-        return parse_review(review_id, dict(zip(MEMBER_FIELDS, values, strict=True)))
+        layout = MEMBER_LAYOUTS.get(len(values), ())
+        return parse_review(review_id, dict(zip(layout, values, strict=True)))
     except ValueError as error:
         raise MalformedRecordError(type(error).__name__) from error
 
@@ -327,6 +340,7 @@ class RedisReviewStore:
             review.status.value,
             created,
             str(review.id),
+            review.name or "",
         ]
         answer = await self._runner.run(CREATE_REVIEW, keys, args)
         if type(answer) is not int or answer != 1:

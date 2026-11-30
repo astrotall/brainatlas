@@ -10,8 +10,10 @@ import pytest
 
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, other_language
 from neuroctivity.infrastructure import redis_scripts
-from neuroctivity.infrastructure.redis_scripts import PUBLISHED_MEMBER, Script
+from neuroctivity.infrastructure.redis_scripts import APPROVE_REVIEW, LIST_APPROVED, PUBLISHED_MEMBER, Script
 from neuroctivity.infrastructure.redis_store import (
+    LEGACY_MEMBER_FIELDS,
+    MEMBER_FIELDS,
     MalformedRecordError,
     RedisKeys,
     RedisReviewStore,
@@ -37,6 +39,7 @@ CODE_POINT_POOLS = (
     "\n",
 )
 MAX_TEXT = 1000
+MAX_NAME = 50
 
 
 def pending(
@@ -50,6 +53,10 @@ def pending(
         status=ReviewStatus.PENDING,
         created_at=T0 + timedelta(minutes=minutes),
     )
+
+
+def named(review: StoredReview, name: str | None) -> StoredReview:
+    return replace(review, name=name)
 
 
 def approved(review: StoredReview, translation: str) -> StoredReview:
@@ -122,6 +129,7 @@ def member_values(review: StoredReview) -> list[str]:
         review.text,
         review.lang.value,
         *(review.translations.get(lang, "") for lang in Language),
+        review.name or "",
     ]
 
 
@@ -173,8 +181,9 @@ def test_the_round_trip_holds_for_generated_strings() -> None:
     for number in range(400):
         lang = generator.choice(list(Language))
         translation = generated_text(generator, 1) if generator.random() < 0.8 else ""
+        name = generated_text(generator, 1)[:MAX_NAME] if generator.random() < 0.5 else None
         review = replace(
-            pending(number, minutes=number, text=generated_text(generator, 1), lang=lang),
+            named(pending(number, minutes=number, text=generated_text(generator, 1), lang=lang), name),
             status=ReviewStatus.APPROVED,
             translations={other_language(lang): translation} if translation else {},
         )
@@ -230,6 +239,7 @@ DAMAGED = [
     pytest.param("empty-text", id="empty-text"),
     pytest.param("long-text", id="text-too-long"),
     pytest.param("long-translation", id="translation-too-long"),
+    pytest.param("long-name", id="name-too-long"),
     pytest.param(5, id="integer"),
     pytest.param(None, id="null"),
     pytest.param([b"1:a"], id="list"),
@@ -247,7 +257,7 @@ def damaged_member(case: object) -> object:
         "separator-replaced": lambda: good_member().replace(b"|", b"X", 1),
         "signed-field-length": lambda: good_member().replace(b"|8:", b"|+8:", 1),
         "last-field-without-colon": lambda: without_last_colon(GOOD),
-        "too-few": lambda: encode(member_values(GOOD)[:-1]),
+        "too-few": lambda: encode(member_values(GOOD)[:-2]),
         "too-many": lambda: encode([*member_values(GOOD), "extra"]),
         "bad-id": lambda: with_value(0, "not-a-uuid"),
         "bad-status": lambda: with_value(1, "published"),
@@ -257,6 +267,7 @@ def damaged_member(case: object) -> object:
         "empty-text": lambda: with_value(4, ""),
         "long-text": lambda: with_value(4, "x" * (MAX_TEXT + 1)),
         "long-translation": lambda: with_value(7, "x" * (MAX_TEXT + 1)),
+        "long-name": lambda: with_value(8, "x" * (MAX_NAME + 1)),
     }
     return named[case]() if isinstance(case, str) else case
 
@@ -449,3 +460,149 @@ def test_the_scripts_that_write_are_exactly_the_reviewed_ones() -> None:
     scripts = [value for value in vars(redis_scripts).values() if isinstance(value, Script)]
 
     assert {script.name for script in scripts if WRITE_COMMAND.search(script.source)} == WRITING_SCRIPTS
+
+
+NAMED = replace(GOOD, name="Анна")
+
+EDGE_NAMES = [
+    pytest.param("Анна Мария", id="cyrillic"),
+    pytest.param("🧠" * MAX_NAME, id="maximum-length-in-bytes"),
+    pytest.param("x" * MAX_NAME, id="maximum-length-ascii"),
+    pytest.param("a|b:c 3:x|", id="separators-inside"),
+    pytest.param("36:00000000-0000-0000-0000-000000000001|", id="looks-like-a-member"),
+    pytest.param("Anna אבי محمد", id="right-to-left"),
+    pytest.param("👩\u200d🔬 e\u0301", id="joiner-and-combining"),
+]
+
+
+@pytest.mark.parametrize("name", EDGE_NAMES)
+def test_a_named_review_comes_back_exactly_through_the_lua_builder_and_the_byte_parser(name: str) -> None:
+    runner = FakeRedisRunner()
+    review = named(pending(7), name)
+
+    assert approve_new(runner, review, "Good course.") is ReviewStatus.PENDING
+
+    assert listed(runner) == [approved(review, "Good course.")]
+    assert listed(runner) == legacy_list(runner, 50)
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        pytest.param(member_values(GOOD)[:-1], GOOD, id="legacy-eight-fields"),
+        pytest.param(member_values(GOOD), GOOD, id="new-empty-name-slot"),
+        pytest.param(member_values(NAMED), NAMED, id="new-with-name"),
+        pytest.param([*member_values(GOOD)[:-1], " "], replace(GOOD, name=" "), id="name-kept-as-stored"),
+    ],
+)
+def test_every_member_layout_parses_and_only_a_filled_slot_is_a_name(
+    values: list[str], expected: StoredReview
+) -> None:
+    assert parse_published_member(encode(values)) == expected
+
+
+def test_the_new_layout_only_appends_the_name_so_a_legacy_member_is_its_prefix() -> None:
+    assert MEMBER_FIELDS[:-1] == LEGACY_MEMBER_FIELDS
+    assert MEMBER_FIELDS[-1] == "name"
+    assert encode(member_values(GOOD)) == encode(member_values(GOOD)[:-1]) + b"|0:"
+
+
+def stored_hash(runner: FakeRedisRunner, review: StoredReview) -> dict[bytes | str, bytes | str]:
+    fields: dict[bytes | str, bytes | str] = runner.redis.hgetall(KEYS.review(review.id))
+    return fields
+
+
+def test_a_review_without_a_name_is_stored_exactly_like_a_legacy_hash() -> None:
+    runner = FakeRedisRunner()
+    asyncio.run(store_for(runner).add_pending(pending(1)))
+    asyncio.run(store_for(runner).add_pending(named(pending(2), "Анна")))
+
+    assert set(stored_hash(runner, pending(1))) == {b"rating", b"text", b"lang", b"status", b"created_at"}
+    assert stored_hash(runner, pending(2))[b"name"] == "Анна".encode()
+
+
+def test_a_rejected_review_keeps_neither_its_text_nor_its_name() -> None:
+    runner = FakeRedisRunner()
+    review = named(pending(1), "Анна")
+    asyncio.run(store_for(runner).add_pending(review))
+
+    assert asyncio.run(store_for(runner).reject(review.id)) is ReviewStatus.PENDING
+
+    assert set(stored_hash(runner, review)) == {b"status", b"created_at"}
+
+
+def previous_version_rebuild(runner: FakeRedisRunner) -> None:
+    keys = [KEYS.published(), KEYS.index(ReviewStatus.APPROVED)]
+    asyncio.run(runner.run(LIST_APPROVED, keys, ["50", KEYS.review(), *LEGACY_MEMBER_FIELDS]))
+
+
+def previous_version_approve(runner: FakeRedisRunner, review: StoredReview, translation: str) -> None:
+    asyncio.run(store_for(runner).add_pending(review))
+    keys = [
+        KEYS.review(review.id),
+        KEYS.index(ReviewStatus.PENDING),
+        KEYS.index(ReviewStatus.APPROVED),
+        KEYS.published(),
+    ]
+    args = [
+        str(review.id),
+        ReviewStatus.PENDING.value,
+        ReviewStatus.APPROVED.value,
+        f"translation_{other_language(review.lang).value}",
+        translation,
+        KEYS.review(),
+        *LEGACY_MEMBER_FIELDS,
+    ]
+    asyncio.run(runner.run(APPROVE_REVIEW, keys, args))
+
+
+def test_a_projection_built_by_the_previous_version_is_read_and_a_delete_brings_the_names_back() -> None:
+    runner = FakeRedisRunner()
+    review = named(pending(1, minutes=1), "Анна")
+    approve_new(runner, review, "First.")
+    runner.redis.delete(KEYS.published())
+    previous_version_rebuild(runner)
+
+    assert listed(runner) == [replace(approved(review, "First."), name=None)]
+
+    runner.redis.delete(KEYS.published())
+
+    assert listed(runner) == [approved(review, "First.")]
+
+
+def test_a_review_approved_by_an_in_flight_previous_version_misses_its_name_until_the_delete() -> None:
+    runner = FakeRedisRunner()
+    first = named(pending(1, minutes=1), "Анна")
+    late = named(pending(2, minutes=2), "Мария")
+    approve_new(runner, first, "First.")
+    previous_version_approve(runner, late, "Late.")
+
+    assert listed(runner) == [replace(approved(late, "Late."), name=None), approved(first, "First.")]
+
+    runner.redis.delete(KEYS.published())
+
+    assert listed(runner) == [approved(late, "Late."), approved(first, "First.")]
+
+
+def test_the_healing_approve_rebuilds_the_names_of_reviews_approved_by_old_code() -> None:
+    runner = FakeRedisRunner()
+    approve_new(runner, pending(1, minutes=1), "First.")
+    approve_legacy(runner, named(pending(2, minutes=2), "Анна"), "Old code.")
+
+    approve_new(runner, named(pending(3, minutes=3), "Мария"), "Heals.")
+
+    assert [(review.id.int, review.name) for review in listed(runner)] == [
+        (3, "Мария"),
+        (2, "Анна"),
+        (1, None),
+    ]
+    assert listed(runner) == legacy_list(runner, 50)
+
+
+def test_the_first_read_migrates_named_and_unnamed_legacy_reviews_with_their_names() -> None:
+    runner = FakeRedisRunner()
+    approve_legacy(runner, named(pending(1, minutes=1), "Анна"), "One.")
+    approve_legacy(runner, pending(2, minutes=2), "Two.")
+
+    assert [(review.id.int, review.name) for review in listed(runner)] == [(2, None), (1, "Анна")]
+    assert projection_size(runner) == 2
