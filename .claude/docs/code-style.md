@@ -77,7 +77,7 @@ One component per file, and the file is named after it.
   goes behind `lazy()` and `<Suspense>` with a fallback the same height as the content, so it
   ships in its own chunk and nothing jumps when it arrives. Keep anything a link targets (a
   section `id`, its heading) outside the boundary, so `#anchor` links work before it loads. On the home page everything below the first screen is split this way: the knowledge map, the atlas section, the library, the reviews and the team (`ui/lazy-home-sections.tsx`). A section that has no own heading boundary keeps its anchor in the fallback (`<section id>` of the same height). Data that only a lazy section uses lives in its own config file, or the bundler keeps it in the shared chunk; in a statically rendered page the server HTML stays in
-  place while the chunk loads, so the fallback only shows on client-side renders. A heavy `iframe` gets `loading="lazy"`, and any timeout
+  place while the chunk loads, so the fallback only shows on client-side renders. Everything inside such a boundary is wrapped in `HydrateInDefaultLocale` (`shared/i18n`): the chunk hydrates after the page has already switched to the visitor's saved language, while its HTML was built in the default one, so without the wrapper a visitor with English saved gets a hydration error and the section is rebuilt on the client. The wrapper renders the default language during hydration and the current one right after. A heavy `iframe` gets `loading="lazy"`, and any timeout
   that judges it starts only when it comes into view (`IntersectionObserver`), or it fails while
   still off screen.
 
@@ -208,7 +208,7 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 - Colour tokens are semantic and switch with the theme on their own: `bg-page`, `text-ink`,
   `text-muted`, `border-line`, `bg-card`, `bg-accent`, `text-on-accent`, and `brand-red`,
   `brand-amber`, `brand-green`, `brand-blue`, `brand-violet`. A component written with them works
-  in both themes, so `dark:` is only for the rare case a token cannot express. `logo-*` colours are the same in both themes on purpose; `aspect-atlas` is the ratio of the atlas preview image. A new colour is a new token in both `:root` and `.dark`.
+  in both themes, so `dark:` is only for the rare case a token cannot express. `logo-*` colours are the same in both themes on purpose, and so are `sun`, `sun-ray`, `moon`, `moon-star` (the theme toggle) and `flag-*` (the language switch), which draw real-world colours; `aspect-atlas` is the ratio of the atlas preview image. A new colour is a new token in both `:root` and `.dark`.
 - Type sizes are tokens too: `text-display`, `text-title`, `text-heading-lg`, `text-heading-md`,
   `text-heading`, `text-lead`, `text-body`, `text-nav`, `text-small`, `text-fine`, `text-caption`,
   `text-stat` (with `-sm` variants for narrow screens), plus `tracking-display`, `tracking-title`,

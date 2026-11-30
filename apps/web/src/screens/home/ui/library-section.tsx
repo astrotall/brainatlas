@@ -3,6 +3,7 @@
 import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { SECTION_ID } from '@/shared/config';
+import { HydrateInDefaultLocale } from '@/shared/i18n';
 import { Section } from '@/shared/ui';
 
 const LibraryBody = lazy(() =>
@@ -16,7 +17,9 @@ const LibraryFallback = (): ReactNode => (
 export const LibrarySection = (): ReactNode => (
   <Section id={SECTION_ID.RESOURCES}>
     <Suspense fallback={<LibraryFallback />}>
-      <LibraryBody />
+      <HydrateInDefaultLocale>
+        <LibraryBody />
+      </HydrateInDefaultLocale>
     </Suspense>
   </Section>
 );

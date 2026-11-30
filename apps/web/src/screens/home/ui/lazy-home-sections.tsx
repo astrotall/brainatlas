@@ -4,6 +4,7 @@ import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { SECTION_ID } from '@/shared/config';
 import type { SectionId } from '@/shared/config';
+import { HydrateInDefaultLocale } from '@/shared/i18n';
 
 const KnowledgeMap = lazy(() =>
   import('./knowledge-map-section').then((module) => ({ default: module.KnowledgeMapSection })),
@@ -28,18 +29,24 @@ const Placeholder = ({ id, heightClass }: PlaceholderProps): ReactNode => (
 
 export const LazyKnowledgeMapSection = (): ReactNode => (
   <Suspense fallback={<Placeholder id={SECTION_ID.COURSE} heightClass="min-h-240" />}>
-    <KnowledgeMap />
+    <HydrateInDefaultLocale>
+      <KnowledgeMap />
+    </HydrateInDefaultLocale>
   </Suspense>
 );
 
 export const LazyAtlasSection = (): ReactNode => (
   <Suspense fallback={<Placeholder id={SECTION_ID.ATLAS} heightClass="min-h-200" />}>
-    <Atlas />
+    <HydrateInDefaultLocale>
+      <Atlas />
+    </HydrateInDefaultLocale>
   </Suspense>
 );
 
 export const LazyTeamSection = (): ReactNode => (
   <Suspense fallback={<Placeholder id={SECTION_ID.TEAM} heightClass="min-h-120" />}>
-    <Team />
+    <HydrateInDefaultLocale>
+      <Team />
+    </HydrateInDefaultLocale>
   </Suspense>
 );

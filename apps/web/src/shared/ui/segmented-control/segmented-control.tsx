@@ -3,7 +3,7 @@ import { classNames } from '@/shared/lib';
 
 export interface SegmentedOption<Value extends string> {
   value: Value;
-  label: string;
+  label: ReactNode;
   ariaLabel?: string;
 }
 
@@ -20,7 +20,7 @@ export const SegmentedControl = <Value extends string>({
   value,
   onChange,
 }: SegmentedControlProps<Value>): ReactNode => (
-  <div role="group" aria-label={label} className="flex rounded-full border border-line p-0.75">
+  <div role="group" aria-label={label} className="flex rounded-full p-0.75">
     {options.map((option) => {
       const isSelected = option.value === value;
       return (
@@ -33,7 +33,7 @@ export const SegmentedControl = <Value extends string>({
             onChange(option.value);
           }}
           className={classNames(
-            'min-h-9.5 min-w-11 cursor-pointer rounded-full border-0 px-2 text-fine font-bold',
+            'flex min-h-9.5 min-w-11 cursor-pointer items-center justify-center rounded-full border-0 px-2 text-fine font-bold',
             isSelected ? 'bg-accent text-on-accent' : 'bg-transparent text-muted hover:text-ink',
           )}
         >
