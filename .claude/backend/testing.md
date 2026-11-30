@@ -168,7 +168,8 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 
 ### Routing and the envelope
 
-- Any unknown `/api` path, a wrong method (with the exact `Allow`), `HEAD` on every `GET`, and an
+- Any unknown `/api` path, a wrong method (with the exact `Allow`), `HEAD` on every `GET` (the
+  `GET`'s status and headers; the two cached `200`s without `Content-Length`, BRA-38), and an
   unhandled exception all answer the envelope.
 - No forwarded path (BRA-33): `/api/index` and `/api/index.py` are `404` with any query, for
   `GET`, `HEAD`, `POST` to the visit counter and the Telegram webhook, and with an oversized body;
@@ -185,7 +186,10 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   still `422` without `Location`; a double-encoded value (`r%2575`) is decoded once and stays
   `422`. Two property sweeps: random renderings of valid requests each reach exactly their own
   canonical URL, which answers `200` with no further redirect; and over generated junk, only
-  canonical URLs ever get a cacheable answer.
+  canonical URLs ever get a cacheable answer. The tests must keep killing these mutants: invert
+  the comparison, compare the decoded query instead of the raw one, `307` instead of `308`, drop
+  `/api` from `Location`, skip the stats redirect, let the redirect be cached, run it before the
+  duplicate check, redirect stats before the unknown-parameter `422`.
 - Encoded path (BRA-33, `test_canonical_query.py`, `test_command_costs.py`): a `%` anywhere in the
   raw path of a valid request (`/api/%72eviews`, `/api/stat%73`, `/api%2Freviews`, `/%61pi/…`,
   combined with an encoded query) is one `308` straight to the canonical URL, for `GET` and
@@ -200,10 +204,27 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   these mutants: drop the `%` check; test the decoded `path` instead of `raw_path`; default a
   missing `raw_path` to a `%`; read `raw_path` without a default; build `Location` from the
   request; `307`; `or` turned into `and`; skip the check for the stats; run the stats path check
-  before the unknown-parameter `422`. The tests must keep killing
-  these mutants: invert the comparison, compare the decoded query instead of the raw one, `307`
-  instead of `308`, drop `/api` from `Location`, skip the stats redirect, let the redirect be
-  cached, run it before the duplicate check, redirect stats before the unknown-parameter `422`.
+  before the unknown-parameter `422`.
+- `HEAD` without a store read (BRA-38, `test_command_costs.py`, `test_errors.py`,
+  `test_middleware.py`, `test_reviews_flow.py`, `test_visits_contract.py`): through the counting
+  runner a `HEAD` on the three canonical URLs, repeated, costs 0 commands and the `GET`s after it
+  still cost 2, 2 and 3; a `HEAD` with `limit` 0–101 in both languages, a missing, invalid or
+  repeated `lang`, a query on the stats, a non-canonical query or an encoded path costs 0 too. The
+  cached `HEAD` `200` has every header of its `GET` except `Content-Length` (absent, no
+  `Transfer-Encoding` either), `Content-Type: application/json` and an empty body; every other
+  `HEAD` (health, the schema, `308`, `404`, `422`, `503`) has exactly the `GET`'s headers,
+  `Content-Length` included. With the configuration missing a `HEAD` is the same `503`; with the
+  store down it is `200` while the `GET` is `503` (the store raises if touched, so the `200` proves
+  it was not read); with either, a bad URL is still the `GET`'s `308` or `422`. An oversized body on
+  a cached `HEAD` is the body-limit `422`. On a hand-built scope the mark is set only for `HEAD`,
+  in a copy of `scope["state"]` (the state passed in is unchanged). The tests must keep killing
+  these mutants: the `HEAD` branch removed or moved after the store read; the branch before the
+  configuration check; the mark never set, or read as always true; `Cache-Control` replaced,
+  dropped, or the list policy on the stats; `Content-Type` dropped; `content-length: 0` kept;
+  status `204` or `202`; the body not stripped; the state mutated in place; the canonical check,
+  the repeated-parameter check or the stats query check skipped for `HEAD`; `Content-Length`
+  dropped from every `HEAD`. `flag is True` → `flag is not False` is an equivalent mutant: only
+  the middleware sets the mark, and always to `True`.
 - Cache keys (BRA-31, `test_canonical_query.py`, `test_command_costs.py`): every `limit` form that
   was `200` or `308` (values 1–100 in both languages, reordered, encoded, with empty segments) is
   `422 unknown_field`, `no-store`, without `Location` and without a store read, for `GET` and
@@ -371,7 +392,7 @@ scripts on real Upstash.
   hour of one address (4,621 → 3,721).
 - **Stats:** cached `s-maxage=900, stale-while-revalidate=900, stale-if-error=86400` (the list:
   the same with `stale-if-error=604800`); any query parameter → `422` and never cached; `HEAD` as
-  `GET`.
+  `GET` without a store read and without `Content-Length` (BRA-38).
 - **Privacy:** after visits, a bot and a refusal, neither the stored data nor the DEBUG logs contain
   the IP, the address group or the `User-Agent`.
 - **Mutation checks** (run by hand, every one must turn a test red): each cap's comparison moved by

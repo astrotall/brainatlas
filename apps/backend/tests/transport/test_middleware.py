@@ -4,6 +4,7 @@ from starlette.responses import Response
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from neuroctivity.transport.head import HEAD_REQUEST_STATE
 from neuroctivity.transport.middleware import (
     AnswerHeadAsGet,
     ApplyResponseDefaults,
@@ -147,3 +148,51 @@ async def test_hands_a_request_without_a_route_on_without_reading_its_body(scope
 
     assert answerer.paths == [scope["path"]]
     assert sent == [{"type": "done"}]
+
+
+class ScopeRecorder:
+    def __init__(self) -> None:
+        self.scopes: list[Scope] = []
+
+    async def __call__(self, scope: Scope, _receive: Receive, send: Send) -> None:
+        self.scopes.append(scope)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"{}"})
+
+
+@pytest.mark.anyio
+async def test_marks_a_head_as_a_get_in_a_copy_of_the_state_and_drops_the_body() -> None:
+    recorder = ScopeRecorder()
+    shared_state = {"lifespan": "kept"}
+    sent: list[Message] = []
+    scope = {**HTTP_SCOPE, "method": "HEAD", "state": shared_state}
+
+    await AnswerHeadAsGet(recorder)(scope, scripted([]), collector(sent))
+
+    [seen] = recorder.scopes
+    assert seen["method"] == "GET"
+    assert seen["state"] == {"lifespan": "kept", HEAD_REQUEST_STATE: True}
+    assert shared_state == {"lifespan": "kept"}
+    assert scope["method"] == "HEAD"
+    assert sent[-1]["body"] == b""
+
+
+@pytest.mark.anyio
+async def test_marks_a_head_without_any_state() -> None:
+    recorder = ScopeRecorder()
+
+    await AnswerHeadAsGet(recorder)({**HTTP_SCOPE, "method": "HEAD"}, scripted([]), collector([]))
+
+    assert recorder.scopes[0]["state"] == {HEAD_REQUEST_STATE: True}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_never_marks_another_method(method: str) -> None:
+    recorder = ScopeRecorder()
+    sent: list[Message] = []
+
+    await AnswerHeadAsGet(recorder)({**HTTP_SCOPE, "method": method}, scripted([]), collector(sent))
+
+    assert "state" not in recorder.scopes[0]
+    assert sent[-1]["body"] == b"{}"

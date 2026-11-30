@@ -165,7 +165,7 @@ def test_a_percent_encoded_path_is_redirected_once_to_the_canonical_url_without_
     assert store_reads(harness) == 0
     assert client.get(location).status_code == HTTPStatus.OK
     assert client.head(location).status_code == HTTPStatus.OK
-    assert store_reads(harness) == 2
+    assert store_reads(harness) == 1
 
 
 @pytest.mark.parametrize(
@@ -663,7 +663,7 @@ def test_no_raw_path_spelling_ever_loops_and_only_the_canonical_url_is_cacheable
         assert final == HTTPStatus.OK, (target, location)
         assert final_headers["cache-control"] != "no-store"
         answered += 1
-    assert store_reads(harness) == answered
+    assert store_reads(harness) == (answered if method == "GET" else 0)
 
 
 @pytest.mark.parametrize("url", [f"{REVIEWS}?lang=ru", STATS])

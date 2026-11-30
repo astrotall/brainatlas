@@ -33,6 +33,7 @@ from neuroctivity.transport.canonical_query import (
     require_canonical_url,
 )
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_responses
+from neuroctivity.transport.head import answers_head, head_answer
 from neuroctivity.transport.strict_json import StrictJsonRoute
 from neuroctivity.transport.tags import Tag
 
@@ -206,6 +207,7 @@ Endpoints = Annotated[ReviewEndpoints, Depends(review_endpoints)]
 
 @router.get(
     REVIEWS_PATH,
+    response_model=ReviewList,
     tags=[Tag.REVIEWS],
     dependencies=[Depends(reject_repeated_query_parameters)],
     responses={
@@ -216,10 +218,13 @@ Endpoints = Annotated[ReviewEndpoints, Depends(review_endpoints)]
 async def list_reviews(
     query: Annotated[ReviewListQuery, Depends(canonical_review_list_query)],
     endpoints: Endpoints,
+    request: Request,
     response: Response,
-) -> ReviewList:
+) -> ReviewList | Response:
     if endpoints.listing is None:
         raise DependencyUnavailableError(Dependency.CONFIGURATION)
+    if answers_head(request):
+        return head_answer(LIST_CACHE_CONTROL)
     reviews = await endpoints.listing(query.lang)
     response.headers["Cache-Control"] = LIST_CACHE_CONTROL
     return ReviewList(items=[Review.of(review) for review in reviews])

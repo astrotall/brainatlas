@@ -184,6 +184,30 @@ def test_missing_configuration_is_503(method: str, url: str) -> None:
     assert_error(response, HTTPStatus.SERVICE_UNAVAILABLE, "service_unavailable")
 
 
+def test_a_head_on_unconfigured_stats_is_the_same_503_as_the_get() -> None:
+    harness = Harness()
+    disabled = VisitEndpoints(
+        record=None, stats=None, read_client_address=harness.visits().read_client_address
+    )
+    client = client_for(harness, disabled)
+
+    head, get = client.head("/api/stats"), client.get("/api/stats")
+
+    assert (head.status_code, head.content) == (HTTPStatus.SERVICE_UNAVAILABLE, b"")
+    assert head.headers == get.headers
+
+
+def test_a_head_on_the_stats_during_a_store_outage_is_200_because_it_never_reads_the_store() -> None:
+    client = client_for(Harness(visit_counter=DownCounter()))
+
+    head = client.head("/api/stats")
+
+    assert (head.status_code, head.content) == (HTTPStatus.OK, b"")
+    assert head.headers["cache-control"] == STATS_CACHE
+    assert "content-length" not in head.headers
+    assert client.get("/api/stats").status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
 def test_an_app_built_without_visit_endpoints_answers_503_not_500() -> None:
     client = TestClient(create_app(Settings(), Harness().endpoints()), headers=BROWSER)
 

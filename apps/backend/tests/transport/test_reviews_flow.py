@@ -230,6 +230,28 @@ def test_a_store_outage_on_the_list_is_503_and_never_cached() -> None:
     assert_error(response, HTTPStatus.SERVICE_UNAVAILABLE, "service_unavailable")
 
 
+def test_a_head_on_the_list_during_a_store_outage_is_200_because_it_never_reads_the_store() -> None:
+    endpoints = replace(Harness().endpoints(), listing=ListReviews(DownStore()))
+    client = TestClient(create_app(Settings(), endpoints))
+
+    head = client.head(LIST_URL)
+
+    assert (head.status_code, head.content) == (HTTPStatus.OK, b"")
+    assert head.headers["cache-control"] == LIST_CACHE
+    assert "content-length" not in head.headers
+    assert client.get(LIST_URL).status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+
+def test_a_head_on_an_unconfigured_list_is_the_same_503_as_the_get() -> None:
+    endpoints = ReviewEndpoints(listing=None, submit=None, read_client_address=peer_client_address)
+    client = TestClient(create_app(Settings(), endpoints))
+
+    head, get = client.head(LIST_URL), client.get(LIST_URL)
+
+    assert (head.status_code, head.content) == (HTTPStatus.SERVICE_UNAVAILABLE, b"")
+    assert head.headers == get.headers
+
+
 class OversizedStore(MemoryReviewStore):
     async def list_approved(self, limit: int) -> list[StoredReview]:
         return [

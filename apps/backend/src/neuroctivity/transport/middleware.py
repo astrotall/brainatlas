@@ -7,6 +7,7 @@ from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_response, field_error
+from neuroctivity.transport.head import HEAD_REQUEST_STATE
 from neuroctivity.transport.telegram import WEBHOOK_MAX_BODY_BYTES, WEBHOOK_URL
 
 MAX_BODY_BYTES = 16 * 1024
@@ -52,7 +53,8 @@ class AnswerHeadAsGet:
                 message = {**message, "body": b""}
             await send(message)
 
-        await self._app({**scope, "method": "GET"}, receive, send_without_body)
+        state = {**scope.get("state", {}), HEAD_REQUEST_STATE: True}
+        await self._app({**scope, "method": "GET", "state": state}, receive, send_without_body)
 
 
 class ContainUnhandledErrors:

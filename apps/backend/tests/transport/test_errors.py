@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Iterator
+from dataclasses import replace
 from http import HTTPStatus
 
 import pytest
@@ -8,10 +9,18 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from starlette.responses import JSONResponse, StreamingResponse
 
+from neuroctivity.application.reviews import ListReviews
+from neuroctivity.application.visits import ReadVisitStats
 from neuroctivity.config import Settings
 from neuroctivity.main import create_app
 from neuroctivity.transport.errors import RouteNotImplementedError
+from neuroctivity.transport.middleware import MAX_BODY_BYTES
+from neuroctivity.transport.reviews import ReviewEndpoints
+from neuroctivity.transport.visits import VisitEndpoints
+from tests.application.test_visits import DownCounter
+from tests.fakes import CLIENT_ADDRESS, Harness
 from tests.transport.openapi import assert_error
+from tests.transport.test_reviews_flow import DownStore
 
 PRIVATE_TEXT = "private-review-text"
 CACHED = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
@@ -101,7 +110,15 @@ def test_a_wrong_method_lists_every_allowed_method(
 
 @pytest.mark.parametrize(
     "url",
-    ["/api/health", "/api/openapi.json", "/api/reviews?lang=ru", "/api/reviews", "/api/stats", "/api/nope"],
+    [
+        "/api/health",
+        "/api/openapi.json",
+        "/api/reviews",
+        "/api/reviews?lang=de",
+        "/api/reviews?lang=r%75",
+        "/api/stats?x=1",
+        "/api/nope",
+    ],
 )
 def test_head_answers_like_get_without_a_body(client: TestClient, url: str) -> None:
     get = client.get(url)
@@ -109,9 +126,73 @@ def test_head_answers_like_get_without_a_body(client: TestClient, url: str) -> N
 
     assert head.status_code == get.status_code
     assert head.content == b""
+    assert head.headers == get.headers
     assert head.headers["content-length"] == str(len(get.content))
-    assert head.headers["cache-control"] == get.headers["cache-control"]
     assert head.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize("url", ["/api/reviews?lang=ru", "/api/reviews?lang=en", "/api/stats"])
+def test_head_on_a_cached_answer_has_the_get_headers_without_a_length_and_no_body(
+    client: TestClient, url: str
+) -> None:
+    get = client.get(url)
+    head = client.head(url)
+
+    assert (head.status_code, get.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+    assert head.content == b""
+    assert "content-length" not in head.headers
+    assert "transfer-encoding" not in head.headers
+    assert dict(head.headers) == {
+        name: value for name, value in get.headers.items() if name != "content-length"
+    }
+    assert head.headers["content-type"] == "application/json"
+    assert head.headers["x-content-type-options"] == "nosniff"
+
+
+def broken_endpoints(state: str) -> tuple[ReviewEndpoints, VisitEndpoints]:
+    harness = Harness()
+    reviews, visits = harness.endpoints(), harness.visits()
+    if state == "unconfigured":
+        return replace(reviews, listing=None), replace(visits, stats=None)
+    down = ReadVisitStats(DownCounter(), harness.clock)
+    return replace(reviews, listing=ListReviews(DownStore())), replace(visits, stats=down)
+
+
+@pytest.mark.parametrize("state", ["unconfigured", "store down"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/reviews?lang=r%75",
+        "/api/%72eviews?lang=en",
+        "/api/stat%73",
+        "/api/reviews?lang=de",
+        "/api/reviews?lang=ru&lang=ru",
+        "/api/stats?x=1",
+    ],
+)
+def test_head_on_a_broken_store_still_answers_a_bad_url_exactly_like_get(state: str, url: str) -> None:
+    reviews, visits = broken_endpoints(state)
+    client = TestClient(
+        create_app(Settings(), reviews, visit_endpoints=visits),
+        headers={"x-vercel-forwarded-for": CLIENT_ADDRESS},
+        follow_redirects=False,
+    )
+
+    get, head = client.get(url), client.head(url)
+
+    assert get.status_code in {HTTPStatus.PERMANENT_REDIRECT, HTTPStatus.UNPROCESSABLE_ENTITY}
+    assert (head.status_code, head.content) == (get.status_code, b"")
+    assert head.headers == get.headers
+
+
+@pytest.mark.parametrize("url", ["/api/reviews?lang=ru", "/api/stats"])
+def test_an_oversized_head_on_a_cached_url_is_the_body_limit_422_not_a_200(
+    client: TestClient, url: str
+) -> None:
+    response = client.request("HEAD", url, content=b"x" * (MAX_BODY_BYTES + 1))
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert response.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize("url", ["/api/explode", "/api/invalid-response"])

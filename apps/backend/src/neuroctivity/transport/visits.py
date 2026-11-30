@@ -10,6 +10,7 @@ from neuroctivity.application.visits import ReadVisitStats, RecordVisit
 from neuroctivity.domain.visit import VisitRequest
 from neuroctivity.transport.canonical_query import redirect_responses, require_canonical_url
 from neuroctivity.transport.errors import ErrorCode, error_responses
+from neuroctivity.transport.head import answers_head, head_answer
 from neuroctivity.transport.reviews import ClientAddressReader
 from neuroctivity.transport.tags import Tag
 
@@ -82,6 +83,7 @@ async def record_visit(endpoints: Endpoints, request: Request) -> None:
 
 @router.get(
     STATS_PATH,
+    response_model=VisitStats,
     tags=[Tag.STATS],
     dependencies=[Depends(reject_query_parameters)],
     responses={
@@ -89,9 +91,11 @@ async def record_visit(endpoints: Endpoints, request: Request) -> None:
         **error_responses(ErrorCode.VALIDATION_FAILED, ErrorCode.SERVICE_UNAVAILABLE),
     },
 )
-async def read_stats(endpoints: Endpoints, response: Response) -> VisitStats:
+async def read_stats(endpoints: Endpoints, request: Request, response: Response) -> VisitStats | Response:
     if endpoints.stats is None:
         raise DependencyUnavailableError(Dependency.CONFIGURATION)
+    if answers_head(request):
+        return head_answer(STATS_CACHE_CONTROL)
     counts = await endpoints.stats()
     response.headers["Cache-Control"] = STATS_CACHE_CONTROL
     return VisitStats(today=counts.today, total=counts.total)
