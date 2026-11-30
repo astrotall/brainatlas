@@ -7,6 +7,7 @@ export const ICON = {
   CHECK_CIRCLE: 'check-circle',
   ARROW_UP: 'arrow-up',
   MENU: 'menu',
+  CHEVRON_DOWN: 'chevron-down',
 } as const;
 
 export type IconName = (typeof ICON)[keyof typeof ICON];
@@ -54,6 +55,11 @@ const ICON_SHAPES: Readonly<Record<IconName, IconShape>> = {
     viewBox: '0 0 24 24',
     strokeWidth: '2.2',
     body: <path d="M4 7h16M4 12h16M4 17h16" />,
+  },
+  [ICON.CHEVRON_DOWN]: {
+    viewBox: '0 0 24 24',
+    strokeWidth: '2.2',
+    body: <path d="M6 9.5l6 6 6-6" />,
   },
 };
 

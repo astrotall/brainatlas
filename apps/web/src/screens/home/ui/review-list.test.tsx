@@ -54,6 +54,36 @@ describe('ReviewList', () => {
     expect(screen.queryByText(`Отзыв номер ${REVIEWS_SHOWN}`)).toBeNull();
   });
 
+  it('hides the rest behind a toggle that says how many there are', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(listResponse(REVIEWS_SHOWN + 4))),
+    );
+    renderList();
+
+    const toggle = await screen.findByRole('button', { name: t('reviews.showMore', { count: 4 }) });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(toggle);
+    expect(screen.getAllByRole('listitem')).toHaveLength(REVIEWS_SHOWN + 4);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAccessibleName(t('reviews.showLess'));
+
+    await userEvent.click(toggle);
+    expect(screen.getAllByRole('listitem')).toHaveLength(REVIEWS_SHOWN);
+  });
+
+  it.each([0, 1, REVIEWS_SHOWN])('offers no toggle with %i reviews', async (count) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(listResponse(count))),
+    );
+    renderList();
+
+    await screen.findByText(count === 0 ? t('reviews.empty') : 'Отзыв номер 0');
+    expect(screen.queryByRole('button', { name: /отзыв/u })).toBeNull();
+  });
+
   it('invites the first review when none is approved', async () => {
     vi.stubGlobal(
       'fetch',

@@ -24,7 +24,7 @@ export const ATLAS_STATS = [
   { id: 'neurotransmitters', value: '9' },
 ] as const;
 
-export const REVIEWS_SHOWN = 12;
+export const REVIEWS_SHOWN = 6;
 
 export const REVIEW_SKELETONS = 3;
 
