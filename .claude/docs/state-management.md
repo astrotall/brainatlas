@@ -4,8 +4,8 @@ Three owners exist. Mixing them up is the fastest way to get hydration errors, a
 two copies of the same data drifting apart. Decide which one owns a piece of state before writing
 it.
 
-Zustand holds the theme (`features/switch-theme`), the language (`features/switch-language`) and
-the workbook progress (`entities/workbook`).
+Zustand holds the theme (`features/switch-theme`) and the workbook progress (`entities/workbook`).
+The interface language is not state at all: it is the URL (`/en/…` or not), see `i18n.md`.
 TanStack Query owns the reviews list, the review submission and the visit counter; its `QueryClient` is created in
 `AppProviders`.
 This document is the contract both follow.
@@ -15,7 +15,8 @@ This document is the contract both follow.
 | State                                                 | Owner                                                         | Why                                                           |
 | ----------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
 | Reviews, the visit counter, anything served by `/api` | **TanStack Query**                                            | Server state: it lives in Redis behind the API.               |
-| Interface language, theme                             | **Zustand**, persisted to `localStorage`                      | Small, read everywhere, survives a reload.                    |
+| Theme                                                 | **Zustand**, persisted to `localStorage`                      | Small, read everywhere, survives a reload.                    |
+| Interface language                                    | **The URL**; the last one is kept in `conn_lang`              | Each language is its own static page, so nothing switches.    |
 | UI state shared by several slices (an open dialog)    | **Zustand**                                                   | Ephemeral, dies with the page.                                |
 | Workbook notes and best quiz scores                   | **Zustand** in `entities/workbook`, written to `localStorage` | Private to the visitor's device. Nothing is sent to a server. |
 | Form field values, a collapsed panel, a draft review  | **Local `useState`**                                          | Never lift a text input into a global store.                  |
@@ -35,8 +36,10 @@ The keys were fixed by the legacy pages, and existing visitors already have valu
 | `neuroctivity-workbook-v1` | workbook notes and best scores | JSON, as the old `workbook.html` wrote it |
 
 - The keys come from `STORAGE_KEY` in `src/shared/config`. A test checks that the files in
-  `public/` that still read them (the atlas reads `conn_lang`, `theme-init.js` reads the theme) use
-  the same literals.
+  `public/` that read them (the atlas and `locale-init.js` read `conn_lang`, `theme-init.js` reads
+  the theme) use the same literals. `conn_lang` is written by `locale-init.js` on every page load
+  (the language of the page, or `ru` where it keeps a visitor on Russian) and by `LanguageSwitch`;
+  no store holds it.
 - Language and theme stay **plain strings**. Zustand's `persist` middleware wraps values in JSON
   (`{"state":…,"version":…}`) by default, which would break the atlas and `theme-init.js` reading
   the same key and lose every visitor's setting. Use a custom storage adapter that reads and writes the raw
@@ -69,9 +72,11 @@ The HTML is generated at build time, so the server cannot know a visitor's theme
   `src/app/ui/root-layout.tsx` alone, in `eslint.config.ts`. The script's key, value and class are
   checked against `src/shared/config` by a test. It is not inline (see `security-headers.md`). The `<html>`
   element gets `suppressHydrationWarning` for that one attribute only.
-- **Language:** the static HTML is rendered in the default locale. A client leaf reads
-  `conn_lang` after hydration and switches. Never read `localStorage` during render — the server
-  output and the first client render must match.
+- **Language:** every page is built once per language, so the HTML is already in the right one.
+  `public/locale-init.js` (loaded the same way as `theme-init.js`, before it) sends a visitor who
+  saved English, or who is outside the CIS with nothing saved, from a Russian page to its `/en`
+  version before anything paints. Never read `localStorage` during render — the server output and
+  the first client render must match.
 - Randomised content (quiz order) renders only on the client, behind `useIsClient` from
   `shared/lib`, so the server HTML and the first client render match.
 - Components that depend on persisted client state render a stable placeholder until the store

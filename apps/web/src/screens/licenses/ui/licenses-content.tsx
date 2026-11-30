@@ -2,11 +2,14 @@
 
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { localePath } from '@/shared/config';
+import { useLocale } from '@/shared/i18n';
 import { PageHeading, Panel, Section, TextLink } from '@/shared/ui';
 import { LICENSE_DOCUMENTS } from '../config/license-documents';
 
 export const LicensesContent = (): ReactNode => {
   const { t } = useTranslation('licenses');
+  const locale = useLocale();
 
   return (
     <Section>
@@ -22,7 +25,7 @@ export const LicensesContent = (): ReactNode => {
               <p className="m-0 text-body text-muted">
                 {t(`documents.${document.id}.description`)}
               </p>
-              <TextLink href={document.route} className="mt-auto text-nav">
+              <TextLink href={localePath(document.route, locale)} className="mt-auto text-nav">
                 {t('open')}
               </TextLink>
             </Panel>

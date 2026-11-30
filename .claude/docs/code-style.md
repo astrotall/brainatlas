@@ -77,7 +77,7 @@ One component per file, and the file is named after it.
   goes behind `lazy()` and `<Suspense>` with a fallback the same height as the content, so it
   ships in its own chunk and nothing jumps when it arrives. Keep anything a link targets (a
   section `id`, its heading) outside the boundary, so `#anchor` links work before it loads. On the home page everything below the first screen is split this way: the knowledge map, the atlas section, the library, the reviews and the team (`ui/lazy-home-sections.tsx`). A section that has no own heading boundary keeps its anchor in the fallback (`<section id>` of the same height). Data that only a lazy section uses lives in its own config file, or the bundler keeps it in the shared chunk; in a statically rendered page the server HTML stays in
-  place while the chunk loads, so the fallback only shows on client-side renders. Everything inside such a boundary is wrapped in `HydrateInDefaultLocale` (`shared/i18n`): the chunk hydrates after the page has already switched to the visitor's saved language, while its HTML was built in the default one, so without the wrapper a visitor with English saved gets a hydration error and the section is rebuilt on the client. The wrapper renders the default language during hydration and the current one right after. A heavy `iframe` gets `loading="lazy"`, and any timeout
+  place while the chunk loads, so the fallback only shows on client-side renders. A heavy `iframe` gets `loading="lazy"`, and any timeout
   that judges it starts only when it comes into view (`IntersectionObserver`), or it fails while
   still off screen.
 

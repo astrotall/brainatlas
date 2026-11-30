@@ -10,7 +10,7 @@
   "sections": {
     "device": {
       "title": "Data in your browser",
-      "text": "Your interface language, theme, workbook notes and best quiz scores are kept only in your browser’s localStorage on this device. They are never sent to the server. You can remove them by clearing the site’s data in your browser settings, or one topic’s notes with “Clear topic” in the workbook."
+      "text": "Your interface language, theme, workbook notes and best quiz scores are kept only in your browser’s localStorage on this device. They are never sent to the server. You can remove them by clearing the site’s data in your browser settings, or one topic’s notes with “Clear topic” in the workbook. To pick a language on your first visit, the page checks your browser’s languages and time zone on the device itself: if they do not point to a CIS country, the English version opens. This is never sent anywhere or stored; only the chosen language is remembered."
     },
     "visits": {
       "title": "Visit counter",

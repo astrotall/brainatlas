@@ -67,7 +67,8 @@ static. Without it, `next dev` and tests use Cloudflare's always-pass test key; 
 without a real key (or with a test key) shows "reviews are not accepted right now" instead of the
 form.
 
-The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): only `/`, the home page. The
+The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): the home page in each
+language, `/` and `/en`, built from `localePath`. The
 old home URLs `/index` and `/index.html` are redirects to `/` and never serve the page, so they do
 not need the policy.
 
@@ -138,7 +139,8 @@ console after editing the list: Chrome warns about names it does not recognise.
 Every new file must be registered in `PUBLIC_FILE` (`public-files.ts`) **and** given a policy in
 `PUBLIC_FILE_CACHE` (`cache-policy.ts`). An unregistered file fails the public-surface test; a
 registered file without a policy fails the typecheck. Unhashed files, such as
-`public/theme-init.js`, get the moderate policy and never `immutable`. Pages do not belong in
+`public/theme-init.js` and `public/locale-init.js`, get the moderate policy and never `immutable`,
+so a change to either reaches every visitor within the hour. Pages do not belong in
 `public/`: a new page is a Next.js route.
 
 ## Known limits

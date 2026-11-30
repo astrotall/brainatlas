@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { manrope } from '../src/app/styles/fonts';
-import { useLanguageStore } from '../src/features/switch-language';
 import { useThemeStore } from '../src/features/switch-theme';
 import { DARK_THEME_CLASS, THEME } from '../src/shared/config';
 import type { Locale, Theme } from '../src/shared/config';
@@ -12,7 +11,7 @@ import '../src/entities/workbook';
 import '../src/features/take-quiz';
 import '../src/screens/home';
 import '../src/screens/privacy';
-import { i18n } from '../src/shared/i18n';
+import { i18nFor } from '../src/shared/i18n';
 
 export interface StorybookShellProps {
   theme: Theme;
@@ -22,7 +21,6 @@ export interface StorybookShellProps {
 
 export const StorybookShell = ({ theme, locale, children }: StorybookShellProps): ReactNode => {
   const activeTheme = useThemeStore((state) => state.theme);
-  const activeLocale = useLanguageStore((state) => state.locale);
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
@@ -32,21 +30,16 @@ export const StorybookShell = ({ theme, locale, children }: StorybookShellProps)
   }, [theme]);
 
   useEffect(() => {
-    useLanguageStore.setState({ locale, hasHydrated: true });
-  }, [locale]);
-
-  useEffect(() => {
     document.documentElement.classList.toggle(DARK_THEME_CLASS, activeTheme === THEME.DARK);
   }, [activeTheme]);
 
   useEffect(() => {
-    document.documentElement.lang = activeLocale;
-    void i18n.changeLanguage(activeLocale);
-  }, [activeLocale]);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <I18nextProvider i18n={i18n}>
+      <I18nextProvider i18n={i18nFor(locale)}>
         <div className={`${manrope.variable} min-h-screen bg-page font-sans text-ink`}>
           {children}
         </div>

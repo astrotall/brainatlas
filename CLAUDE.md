@@ -46,7 +46,7 @@ Do not revisit these without an explicit instruction from the user.
 | Language        | TypeScript, `strict: true`. Never JavaScript.                                                                                   |
 | Styling         | Tailwind CSS v4; design tokens in `src/app/styles/globals.css`, Manrope through `next/font`                                     |
 | Server state    | TanStack Query (`QueryClient` in `src/app/config/query-client.ts`; the reviews list and submission)                             |
-| Client state    | Zustand (theme and language stores in `features/switch-theme`, `features/switch-language`)                                      |
+| Client state    | Zustand (the theme store in `features/switch-theme`); the language is the URL, see the i18n guide                               |
 | Validation      | Zod at every external boundary: API responses, `localStorage`, URL params                                                       |
 | i18n            | i18next + react-i18next, `ru` + `en`, set up in `src/shared/i18n`                                                               |
 | Tests           | Vitest; Testing Library + jsdom for `*.test.tsx`                                                                                |
@@ -98,13 +98,17 @@ is reported as unverified until a preview confirms it.
 
 ## Public surface
 
-`public/` holds the atlas, its preview image, the two licence texts and `theme-init.js`, each
+`public/` holds the atlas, its preview image, the two licence texts, `theme-init.js` and `locale-init.js`, each
 registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`,
-`/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data` and `/privacy` are Next.js pages. `/atlas` is a rewrite to the atlas file. The retired
+`/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data` and `/privacy` are Next.js pages, in Russian; each has an
+English twin under `/en` (`/en`, `/en/workbook`, …), built statically from the same screens (`app/(ru)/` and `app/en/`, two root
+layouts). `locale-init.js` sends visitors who saved English, or who are outside the CIS with nothing saved, to the `/en` page
+before it paints (see the i18n guide). Unknown URLs get the global not-found page. `/atlas` is a rewrite to the atlas file, one
+address for both languages. The retired
 URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`, and the atlas's old `/mozg-3d-atlas-2` and `/mozg-3d-atlas-2.html`) are permanent
 redirects to the new pages (`LEGACY_REDIRECTS`), so old links and bookmarks keep working; the atlas
 itself still links to `index.html`. `/robots.txt` and `/sitemap.xml` are generated at build time from `src/app/config/seo-routes.ts`
-(the sitemap lists the pages and the atlas; the API is disallowed). Absolute URLs come from
+(the sitemap lists the pages in both languages with `hreflang` alternates, and the atlas; the API is disallowed). Absolute URLs come from
 `SITE_URL` in `src/shared/config/site.ts`: the `SITE_URL` variable, else Vercel's
 `VERCEL_PROJECT_PRODUCTION_URL`, else localhost. Every variable the build reads is listed in
 `turbo.json` → `build.env`; Turborepo's strict mode hides any other from the build. Rewrites and redirects are defined once in

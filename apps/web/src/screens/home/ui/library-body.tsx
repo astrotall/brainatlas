@@ -3,13 +3,15 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { featuredLibrary, LIBRARY_GROUPS, ResourceGroup, useSourceLinks } from '@/entities/library';
-import { ROUTE } from '@/shared/config';
+import { localePath, ROUTE } from '@/shared/config';
+import { useLocale } from '@/shared/i18n';
 import { BUTTON_VARIANT, ButtonLink, SectionHeading } from '@/shared/ui';
 
 const FEATURED_GROUPS = featuredLibrary(LIBRARY_GROUPS);
 
 export const LibraryBody = (): ReactNode => {
   const { t } = useTranslation('library');
+  const locale = useLocale();
   const toLinks = useSourceLinks();
 
   return (
@@ -25,7 +27,11 @@ export const LibraryBody = (): ReactNode => {
           />
         ))}
       </div>
-      <ButtonLink href={ROUTE.LIBRARY} variant={BUTTON_VARIANT.OUTLINE} className="self-start">
+      <ButtonLink
+        href={localePath(ROUTE.LIBRARY, locale)}
+        variant={BUTTON_VARIANT.OUTLINE}
+        className="self-start"
+      >
         {t('section.all')}
       </ButtonLink>
     </>

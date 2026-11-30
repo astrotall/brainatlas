@@ -2,6 +2,8 @@ export { buildCacheHeaderRules, CACHE_CONTROL, PUBLIC_FILE_CACHE } from './cache
 export type { CacheControl } from './cache-policy';
 export { DEFAULT_LOCALE, isLocale, LOCALE, LOCALES, toLocale } from './locales';
 export type { Locale } from './locales';
+export { LOCALE_PREFIX, localePath, LOCALIZED_ROUTES, splitLocalePath } from './locale-paths';
+export type { LocalizedPathname } from './locale-paths';
 export {
   ATLAS_PREVIEW_SIZE,
   ATLAS_SHA256,

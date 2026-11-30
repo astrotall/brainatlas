@@ -1,5 +1,5 @@
-import { ROUTE, SECTION_ID, toSectionAnchor } from '@/shared/config';
-import type { SectionId } from '@/shared/config';
+import { localePath, ROUTE, SECTION_ID, toSectionAnchor } from '@/shared/config';
+import type { Locale, SectionId } from '@/shared/config';
 
 export const NAV_KEY = {
   COURSE: 'course',
@@ -30,13 +30,13 @@ export interface NavItem {
   href: string;
 }
 
-export const buildNavItems = (isHome: boolean): NavItem[] =>
+export const buildNavItems = (isHome: boolean, locale: Locale): NavItem[] =>
   NAV_TARGETS.map(({ key, section, pageHref }) => ({
     key,
-    href: isHome && section !== undefined ? toSectionAnchor(section) : pageHref,
+    href: isHome && section !== undefined ? toSectionAnchor(section) : localePath(pageHref, locale),
   }));
 
-export const homeHref = (isHome: boolean): string =>
-  isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT;
+export const homeHref = (isHome: boolean, locale: Locale): string =>
+  isHome ? toSectionAnchor(SECTION_ID.TOP) : localePath(ROUTE.ROOT, locale);
 
 export const HEADER_FLOAT_OFFSET_PX = 80;

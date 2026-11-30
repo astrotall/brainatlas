@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitch } from '@/features/switch-language';
 import { ThemeToggle } from '@/features/switch-theme';
+import { useLocale } from '@/shared/i18n';
 import { classNames, useIsScrolledPast } from '@/shared/lib';
 import { Button, BUTTON_SIZE, BUTTON_VARIANT, Icon, ICON, Logo } from '@/shared/ui';
 import { HEADER_FLOAT_OFFSET_PX, homeHref } from '../config/nav-items';
@@ -23,6 +24,7 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
   const { t } = useTranslation(['header', 'common']);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuId = useId();
+  const locale = useLocale();
   const isFloating = useIsScrolledPast(HEADER_FLOAT_OFFSET_PX);
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
     <header className="relative z-40 border-b border-line bg-page text-ink">
       <div className="flex items-center justify-between gap-4 px-5 py-3 md:px-12">
         <Logo
-          href={homeHref(isHome)}
+          href={homeHref(isHome, locale)}
           name={t('common:brand.name')}
           tagline={t('common:brand.tagline')}
           label={t('header:home')}

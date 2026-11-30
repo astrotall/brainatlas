@@ -15,6 +15,7 @@ const nextConfig = (phase: string): NextConfig => {
   return {
     poweredByHeader: false,
     agentRules: false,
+    experimental: { globalNotFound: true },
     images: {
       unoptimized: true,
       localPatterns: [{ pathname: '/__image-optimizer-disabled__', search: '' }],

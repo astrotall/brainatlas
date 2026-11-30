@@ -3,7 +3,15 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useVisitStats } from '@/entities/visit';
-import { MADE_BY, ROUTE, SECTION_ID, SOCIAL_LINK, toSectionAnchor } from '@/shared/config';
+import {
+  localePath,
+  MADE_BY,
+  ROUTE,
+  SECTION_ID,
+  SOCIAL_LINK,
+  toSectionAnchor,
+} from '@/shared/config';
+import { useLocale } from '@/shared/i18n';
 import { formatCount } from '@/shared/lib';
 import { TEXT_LINK_UNDERLINE, TextLink } from '@/shared/ui';
 
@@ -19,6 +27,7 @@ export interface SiteFooterProps {
 
 export const SiteFooter = ({ isHome = false }: SiteFooterProps): ReactNode => {
   const { t, i18n } = useTranslation('footer');
+  const locale = useLocale();
   const variant = isHome ? 'home' : 'page';
   const stats = useVisitStats();
   const count = (value: number | undefined): string =>
@@ -31,14 +40,18 @@ export const SiteFooter = ({ isHome = false }: SiteFooterProps): ReactNode => {
         <p className="m-0 text-fine text-muted">{t('about')}</p>
         <nav aria-label={t('licenses')} className="flex flex-wrap gap-x-5 gap-y-2 text-fine">
           {FOOTER_LINKS.map((link) => (
-            <TextLink key={link.key} href={link.href} underline={TEXT_LINK_UNDERLINE.ALWAYS}>
+            <TextLink
+              key={link.key}
+              href={localePath(link.href, locale)}
+              underline={TEXT_LINK_UNDERLINE.ALWAYS}
+            >
               {t(`links.${link.key}`)}
             </TextLink>
           ))}
         </nav>
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
           <TextLink
-            href={isHome ? toSectionAnchor(SECTION_ID.TOP) : ROUTE.ROOT}
+            href={isHome ? toSectionAnchor(SECTION_ID.TOP) : localePath(ROUTE.ROOT, locale)}
             className="text-nav"
           >
             {t(`up.${variant}`)}

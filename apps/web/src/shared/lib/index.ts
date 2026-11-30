@@ -4,7 +4,7 @@ export { useIsScrolledPast } from './scroll/use-is-scrolled-past';
 export { formatCount } from './format/format-count';
 export { formatDate } from './format/format-date';
 export { formatOrdinal } from './format/format-ordinal';
-export { pageMetadata, socialMetadata } from './seo/page-metadata';
+export { byLocale, languageAlternates, pageMetadata, socialMetadata } from './seo/page-metadata';
 export type { PageMetadataInput } from './seo/page-metadata';
 export { shuffle } from './random/shuffle';
 export type { RandomSource } from './random/shuffle';
