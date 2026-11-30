@@ -13,6 +13,7 @@ describe('generated API types', () => {
       text: string;
       lang: 'ru' | 'en';
       turnstileToken: string;
+      name?: string | null;
     }>();
     expectTypeOf<CreatedBody>().toEqualTypeOf<{ status: 'pending' }>();
   });
@@ -26,6 +27,7 @@ describe('generated API types', () => {
       lang: 'ru' | 'en';
       translated: boolean;
       createdAt: string;
+      name?: string;
     }>();
   });
 

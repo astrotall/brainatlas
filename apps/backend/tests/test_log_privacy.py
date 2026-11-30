@@ -36,6 +36,7 @@ from tests.transport.test_telegram_webhook import (
     HEADERS,
     REVIEW_TEXT,
     SECRET,
+    SUBMISSION,
     WEBHOOK,
     Site,
     message_update,
@@ -316,6 +317,25 @@ def test_moderation_writes_ids_and_events_never_the_text_the_translation_or_the_
 AUTHOR_NAME = "Секретная Анна Private"
 
 
+def test_a_failed_named_submit_never_logs_the_name(capsys: pytest.CaptureFixture[str]) -> None:
+    client = client_over(Upstash(error=httpx.ConnectError("down")))
+    written(capsys)
+    body = {
+        "rating": 5,
+        "text": REVIEW_TEXT,
+        "lang": "ru",
+        "turnstileToken": VALID_TOKEN,
+        "name": AUTHOR_NAME,
+    }
+
+    response = client.post("/api/reviews", json=body)
+
+    output = written(capsys)
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert events(output) == ["service_unavailable"]
+    assert_private(output, AUTHOR_NAME, "Секрет", "Private")
+
+
 def test_a_damaged_name_is_logged_without_the_name(capsys: pytest.CaptureFixture[str]) -> None:
     secret = f"{AUTHOR_NAME} {'x' * 50}"
     runner = FakeRedisRunner()
@@ -341,3 +361,23 @@ def test_a_damaged_name_is_logged_without_the_name(capsys: pytest.CaptureFixture
     assert page.reviews == []
     assert set(events(output)) == {"review_record_skipped"}
     assert_private(output, secret, AUTHOR_NAME, "Секрет")
+
+
+def test_a_named_review_through_moderation_never_logs_the_name(capsys: pytest.CaptureFixture[str]) -> None:
+    site = Site()
+    configure_logging("debug")
+    written(capsys)
+
+    response = site.client.post("/api/reviews", json={**SUBMISSION, "name": AUTHOR_NAME})
+    [review_id] = site.reviews.store.reviews
+    site.send(tap_update(1, decision_token(Decision.APPROVE, UUID(review_id))))
+    [prompt] = site.moderation.prompts.prompts
+    site.send(message_update(2, TRANSLATION, reply_to=prompt.message_id))
+    site.send(message_update(3, "/pending"))
+    listed = site.client.get("/api/reviews?lang=en").json()["items"]
+
+    output = written(capsys)
+    assert response.status_code == HTTPStatus.ACCEPTED
+    assert [item["name"] for item in listed] == [AUTHOR_NAME]
+    assert "review_approved" in events(output)
+    assert_private(output, AUTHOR_NAME, "Секрет", "Private")

@@ -81,6 +81,11 @@ export interface components {
         CreateReviewRequest: {
             /** @description Declared language of the text: the UI language at submit time */
             lang: components["schemas"]["Language"];
+            /**
+             * Name
+             * @description Optional author name, shown as written in both languages, never translated. Normalized like text, then every run of whitespace becomes one space; counted in code points after that. Omitted, null, or empty after normalization means no name. Links are rejected.
+             */
+            name?: string | null;
             /** Rating */
             rating: number;
             /**
@@ -144,6 +149,11 @@ export interface components {
             id: string;
             /** @description Language of the returned text */
             lang: components["schemas"]["Language"];
+            /**
+             * Name
+             * @description Author name, the same in both languages; absent when the visitor gave none
+             */
+            name?: string;
             /** Rating */
             rating: number;
             /** Text */

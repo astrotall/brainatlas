@@ -12,12 +12,31 @@ SCHEMAS = ("components", "schemas")
         ("CreateReviewRequest", "text", {"type": "string", "minLength": 10, "maxLength": 1000}),
         ("CreateReviewRequest", "turnstileToken", {"type": "string", "minLength": 1, "maxLength": 2048}),
         ("Review", "rating", {"type": "integer", "minimum": 1, "maximum": 5}),
+        ("Review", "name", {"type": "string", "minLength": 1, "maxLength": 50}),
     ],
 )
 def test_publishes_the_limits_of_a_field(schema: str, field: str, limits: dict[str, object]) -> None:
     published = node(*SCHEMAS, schema, "properties", field)
 
     assert {key: published[key] for key in limits} == limits
+
+
+def test_publishes_the_request_name_as_an_optional_nullable_string_of_at_most_fifty() -> None:
+    request = node(*SCHEMAS, "CreateReviewRequest")
+    published = node(*SCHEMAS, "CreateReviewRequest", "properties", "name")
+
+    assert request["required"] == ["rating", "text", "lang", "turnstileToken"]
+    assert published["anyOf"] == [{"type": "string", "maxLength": 50}, {"type": "null"}]
+    assert "default" not in published
+
+
+def test_publishes_the_listed_name_as_optional_and_never_null() -> None:
+    review = node(*SCHEMAS, "Review")
+    published = node(*SCHEMAS, "Review", "properties", "name")
+
+    assert review["required"] == ["id", "rating", "text", "lang", "translated", "createdAt"]
+    assert "anyOf" not in published
+    assert "default" not in published
 
 
 def test_publishes_the_languages_as_an_enum() -> None:
