@@ -23,10 +23,13 @@ export const ReviewCard = ({ review }: ReviewCardProps): ReactNode => {
       <blockquote className="m-0 text-heading font-semibold tracking-heading md:text-heading-md">
         {review.text}
       </blockquote>
-      <figcaption className="text-small text-muted">
-        {review.translated
-          ? t('review:card.translated', { date })
-          : t('review:card.original', { date })}
+      <figcaption className="flex flex-col gap-1 text-small text-muted">
+        {review.name === undefined ? null : <bdi className="font-bold text-ink">{review.name}</bdi>}
+        <span>
+          {review.translated
+            ? t('review:card.translated', { date })
+            : t('review:card.original', { date })}
+        </span>
       </figcaption>
     </figure>
   );

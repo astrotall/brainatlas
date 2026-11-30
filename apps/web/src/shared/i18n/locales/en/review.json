@@ -6,6 +6,8 @@
   "form": {
     "label": "Review form",
     "rating": "Rating",
+    "name": "Your name",
+    "namePlaceholder": "How to sign your review",
     "text": "Your review",
     "placeholder": "What you liked, what was missing",
     "submit": "Send for moderation",
@@ -27,7 +29,11 @@
     "turnstileFailed": "The Cloudflare check failed. Complete it again and resend your review.",
     "rateLimited_one": "Too many reviews in a row. Try again in {{count}} minute.",
     "rateLimited_other": "Too many reviews in a row. Try again in {{count}} minutes.",
-    "rateLimitedLater": "Too many reviews in a row. Please try again later."
+    "rateLimitedLater": "Too many reviews in a row. Please try again later.",
+    "nameMissing": "Write how to sign your review.",
+    "nameTooLong_one": "A name can be at most {{count}} character.",
+    "nameTooLong_other": "A name can be at most {{count}} characters.",
+    "nameLinksNotAllowed": "Remove the link or web address from your name."
   },
   "sent": {
     "title": "Thank you for your review",

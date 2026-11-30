@@ -9,7 +9,12 @@ import { createSubmitReviewAction, FORM_INTENT } from './submit-review-action';
 import type { SubmitInput } from './submit-review-action';
 
 const TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
-const VALID: SubmitInput = { rating: 5, text: '  Понятно и без воды.  ', turnstileToken: TOKEN };
+const VALID: SubmitInput = {
+  rating: 5,
+  name: ' Анна  ',
+  text: '  Понятно и без воды.  ',
+  turnstileToken: TOKEN,
+};
 
 const submitIntent = (input: SubmitInput = VALID) => ({ kind: FORM_INTENT.SUBMIT, input }) as const;
 
@@ -28,6 +33,7 @@ describe('submit review action', () => {
     );
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
       rating: 5,
+      name: 'Анна',
       text: 'Понятно и без воды.',
       lang: LOCALE.RU,
       turnstileToken: TOKEN,

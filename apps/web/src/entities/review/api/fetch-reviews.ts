@@ -12,6 +12,7 @@ const reviewSchema = z.object({
   id: z.string().min(1),
   rating: z.number().int().min(REVIEW_RATING_MIN).max(REVIEW_RATING_MAX),
   text: z.string(),
+  name: z.string().min(1).exactOptional(),
   lang: z.enum(LOCALES),
   translated: z.boolean(),
   createdAt: z.iso.datetime({ offset: true }),

@@ -4,6 +4,7 @@ import type { ReviewError } from '../lib/validate-review';
 
 export interface ReviewDraft {
   rating: number;
+  name: string;
   text: string;
   lang: Locale;
   turnstileToken: string;
