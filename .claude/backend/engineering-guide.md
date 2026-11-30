@@ -347,6 +347,8 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 
 - Every visitor write (`POST /api/reviews`, `POST /api/visit`) is rate-limited. Over the limit →
   `429 rate_limited` with `Retry-After`.
+- In front of the function, one Vercel Firewall rule limits each address on every `/api/` path
+  except the Telegram webhook ("Vercel Firewall rate limit on `/api/*`" under "Visit counter").
 - **`POST /api/visit` is exempt from Turnstile** (explicit decision, BRA-8): a human check on every
   page load would put the widget and its CSP on every page and cost a Cloudflare call per view, for
   a vanity number. It keeps a per-address request cap and a new-visitor cap, both inside its one
@@ -400,21 +402,21 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 ### Middleware order
 
 Outermost first: `ApplyResponseDefaults` (`Cache-Control: no-store` unless the route set one,
-`X-Content-Type-Options: nosniff`) → `AnswerHeadAsGet` → `ContainUnhandledErrors` →
-`LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
-updates can carry a 4096-character message; rejects before parsing). `LimitBodySize` applies only
-to a request that fully matches a route (path and method); any other request goes on with its body
-unread, so the router answers `404` / `405` as it would for a small body (BRA-20). `AnswerHeadAsGet`
-runs a `HEAD` through the `GET` route, so validation, `308`, `404`, `405`, `422` and `503` are
-identical, and drops the body. It also marks the request in a copy of `scope["state"]`
-(`transport/head.py`, `answers_head`): after every check has passed, `list_reviews` and
-`read_stats` answer a marked request with `head_answer` (status, `Content-Type` and
-`Cache-Control` of the `GET`, no `Content-Length`) instead of reading the store (BRA-38). Vercel
-never serves `HEAD` from the cache, so a store read on `HEAD` would be an uncapped per-request
-cost. Rejected: `405` for `HEAD` (RFC 9110 §9.1 requires it of a general-purpose server; it breaks
-link checkers and monitors), an in-process cache (still a read per instance and per cold start,
-plus a second staleness window), and separate `@router.head` routes (the dependency list would be
-duplicated and could drift, letting a `HEAD` skip a check). The contract, including why
+`X-Content-Type-Options: nosniff`) → `AnswerHeadAsGet` → `ContainUnhandledErrors` → `LimitBodySize`
+(16 KiB, 64 KiB for `/api/telegram/webhook`, whose updates can carry a 4096-character message;
+rejects before parsing). `LimitBodySize` applies only to a request that fully matches a route (path
+and method); any other request goes on with its body unread, so the router answers `404` / `405` as
+it would for a small body (BRA-20). `AnswerHeadAsGet` runs a `HEAD` through the `GET` route, so
+validation, `308`, `404`, `405`, `422` and `503` are identical, and drops the body. It also marks
+the request in a copy of `scope["state"]` (`transport/head.py`, `answers_head`): after every check
+has passed, `list_reviews` and `read_stats` answer a marked request with `head_answer` (status,
+`Content-Type` and `Cache-Control` of the `GET`, no `Content-Length`) instead of reading the store
+(BRA-38). When BRA-38 was made, Vercel did not cache `HEAD` (BRA-33), so a store read on `HEAD` was
+an uncapped per-request cost; it now caches it apart from `GET` (`api-contract.md` → "`HEAD`
+(BRA-38)"). Rejected: `405` for `HEAD` (RFC 9110 §9.1 requires it of a general-purpose server; it
+breaks link checkers and monitors), an in-process cache (still a read per instance and per cold
+start, plus a second staleness window), and separate `@router.head` routes (the dependency list
+would be duplicated and could drift, letting a `HEAD` skip a check). The contract, including why
 `Content-Length` is omitted, is in `api-contract.md` → "`HEAD` (BRA-38)".
 
 ## Resilience
@@ -755,11 +757,13 @@ the budget, and it is fixed:
 | `GET /api/stats`   |          1 |                         3 |      `1 × 96 × 3 × 30` = 8,640 |
 | everything else    |          0 |                         — |  `no-store`, nothing is cached |
 
-The 3 keys hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What
-this depends on" in "Routing `/api/*` to one app"). `HEAD` is never served from the cache, so it
-reaches the function on every request, but it costs 0 commands (BRA-38) and adds nothing to these
-figures. Before BRA-38 it ran the read, 2 commands for the list and 3 for the stats, without a cap:
-about 6 `HEAD`s a minute for a month (`6 × 1,440 × 30` ≈ 259K requests, × 2) used up the 500K plan.
+The 3 keys hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What this
+depends on" in "Routing `/api/*` to one app"). `HEAD` has cache entries of its own (production,
+BRA-45), and a `HEAD` that reaches the function costs 0 commands (BRA-38), so it adds nothing to
+these figures; which method Vercel sends to revalidate such an entry is not verified. Before BRA-38,
+while Vercel did not cache `HEAD`, each one ran the read, 2 commands for the list and 3 for the
+stats, without a cap: about 6 `HEAD`s a minute for a month (`6 × 1,440 × 30` ≈ 259K requests, × 2)
+used up the 500K plan.
 
 **Before BRA-33**, on Services, per region and month, with the path spellings Vercel does not
 normalise (each letter of `reviews` and `stats` plain or `%XX`; their hex codes are digits only, so
@@ -796,22 +800,22 @@ month per region at the maximum size, ≈ 40 GB realistic.
 and `HEAD` on the ASGI scope itself, so no client library normalises the path first. The last
 column is what production showed (BRA-33, `https://brainatlas-ebon.vercel.app`, Vercel Services):
 
-| Variant                            | Example                                                                     | Function answers                                                                                  | Cacheable         | Production                                                           |
-| ---------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------- |
-| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                                                                             | yes: 3            | `HIT` on repeats                                                     |
-| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)                                                                       | no                | never reaches the function: the CDN normalises the query first       |
-| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)                                                                       | no                | was `200 MISS` per spelling; to be checked after the deploy          |
-| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                | `422` `no-store` (`__path=x`)                                        |
-| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                                                                                    | no                | was `200 MISS`; `/api/index?lang=ru` already `404`                   |
-| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)                                                                  | no                | `404` `no-store`                                                     |
-| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                                                                             | no                | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404            |
-| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                                                                             | no                | `404` `no-store`                                                     |
-| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                                                                             | no                | not probed                                                           |
-| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                                                                             | no                | `308` from Vercel to the single-slash URL                            |
-| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                                                                             | no                | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404`  |
-| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                                                                             | no                | not probed                                                           |
-| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | —                 | **never cached**: `MISS`, age 0, every time; 0 commands since BRA-38 |
-| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header                                                                 | one entry per URL | not probed                                                           |
+| Variant                            | Example                                                                     | Function answers                                                                                  | Cacheable             | Production                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
+| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                                                                             | yes: 3                | `HIT` on repeats                                                    |
+| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)                                                                       | no                    | never reaches the function: the CDN normalises the query first      |
+| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)                                                                       | no                    | was `200 MISS` per spelling; to be checked after the deploy         |
+| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                    | `422` `no-store` (`__path=x`)                                       |
+| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                                                                                    | no                    | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
+| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)                                                                  | no                    | `404` `no-store`                                                    |
+| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                                                                             | no                    | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
+| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                                                                             | no                    | `404` `no-store`                                                    |
+| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                                                                             | no                    | not probed                                                          |
+| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                                                                             | no                    | `308` from Vercel to the single-slash URL                           |
+| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                                                                             | no                    | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
+| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                                                                             | no                    | not probed                                                          |
+| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | yes, apart from `GET` | `HIT` / `STALE` on the cached reads (BRA-45); `MISS` in BRA-33      |
+| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header                                                                 | one entry per URL     | not probed                                                          |
 
 **Verified on Vercel (BRA-33):** the CDN normalises the query before its cache lookup and before
 the function (`?lang=ru&`, `?lang=r%75` and `_%5Fpath` share the entry of the plain spelling) but
@@ -824,10 +828,6 @@ function; `/api/index*` is reachable from outside.
 
 **Known gaps:**
 
-- **A `HEAD` flood still invokes the function (BRA-45).** `HEAD` costs no Redis command since
-  BRA-38, but Vercel never caches it, so every `HEAD` is a function invocation against the Hobby
-  allowance, without a cap in the repo. BRA-45 owns the mitigation: a Vercel Firewall rate limit on
-  `/api/*`, configured in the dashboard.
 - **Encoded paths depend on the runtime** (see "What this depends on"): if a deploy shows
   `/api/%72eviews?lang=ru` answering `200`, gap 2 of BRA-33 is open again at ≈ 1.75M a month per
   region.
@@ -918,7 +918,8 @@ too, so the most expensive hour spends its repeats first: `6 + 780 repeats × 4 
 the request cap costs 2 more. Refusing in Redis can never be free, so a sustained loop from one
 address (1 request a second ≈ `3,721 + 2,700 × 2` ≈ 9.1K commands an hour) can still exhaust the
 monthly budget in days. The caps bound inflation (at most 120 new visitors per address an hour);
-only something in front of the function bounds the budget: the Vercel Firewall rule below.
+only something in front of the function bounds the budget: the Vercel Firewall rule on `/api/*`
+below.
 
 **Rollout and rollback (BRA-28).** The only layout change is the window key: the old
 `rl:visit:{client}:{n}` hash is no longer read or written, and the new `rl:visit-hour:{client}:{n}`
@@ -929,7 +930,19 @@ count the same visitor once (tested with the old script). **Rollback** = redeplo
 version; it uses the old key name again, which cannot collide with the new one, and its caps also
 start again once.
 
-### Vercel Firewall rate limit on `/api/visit` (BRA-28, applied by hand)
+### Vercel Firewall rate limit on `/api/*` (BRA-28, widened in BRA-45, applied by hand)
+
+Live in production. It is configured in the Vercel dashboard only, so nothing in the repository
+creates, changes or tests it.
+
+| Field  | Value                                                                                                |
+| ------ | ---------------------------------------------------------------------------------------------------- |
+| If     | Request Path **Starts with** `/api/` **AND** Request Path **Does not equal** `/api/telegram/webhook` |
+| Then   | Rate Limit, **Fixed Window**                                                                         |
+| Window | **600 s** (10 minutes)                                                                               |
+| Limit  | **150** requests                                                                                     |
+| Key    | **IP**                                                                                               |
+| Action | **Too Many Requests (429)** (the default)                                                            |
 
 Per Vercel's docs (checked for BRA-26 and BRA-28): WAF rate limiting is available on Hobby with
 **one** rate-limit rule per project within three custom rules, keyed by IP or JA4, fixed windows
@@ -939,42 +952,63 @@ counters per region; mitigated traffic does not count as CDN requests or data tr
 https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing). It **cannot live in the
 repository**: `vercel.json` → `routes[].mitigate` supports only `deny` and `challenge`, not rate
 limiting (https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules), and `vercel.ts`
-documents no firewall property. So it is set in the dashboard, and nothing is added to the repo.
+documents no firewall property.
 
-| Field  | Value                                     |
-| ------ | ----------------------------------------- |
-| Name   | `visit-rate-limit`                        |
-| If     | Request Path **Equals** `/api/visit`      |
-| Then   | Rate Limit, **Fixed Window**              |
-| Window | **600 s** (10 minutes)                    |
-| Limit  | **150** requests                          |
-| Key    | **IP**                                    |
-| Action | **Too Many Requests (429)** (the default) |
+- **Why one rule.** Hobby allows only one rate-limit rule, so the BRA-28 rule on `/api/visit` alone
+  (also 150 per 600 s) was widened to `/api/`. The number for the visit counter is unchanged, but
+  every other API path now spends the same per-address budget.
+- **Why the webhook is excluded.** Telegram delivers updates from a few addresses and must never get
+  a `429`.
+- **What it protects.** Every request the CDN does not answer from its cache invokes the function:
+  `308`, `404` and `422` answers, `POST`s and `/api/health` are never cached (`HEAD` on the two
+  cached reads now has its own cache entry; `api-contract.md` → "`HEAD` (BRA-38)"). The rule caps
+  how often one address can do that, and so the function invocations and CPU spent on the Hobby
+  plan, on top of the Redis protections. Requests the CDN does serve from cache spend the budget
+  too. One address gets about 900–1,050 requests an hour per region (fixed 10-minute windows need
+  not line up with the clock hour), which also caps the Redis spend of its visit calls near
+  3.7K–4.0K commands an hour.
+- **Why 150.** A page load makes 2–3 API calls (`POST /api/visit`, `GET /api/stats`, and
+  `GET /api/reviews` on the home page), so one visitor needs about 50 or more page loads in 10
+  minutes to reach it. In-app navigation and returning to the tab can refetch the stats or the list
+  once they are older than 60 s, and those calls count too.
+- **Shared addresses.** A school, an office or a shared Wi-Fi network has one budget. 30 people
+  behind one address have 5 requests each per 10 minutes: all of them opening the home page at once
+  (about 90 requests) passes, all of them browsing several pages in the same window does not.
+- **What a limited visitor sees.** The pages still load, because the rule matches only `/api/`. The
+  visit is not counted, the footer and the reviews list cannot refresh, and a review submission
+  fails with the site's general "unavailable" message: the firewall's answer is plain text with
+  `x-vercel-mitigated: deny` and no `Retry-After`, not the API's `429 rate_limited` envelope.
+- **What it does not cover.** `/api` without a trailing slash does not start with `/api/`, and
+  `vercel.json` still sends it to the function (`404`). `/api/telegram/webhook` is excluded by
+  design: a request with a wrong secret costs no Redis command but is still an invocation. Neither
+  is capped.
 
-Why these numbers: 150 per 10 minutes is 900 an hour, the code's request cap, so the rule never
-refuses what the code would accept over an even hour. A class of 30 pupils loading 20 pages an hour
-(about 100 per 10 minutes) passes, and so does a whole class opening the site at once. One IP
-then reaches the function at most about 900–1,050 times an hour (fixed 10-minute windows need not
-line up with the clock hour), which caps its Redis spend near 3.7K–4.0K commands an hour instead of
-leaving it unbounded. The site ignores the answer of `/api/visit`, so a 429 from the firewall only
-means the visit is not counted. **Once the frontend's once-a-day flag ships**, tighten it to **30
-per 600 s**: a class then sends about 30 calls a day.
+**Verified on production (BRA-45):** 170 `GET /api/health` from one address gave 150 × `200` and
+20 × `429`, and the window reset after 10 minutes.
 
-Steps, in the Vercel dashboard of the project:
+**Not verified:** that Telegram's path stays unlimited under load, whether blocked requests count as
+function invocations, and what happens past the 1,000,000 included requests on Hobby.
 
-1. Open the project → **Firewall** → **Configure** → **+ New Rule**.
-2. Name `visit-rate-limit`. **If**: Request Path, Equals, `/api/visit`.
-3. **Then**: Rate Limit. Accept the pricing dialog the first time (**Continue**).
-4. **Fixed Window**, Time Window `600` s, Request Limit `150`, counting key **IP**.
-5. Action **Too Many Requests (429)**, then **Save Rule**.
-6. **Review Changes** → **Publish**.
-7. Check: 200 quick `curl -X POST https://<production host>/api/visit` from one machine end in
-   `429` responses that are not the API's JSON envelope (they come from the firewall).
+**Operations.**
 
-Not verified (the docs do not say, and the monorepo deploy is not wired): whether the WAF matches
-the path before the `/api/*` rewrite (expected, since the rule runs in front of routing; step 7
-checks it), whether requests it blocks still count as function invocations, and what happens past
-the 1,000,000 included requests on Hobby.
+- The rule belongs to the Vercel project: a new project or environment needs it recreated by hand.
+  1. Open the project → **Firewall** → **Configure** → **+ New Rule** (on the existing project, edit
+     the rule: there is no room for a second rate-limit rule).
+  2. **If**: Request Path, Starts with, `/api/`. Add an **AND** condition: Request Path, Does not
+     equal, `/api/telegram/webhook`.
+  3. **Then**: Rate Limit. Accept the pricing dialog the first time (**Continue**).
+  4. **Fixed Window**, Time Window `600` s, Request Limit `150`, counting key **IP**.
+  5. Action **Too Many Requests (429)**, then **Save Rule**.
+  6. **Review Changes** → **Publish**.
+  7. Check: 170 quick `curl https://<production host>/api/health` from one machine end in `429`.
+     That machine stays limited on every `/api/` path until the window ends.
+- Every change needs **Review Changes** → **Publish**; a saved rule that is not published does
+  nothing.
+- **Tightening later.** Once the once-a-day browser flag (BRA-25, below) ships, visit calls almost
+  disappear and the limit can be lowered, for example to **30 per 600 s**, the value planned while
+  the rule covered `/api/visit` only. It now also counts stats, reviews and everything else under
+  `/api/`: a class of 30 opening the home page would send about 90 requests even with the flag, so
+  redo that arithmetic before choosing the number.
 
 ### Optional follow-up: a once-a-day flag in the browser
 

@@ -46,6 +46,12 @@ wherever `GET` is). Trailing slashes are not redirected: `/api/health/` is `404`
 matched before the body is read, so an unknown path or a wrong method is `404` / `405` whatever the
 size of the body (BRA-20).
 
+On production a Vercel Firewall rule (BRA-45) also limits one address to 150 requests per 10
+minutes across every path starting with `/api/` except `/api/telegram/webhook`. Over it, the
+firewall answers `429` itself, before the function: plain text, not the error envelope, without
+`Retry-After`, so a client cannot expect the envelope on every `429`. The rule is described in
+`engineering-guide.md` → "Vercel Firewall rate limit on `/api/*`".
+
 ## Reviews
 
 ### `GET /api/reviews?lang=ru|en`
@@ -386,17 +392,20 @@ and private-use characters, as Python's `str.isprintable()` defines them. `limit
 | everything else, every error | `no-store`                                                                |
 
 These are the headers the function sends. Vercel's CDN consumes the shared-cache directives and
-forwards only `Cache-Control: public` to the browser (observed in production with Vercel
-Services), so a browser does not cache the list or the stats by itself and every page load asks the
-CDN. The CDN does cache `GET`: `x-vercel-cache: HIT` with an `age` that grows up to `s-maxage`.
-A `HEAD` request is not served from that cache (`MISS`, `age: 0`), so check caching with `GET`
+forwards only `Cache-Control: public` to the browser (observed in production with Vercel Services),
+so a browser does not cache the list or the stats by itself and every page load asks the CDN. The
+CDN does cache `GET`: `x-vercel-cache: HIT` with an `age` that grows up to `s-maxage`. A `HEAD`
+request is not served from the `GET`'s entry: Vercel caches it separately (production, BRA-45;
+during BRA-33 every `HEAD` was `MISS`, `age: 0`), so check the caching of a `GET` with `GET`
 (`curl -s -o /dev/null -D -`), not `curl -I`.
 
 ### `HEAD` (BRA-38)
 
-Vercel never serves `HEAD` from the `GET` cache entry (production, BRA-33: `MISS`, `age: 0`,
-three times in a row right after a `GET` `HIT`), so every `HEAD` reaches the function. A `HEAD`
-on `/api/reviews` or `/api/stats` therefore costs **0 Redis commands**, whatever the query:
+Vercel never serves `HEAD` from the `GET` cache entry. When BRA-38 was made it did not cache `HEAD`
+at all (production, BRA-33: `MISS`, `age: 0`, three times in a row right after a `GET` `HIT`); on
+production now (BRA-45) the two cached reads answer `HEAD` from a separate entry (`HIT` or `STALE`,
+with its own `age`), while `HEAD /api/health` stays `MISS`. A `HEAD` that reaches the function on
+`/api/reviews` or `/api/stats` costs **0 Redis commands**, whatever the query:
 
 | Request                                                              | `GET`                                       | `HEAD`                                                                          |
 | -------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -444,8 +453,9 @@ The lifetimes (BRA-28) follow from how often the data changes and from the Redis
   is wired.
 - **Cache keys** (BRA-31): two for the list (`?lang=ru`, `?lang=en`) and one for the stats. Every
   other spelling is `308`, `404` or `422`, all `no-store`. The URL variants, what the function
-  answers for each, what production showed and the known gaps are in `engineering-guide.md` →
-  "Cache keys". `HEAD` is never cached and costs no Redis command (BRA-38, "`HEAD` (BRA-38)").
+  answers for each, what production showed and the known gaps are in `engineering-guide.md` → "Cache
+  keys". `HEAD` is cached apart from `GET` and costs no Redis command in the function ("`HEAD`
+  (BRA-38)").
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security
 headers from `next.config.ts` apply to `/api/*` like any other path. The CSP is not loosened for
