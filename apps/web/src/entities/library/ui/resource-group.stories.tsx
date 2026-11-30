@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { BRAND_COLOR } from '@/shared/config';
 import { ResourceGroup } from './resource-group';
 
 const meta = {
@@ -7,6 +8,7 @@ const meta = {
   args: {
     title: 'Атласы и базы данных',
     tag: 'START HERE',
+    color: BRAND_COLOR.BLUE,
     links: [
       {
         id: 'allen',

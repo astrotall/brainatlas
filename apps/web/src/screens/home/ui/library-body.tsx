@@ -2,7 +2,13 @@
 
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { featuredLibrary, LIBRARY_GROUPS, ResourceGroup, useSourceLinks } from '@/entities/library';
+import {
+  featuredLibrary,
+  LIBRARY_GROUP_COLOR,
+  LIBRARY_GROUPS,
+  ResourceGroup,
+  useSourceLinks,
+} from '@/entities/library';
 import { localePath, ROUTE } from '@/shared/config';
 import { useLocale } from '@/shared/i18n';
 import { BUTTON_VARIANT, ButtonLink, SectionHeading } from '@/shared/ui';
@@ -23,6 +29,7 @@ export const LibraryBody = (): ReactNode => {
             key={group.id}
             title={t(`groups.${group.id}.title`)}
             tag={t(`groups.${group.id}.tag`)}
+            color={LIBRARY_GROUP_COLOR[group.id]}
             links={toLinks(group.sources)}
           />
         ))}

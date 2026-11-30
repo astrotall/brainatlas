@@ -2,6 +2,7 @@ export { LIBRARY_TRANSLATIONS } from './config/library-translations';
 export type { LibraryTranslations } from './config/library-translations';
 export {
   LIBRARY_GROUP,
+  LIBRARY_GROUP_COLOR,
   LIBRARY_GROUP_IDS,
   LIBRARY_GROUPS,
   SOURCE_KIND,
