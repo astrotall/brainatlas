@@ -18,7 +18,7 @@ from neuroctivity.infrastructure.memory import MemoryReviewStore
 from tests.fakes import CLIENT_ADDRESS, T0, VALID_TOKEN, Harness
 from tests.logs import logged_text
 
-SUBMISSION = ReviewSubmission(rating=5, text="A clear and careful course.", lang=Language.EN)
+SUBMISSION = ReviewSubmission(rating=5, text="A clear and careful course.", lang=Language.EN, name="Anna")
 STRICT = ReviewLimits(per_hour=3, per_day=10, global_per_day=200)
 
 
@@ -43,6 +43,7 @@ def test_stores_a_valid_review_as_pending_and_notifies_the_moderator() -> None:
         replace(SUBMISSION, rating=0),
         replace(SUBMISSION, text="too short"),
         replace(SUBMISSION, text="see example.com for more"),
+        replace(SUBMISSION, name=" \u200b "),
     ],
 )
 def test_an_invalid_review_never_reaches_turnstile_or_the_store(submission: ReviewSubmission) -> None:

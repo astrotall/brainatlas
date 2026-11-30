@@ -18,7 +18,7 @@
     },
     "reviews": {
       "title": "Reviews",
-      "text": "If you leave a review, its rating, text, language and time are stored, and your name if you give one. The review and the name go to the moderators in Telegram, and the review appears on the site only once approved, together with a translation into the other language; the name is shown with the review as written, without translation. Rejected reviews are deleted together with the name; only a record of the decision remains for 30 days. To limit spam, submissions are rate-limited by a hash of your address; the address itself is not stored. Please don’t put personal details in a review."
+      "text": "If you leave a review, its rating, text, language, time and your name are stored. The review and the name go to the moderators in Telegram, and the review appears on the site only once approved, together with a translation into the other language; the name is shown with the review as written, without translation. Rejected reviews are deleted together with the name; only a record of the decision remains for 30 days. To limit spam, submissions are rate-limited by a hash of your address; the address itself is not stored. Please don’t put personal details in a review."
     },
     "turnstile": {
       "title": "Cloudflare Turnstile check",

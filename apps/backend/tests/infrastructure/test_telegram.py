@@ -308,7 +308,7 @@ def test_a_card_shows_the_name_as_plain_text_on_its_own_line() -> None:
     assert lines.index(f"Имя: {NAMED.name}") < lines.index("Язык: русский")
 
 
-def test_a_card_without_a_name_says_that_none_was_given() -> None:
+def test_a_card_of_a_legacy_review_without_a_name_says_that_none_was_given() -> None:
     assert "\nИмя: не указано\n" in card_text(REVIEW)
 
 

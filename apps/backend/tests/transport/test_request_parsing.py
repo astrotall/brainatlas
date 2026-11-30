@@ -12,7 +12,13 @@ from tests.transport.openapi import assert_error, field_reasons
 
 URL = "/api/reviews"
 JSON_HEADERS = {"Content-Type": "application/json"}
-VALID = {"rating": 5, "text": "Très bon cours, merci беру", "lang": "ru", "turnstileToken": "token"}
+VALID = {
+    "rating": 5,
+    "text": "Très bon cours, merci беру",
+    "lang": "ru",
+    "turnstileToken": "token",
+    "name": "Анна",
+}
 VALID_JSON = json.dumps(VALID, ensure_ascii=False)
 BODY_INVALID = [("body", "invalid")]
 REPLACEMENT = "\ufffd"

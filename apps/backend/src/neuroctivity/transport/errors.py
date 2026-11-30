@@ -28,6 +28,7 @@ class FieldReason(StrEnum):
     TOO_LONG = "too_long"
     LINKS_NOT_ALLOWED = "links_not_allowed"
     UNKNOWN_FIELD = "unknown_field"
+    REQUIRED = "required"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +57,7 @@ FIELD_MESSAGES: Mapping[FieldReason, str] = {
     FieldReason.TOO_LONG: "This value is too long",
     FieldReason.LINKS_NOT_ALLOWED: "Links are not allowed",
     FieldReason.UNKNOWN_FIELD: "This field is not accepted",
+    FieldReason.REQUIRED: "This field must not be blank",
 }
 
 

@@ -52,6 +52,7 @@ class RuleViolation(StrEnum):
     TOO_SHORT = "too_short"
     TOO_LONG = "too_long"
     LINKS_NOT_ALLOWED = "links_not_allowed"
+    REQUIRED = "required"
 
 
 class ReviewRuleError(ValueError):
@@ -117,10 +118,10 @@ def normalize_author_name(name: str) -> str:
     return " ".join(normalize_review_text(name).split())
 
 
-def validated_name(raw: str | None) -> str | None:
-    name = normalize_author_name(raw) if raw is not None else ""
+def validated_name(raw: str) -> str:
+    name = normalize_author_name(raw)
     if not name:
-        return None
+        raise ReviewRuleError(ReviewField.NAME, RuleViolation.REQUIRED)
     if len(name) > MAX_NAME_LENGTH:
         raise ReviewRuleError(ReviewField.NAME, RuleViolation.TOO_LONG)
     if contains_link(name):
@@ -155,7 +156,7 @@ class ReviewSubmission:
     rating: int
     text: str
     lang: Language
-    name: str | None = None
+    name: str
 
 
 @dataclass(frozen=True, slots=True)

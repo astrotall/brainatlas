@@ -131,7 +131,7 @@ def test_rejects_text_that_breaks_a_rule_after_normalization(text: str, violatio
 
 def test_a_new_review_is_pending_with_the_given_id_and_time() -> None:
     review = new_pending_review(
-        ReviewSubmission(rating=4, text="  A clear course.  ", lang=Language.EN), REVIEW_ID, T0
+        ReviewSubmission(rating=4, text="  A clear course.  ", lang=Language.EN, name=" Anna "), REVIEW_ID, T0
     )
 
     assert review == StoredReview(
@@ -141,6 +141,7 @@ def test_a_new_review_is_pending_with_the_given_id_and_time() -> None:
         lang=Language.EN,
         status=ReviewStatus.PENDING,
         created_at=T0,
+        name="Anna",
     )
 
 
@@ -289,7 +290,6 @@ SCIENTIST = f"👩{ZERO_WIDTH_JOINER}🔬"
 @pytest.mark.parametrize(
     "raw",
     [
-        None,
         "",
         "   ",
         NO_BREAK_SPACE,
@@ -305,8 +305,11 @@ SCIENTIST = f"👩{ZERO_WIDTH_JOINER}🔬"
         f"{ZERO_WIDTH_SPACE} {SOFT_HYPHEN} {PRIVATE_USE}",
     ],
 )
-def test_a_name_that_is_blank_after_normalization_is_no_name(raw: str | None) -> None:
-    assert validated_name(raw) is None
+def test_a_name_that_is_blank_after_normalization_is_required(raw: str) -> None:
+    with pytest.raises(ReviewRuleError) as raised:
+        validated_name(raw)
+
+    assert (raised.value.field, raised.value.violation) == (ReviewField.NAME, RuleViolation.REQUIRED)
 
 
 @pytest.mark.parametrize(
@@ -384,12 +387,28 @@ def test_the_name_normalization_is_idempotent() -> None:
     assert normalize_author_name(once) == once == "é x"
 
 
-def test_a_pending_review_keeps_the_validated_name_or_none() -> None:
+def test_a_pending_review_keeps_the_validated_name() -> None:
     named = ReviewSubmission(rating=5, text="A clear course.", lang=Language.EN, name="  Anna\nMaria ")
-    anonymous = ReviewSubmission(rating=5, text="A clear course.", lang=Language.EN)
 
     assert new_pending_review(named, REVIEW_ID, T0).name == "Anna Maria"
-    assert new_pending_review(anonymous, REVIEW_ID, T0).name is None
+
+
+def test_a_pending_review_with_a_blank_name_is_refused_as_required() -> None:
+    blank = ReviewSubmission(rating=5, text="A clear course.", lang=Language.EN, name=f" {ZERO_WIDTH_SPACE} ")
+
+    with pytest.raises(ReviewRuleError) as raised:
+        new_pending_review(blank, REVIEW_ID, T0)
+
+    assert (raised.value.field, raised.value.violation) == (ReviewField.NAME, RuleViolation.REQUIRED)
+
+
+def test_a_pending_review_reports_a_bad_text_before_a_blank_name() -> None:
+    both = ReviewSubmission(rating=5, text="short", lang=Language.EN, name="")
+
+    with pytest.raises(ReviewRuleError) as raised:
+        new_pending_review(both, REVIEW_ID, T0)
+
+    assert (raised.value.field, raised.value.violation) == (ReviewField.TEXT, RuleViolation.TOO_SHORT)
 
 
 def test_a_pending_review_with_a_bad_name_is_refused_on_the_name() -> None:
@@ -468,7 +487,7 @@ def test_a_name_as_the_endpoint_stores_it_is_a_single_trimmed_visible_line_and_s
         ), (case, raw)
 
 
-def validation_outcome(raw: str) -> str | ReviewRuleError | None:
+def validation_outcome(raw: str) -> str | ReviewRuleError:
     try:
         return validated_name(normalize_author_name(raw))
     except ReviewRuleError as error:
@@ -483,5 +502,5 @@ def test_any_name_after_the_transport_either_validates_to_a_stable_name_or_is_re
         if isinstance(outcome, ReviewRuleError):
             assert outcome.field is ReviewField.NAME, (case, raw)
         else:
-            assert outcome is None or 1 <= len(outcome) <= MAX_NAME_LENGTH, (case, raw)
+            assert 1 <= len(outcome) <= MAX_NAME_LENGTH, (case, raw)
             assert validated_name(outcome) == outcome, (case, raw)

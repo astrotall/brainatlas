@@ -95,8 +95,9 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
 - `name` (BRA-40) is the author's name, `1`–`50` code points, identical in both languages and never
   translated. A review without a name has **no `name` key**; it is never `null` (generated type
   `name?: string`). Absent rather than `null` keeps "no name" one state, and keeps the change
-  additive: a client that does not know the field still parses the item. Reviews submitted before
-  BRA-40 have no name.
+  additive: a client that does not know the field still parses the item. Since BRA-42 every new
+  review has a name, but reviews submitted before BRA-40, or with a blank name before BRA-42, have
+  none and stay listed without it, so the field stays optional here while the request requires it.
 - The list is wrapped in `items` so a cursor can be added later without a breaking change.
 - Render `text` and `name` as plain text, never as HTML or Markdown.
 
@@ -106,13 +107,13 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
 { "rating": 5, "text": "Отличный курс.", "lang": "ru", "turnstileToken": "…", "name": "Анна" }
 ```
 
-| Field            | Rule                                                                        |
-| ---------------- | --------------------------------------------------------------------------- |
-| `rating`         | JSON integer `1`–`5`. Not `"5"`, not `5.0`, not `true`.                     |
-| `text`           | string, `10`–`1000` Unicode code points after normalization (below)         |
-| `lang`           | `ru` or `en`: the UI language at submit time, declared language of `text`   |
-| `turnstileToken` | string, `1`–`2048` characters, from the Turnstile widget                    |
-| `name`           | optional: string of at most `50` code points after normalization, or `null` |
+| Field            | Rule                                                                      |
+| ---------------- | ------------------------------------------------------------------------- |
+| `rating`         | JSON integer `1`–`5`. Not `"5"`, not `5.0`, not `true`.                   |
+| `text`           | string, `10`–`1000` Unicode code points after normalization (below)       |
+| `lang`           | `ru` or `en`: the UI language at submit time, declared language of `text` |
+| `turnstileToken` | string, `1`–`2048` characters, from the Turnstile widget                  |
+| `name`           | required: string of `1`–`50` code points after normalization; not `null`  |
 
 - Content type `application/json` (a `charset` parameter and `+json` types are accepted; the body
   is read as UTF-8 whatever the `charset` says). Any
@@ -140,15 +141,18 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
   it is used only inside the link check. The form should show the same counter, but the server is
   the authority: a text that looks long enough can still be `too_short` after normalization.
 
-- **`name`** (BRA-40) is optional (generated type `name?: string | null`). It is normalized like
-  `text`, then every run of whitespace, line breaks included, becomes one space, so a name is
-  always one line. Omitted, `null`, or empty after normalization (`""`, spaces, NBSP, only
-  invisible characters) all mean **no name**: a blank optional field never costs the visitor the
-  review. Otherwise it is `50` code points at most (`too_long`), links are refused like in `text`
-  (`links_not_allowed`), and anything but a string or `null` is `invalid`. Errors name the field,
-  never its value. The name is stored and shown as normalized, in both languages, and is never
-  translated. **BRA-42 will make it required** once the form sends it; that flip is a breaking
-  change of its own and must never be merged together with BRA-40.
+- **`name`** (BRA-40, required since BRA-42; generated type `name: string`). It is normalized
+  like `text`, then every run of whitespace, line breaks included, becomes one space, so a name is
+  always one line. Omitted, `null`, or empty after normalization (`""`, spaces, NBSP, or only
+  invisible characters such as a zero-width space, a joiner, a bidi control, a BOM or a lone
+  surrogate) is `reason: "required"` on `name`, also when the key is absent: the other fields
+  report an absent key as `missing`, `name` always as `required`, so the client needs one mapping
+  for every blank name. Otherwise it is `50` code points at most (`too_long`), links are refused
+  like in `text` (`links_not_allowed`), and anything but a string or `null` is `invalid`. A blank
+  name is reported together with a bad `rating` or `text`, never instead of them. Errors name the
+  field, never its value. The name is stored and shown as normalized, in both languages, and is
+  never translated. The form already refuses an empty or whitespace-only name (BRA-41); one made
+  only of invisible characters passes the form and is refused here (BRA-48).
 - **No links** (`reason: "links_not_allowed"`): any `scheme://`, `mailto:`, `javascript:`,
   `data:type/`, `tel:+digits`, `www.`, `t.me/` and other messenger links, e-mail addresses, and
   bare domains with a known suffix (`example.com`, `пример.рф`, `site.io`), including fullwidth
@@ -368,14 +372,15 @@ and private-use characters, as Python's `str.isprintable()` defines them. `limit
 | `not_implemented`     | 501    | a planned endpoint before its ticket lands (none today)         |
 | `internal`            | 500    | anything unexpected                                             |
 
-| Field `reason`      | Meaning                                     |
-| ------------------- | ------------------------------------------- |
-| `missing`           | a required field or the body is absent      |
-| `invalid`           | wrong type, value outside the enum or range |
-| `too_short`         | below the minimum length                    |
-| `too_long`          | above the maximum length                    |
-| `links_not_allowed` | the text contains a link                    |
-| `unknown_field`     | a field the contract does not declare       |
+| Field `reason`      | Meaning                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `missing`           | the body, or a required field other than `name`, is absent |
+| `invalid`           | wrong type, value outside the enum or range                |
+| `too_short`         | below the minimum length                                   |
+| `too_long`          | above the maximum length                                   |
+| `links_not_allowed` | the text contains a link                                   |
+| `unknown_field`     | a field the contract does not declare                      |
+| `required`          | `name` absent, `null` or blank after normalization         |
 
 - The client maps `code` and `reason` to translated messages and **never renders `message`**,
   which is English and exists for logs and curl.

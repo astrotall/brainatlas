@@ -9,17 +9,11 @@
             "description": "Declared language of the text: the UI language at submit time"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional author name, shown as written in both languages, never translated. Normalized like text, then every run of whitespace becomes one space; counted in code points after that. Omitted, null, or empty after normalization means no name. Links are rejected.",
-            "title": "Name"
+            "description": "Required author name, shown as written in both languages, never translated. Normalized like text, then every run of whitespace becomes one space; counted in code points after that. Omitted, null, or empty after normalization is rejected with reason required. Links are rejected.",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "rating": {
             "maximum": 5.0,
@@ -45,7 +39,8 @@
           "rating",
           "text",
           "lang",
-          "turnstileToken"
+          "turnstileToken",
+          "name"
         ],
         "title": "CreateReviewRequest",
         "type": "object"
@@ -132,7 +127,8 @@
           "too_short",
           "too_long",
           "links_not_allowed",
-          "unknown_field"
+          "unknown_field",
+          "required"
         ],
         "title": "FieldReason",
         "type": "string"

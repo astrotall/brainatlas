@@ -20,6 +20,7 @@ UpstashEvaluate.aclose
 CreateReviewRequest.rating
 CreateReviewRequest.lang
 CreateReviewRequest.turnstile_token
+CreateReviewRequest.absent_name_is_blank
 
 Review.id
 Review.rating

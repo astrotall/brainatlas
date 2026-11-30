@@ -24,7 +24,7 @@ SECRET = "w" * 40
 HEADERS = {"X-Telegram-Bot-Api-Secret-Token": SECRET, "content-type": "application/json"}
 CARD_MESSAGE_ID = 500
 REVIEW_TEXT = "Отличный курс про нейроны."
-SUBMISSION = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN}
+SUBMISSION = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN, "name": "Анна"}
 
 
 @dataclass

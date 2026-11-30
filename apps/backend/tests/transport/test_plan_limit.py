@@ -37,7 +37,13 @@ from tests.transport.openapi import assert_documented, assert_error
 from tests.transport.test_visits_contract import BROWSER
 
 PLAN_LIMIT_EXCEEDED = UpstashError("ERR max requests limit exceeded")
-SUBMISSION = {"rating": 5, "text": "A clear and careful course.", "lang": "en", "turnstileToken": "t"}
+SUBMISSION = {
+    "rating": 5,
+    "text": "A clear and careful course.",
+    "lang": "en",
+    "turnstileToken": "t",
+    "name": "Anna",
+}
 
 
 class Upstash:

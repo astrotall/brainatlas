@@ -111,11 +111,14 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - No validation error echoes the submitted value.
 - Bad input yields `422 validation_failed` in the documented error envelope, never a 500.
 
-### Author name (BRA-40)
+### Author name (BRA-40, required since BRA-42)
 
 - **Validation** (`tests/domain/test_review.py`, `tests/transport/test_reviews_contract.py`):
   omitted, `null`, `""`, spaces, NBSP, narrow NBSP, ideographic space, zero-width space or joiner,
-  BOM, an RLO alone, a lone surrogate (sent as a JSON escape) → no name, `202`; line breaks
+  BOM, an RLO alone, a lone surrogate (sent as a JSON escape) → `422` with exactly
+  `[("name", "required")]`, an omitted key included (never `missing`), in the domain
+  `RuleViolation.REQUIRED`; a blank name never reaches Turnstile, the rate limiter, the store or
+  the notifier, and a domain `REQUIRED` raised after the schema is still `422 required`; line breaks
   (`\r\n`, U+2028, U+0085), tabs and runs of spaces → one space; bidi controls (LRM, RLM, RLO,
   isolates, ALM), NUL and other controls removed; NFC (`e` + U+0301 → `é`); at most 4 combining
   marks in a row; `👩‍🔬` and `❤️` kept; Hebrew, Arabic and mixed-direction names, `|`, `:`, a
@@ -124,7 +127,9 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   is a combining mark NFC cannot compose or comes from a collapsed line break. Links
   (`site.com`, `t.me/…`, `www.`, `https://`, an e-mail) → `links_not_allowed`. A number, a boolean,
   an array or an object → `invalid`. `Name` → `unknown_field`, a repeated `name` key → `body`
-  invalid. A bad name is reported together with a bad text, never hides it or is hidden by it. No
+  invalid. A bad or blank name is reported together with a bad rating and text
+  (`[rating, text, name]`, an omitted name too), never hides them or is hidden by them; the domain
+  reports a bad text before a blank name. No
   error body contains the name. A bad name never reaches Turnstile, the rate limiter or the store.
 - **Normalization sweep:** 3,000 seeded hostile names each (controls, bidi, joiners, combining
   marks, Hangul jamo, emoji, separators). The name as the endpoint stores it (normalized by the
@@ -134,10 +139,11 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   before it removes stray joiners, so doubled joiners between two runs merge them; reported
   separately). The endpoint is safe because it always normalizes twice, and
   `test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a_row` keeps it so.
-- **Contract:** the request `name` is `anyOf string(maxLength 50) | null`, not required, no
-  `default`; the listed `name` is `string(1..50)`, not required, never nullable; an item without a
-  name has no `name` key; the name is the same in both list languages and for both original
-  languages; `required` of both schemas is unchanged.
+- **Contract:** the request `name` is `string(1..50)`, in `required`, no `anyOf`, no `default`;
+  `FieldReason` ends with `required`; the listed `name` is `string(1..50)`, not required, never
+  nullable; an item without a name has no `name` key; the name is the same in both list languages
+  and for both original languages. A legacy review stored without a name (simulated in
+  `test_reviews_flow.py`) stays listed in both languages, without the key, next to a named one.
 - **Storage** (`test_published_reviews.py`, `test_storage_contract.py`, both backends): a name
   survives lookup, `/pending`, approve and the list unchanged; a hash without a name holds exactly
   the legacy fields; reject leaves only `status` and `created_at`; every member layout of the
@@ -151,7 +157,7 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - **Cost** (`test_command_costs.py`): a name adds no command to submit (4), approve (8), list (2)
   or the rebuild (`n + 4 + 1`); reject is 11.
 - **Card and privacy:** the name is on its own line before the language, as plain text with no
-  `parse_mode`; `Имя: не указано` without one; kept on the awaiting card and the approved verdict,
+  `parse_mode`; `Имя: не указано` only for a legacy review stored without one; kept on the awaiting card and the approved verdict,
   never on a rejected or a review-less verdict; the help says it is published untranslated; the
   longest card (1,000 + 50 four-byte characters, awaiting) fits 4,096 UTF-16 units. No log line,
   on a failed submit, a damaged hash or member, or a full moderation round, contains the name.
@@ -163,8 +169,26 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   or the transport, or counted in bytes; a blank name `422`; the transport not normalizing;
   `exclude_if` removed; `Review.of` or the submission dropping the name; `bounded_name` accepting
   51+ or reading `""` as a name; the card dropping the line, moving it after the language, or
-  losing `не указано`; the help line removed; the name logged on submit. `"" or None` in the
-  transport was an equivalent mutant (the domain already turns `""` into no name) and was removed.
+  losing `не указано`; the help line removed; the name logged on submit. (BRA-42 reversed the
+  "a blank name `422`" rule; its own mutants are listed below.)
+- **Mutation checks for BRA-42** (run by hand; all 22 turned a test red): an absent `name` key
+  left absent (reported `missing`), filled with a default, or the field made `AuthorName | None =
+None`; `null` passed through (`invalid`); the transport blank check removed, checked on the raw
+  value before normalization, or removed together with `minLength` (only the domain left); invisible
+  characters not removed by `normalize_author_name`; the domain blank check removed or done on the
+  raw value; the reason renamed in `FieldReason`, in `RuleViolation`, or raised as `missing` or
+  `too_short`; the `required` mapping dropped from the error handler; `minLength: 1` dropped from
+  the schema; the listed `name` made non-nullable, always emitted, or nullable in the schema; a
+  legacy review without a name dropped by `publish()`; a blank name raised from the model
+  validator so it hides the other fields; the domain checking the name before the text. Removing
+  the `= None` default of the listed `Review.name` is an **equivalent mutant**: `exclude_if` keeps
+  the published schema identical and `Review.of` always passes the name.
+- **Edge cases probed for BRA-42:** `{}` reports the four `missing` fields and `name` `required`
+  last; 25 unknown fields never push the name error past the 20-error cap; `"null"` is a valid
+  name. A name of only Hangul fillers (U+3164, U+FFA0), a Braille blank (U+2800) or a lone
+  combining mark looks blank but is accepted, because those are visible categories that the
+  BRA-40 normalization keeps; moderation is the gate, and changing the normalization is a ticket of
+  its own.
 
 ### Routing and the envelope
 

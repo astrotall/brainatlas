@@ -21,13 +21,30 @@ def test_publishes_the_limits_of_a_field(schema: str, field: str, limits: dict[s
     assert {key: published[key] for key in limits} == limits
 
 
-def test_publishes_the_request_name_as_an_optional_nullable_string_of_at_most_fifty() -> None:
+def test_publishes_the_request_name_as_a_required_string_of_one_to_fifty_never_null() -> None:
     request = node(*SCHEMAS, "CreateReviewRequest")
     published = node(*SCHEMAS, "CreateReviewRequest", "properties", "name")
 
-    assert request["required"] == ["rating", "text", "lang", "turnstileToken"]
-    assert published["anyOf"] == [{"type": "string", "maxLength": 50}, {"type": "null"}]
+    assert request["required"] == ["rating", "text", "lang", "turnstileToken", "name"]
+    assert {key: published[key] for key in ("type", "minLength", "maxLength")} == {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 50,
+    }
+    assert "anyOf" not in published
     assert "default" not in published
+
+
+def test_publishes_required_as_a_field_reason() -> None:
+    assert node(*SCHEMAS, "FieldReason")["enum"] == [
+        "missing",
+        "invalid",
+        "too_short",
+        "too_long",
+        "links_not_allowed",
+        "unknown_field",
+        "required",
+    ]
 
 
 def test_publishes_the_listed_name_as_optional_and_never_null() -> None:

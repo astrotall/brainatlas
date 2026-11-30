@@ -122,7 +122,7 @@ def test_a_failed_submit_writes_one_line_and_never_the_review_or_the_token(
 ) -> None:
     client = client_over(Upstash(error=httpx.ConnectError("down")))
     written(capsys)
-    body = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN}
+    body = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN, "name": "Анна"}
 
     response = client.post("/api/reviews", json=body)
 
@@ -187,7 +187,7 @@ def test_a_turnstile_outage_writes_one_line_with_its_cause_and_nothing_private(
     upstash = Upstash(answer=1)
     client = client_over(upstash, human_check=TurnstileVerifier(http, TURNSTILE_SECRET, ()))
     written(capsys)
-    body = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN}
+    body = {"rating": 5, "text": REVIEW_TEXT, "lang": "ru", "turnstileToken": VALID_TOKEN, "name": "Анна"}
 
     response = client.post("/api/reviews", json=body)
 

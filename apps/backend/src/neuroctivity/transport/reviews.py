@@ -6,7 +6,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
@@ -47,10 +55,11 @@ TEXT_DESCRIPTION = (
     "Counted in Unicode code points after normalization: trimmed, NFC, control and invisible "
     "format characters removed (the emoji joiner is kept). Links are rejected."
 )
+NAME_FIELD = "name"
 NAME_DESCRIPTION = (
-    "Optional author name, shown as written in both languages, never translated. Normalized like "
+    "Required author name, shown as written in both languages, never translated. Normalized like "
     "text, then every run of whitespace becomes one space; counted in code points after that. "
-    "Omitted, null, or empty after normalization means no name. Links are rejected."
+    "Omitted, null, or empty after normalization is rejected with reason required. Links are rejected."
 )
 PUBLISHED_NAME_DESCRIPTION = "Author name, the same in both languages; absent when the visitor gave none"
 
@@ -81,10 +90,25 @@ def normalize_text_input(value: object) -> object:
     return normalize_review_text(value) if isinstance(value, str) else value
 
 
+def blank_name_error() -> PydanticCustomError:
+    return PydanticCustomError(FieldReason.REQUIRED.value, "This field must not be blank")
+
+
 def normalize_name_input(value: object) -> object:
+    if value is None:
+        raise blank_name_error()
     if not isinstance(value, str):
         return value
-    return normalize_author_name(value)
+    name = normalize_author_name(value)
+    if not name:
+        raise blank_name_error()
+    return name
+
+
+def with_absent_name_as_null(data: object) -> object:
+    if isinstance(data, dict) and NAME_FIELD not in data:
+        return {**data, NAME_FIELD: None}
+    return data
 
 
 def is_absent(value: object) -> bool:
@@ -98,7 +122,12 @@ def reject_links(value: str) -> str:
 
 
 Rating = Annotated[int, Field(strict=True, ge=MIN_RATING, le=MAX_RATING)]
-AuthorName = Annotated[str, Field(max_length=MAX_NAME_LENGTH), AfterValidator(reject_links)]
+AuthorName = Annotated[
+    str,
+    BeforeValidator(normalize_name_input),
+    Field(min_length=1, max_length=MAX_NAME_LENGTH, description=NAME_DESCRIPTION),
+    AfterValidator(reject_links),
+]
 PublishedName = Annotated[str, Field(min_length=1, max_length=MAX_NAME_LENGTH)]
 
 
@@ -118,9 +147,12 @@ class CreateReviewRequest(BaseModel):
     turnstile_token: Annotated[
         str, Field(alias="turnstileToken", min_length=MIN_TOKEN_LENGTH, max_length=MAX_TOKEN_LENGTH)
     ]
-    name: Annotated[
-        AuthorName | None, BeforeValidator(normalize_name_input), Field(description=NAME_DESCRIPTION)
-    ] = None
+    name: AuthorName
+
+    @model_validator(mode="before")
+    @classmethod
+    def absent_name_is_blank(cls, data: object) -> object:
+        return with_absent_name_as_null(data)
 
 
 class ReviewAccepted(BaseModel):

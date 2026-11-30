@@ -45,6 +45,7 @@ REASONS_BY_ERROR_TYPE: Mapping[str, FieldReason] = {
     "too_short": FieldReason.TOO_SHORT,
     "too_long": FieldReason.TOO_LONG,
     FieldReason.LINKS_NOT_ALLOWED.value: FieldReason.LINKS_NOT_ALLOWED,
+    FieldReason.REQUIRED.value: FieldReason.REQUIRED,
 }
 
 
