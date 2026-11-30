@@ -21,7 +21,7 @@ const BASE =
 
 const VARIANT_CLASS: Readonly<Record<ButtonVariant, string>> = {
   [BUTTON_VARIANT.PRIMARY]: 'border-0 bg-accent text-on-accent hover:opacity-90',
-  [BUTTON_VARIANT.OUTLINE]: 'border border-line bg-transparent text-ink hover:bg-card',
+  [BUTTON_VARIANT.OUTLINE]: 'border border-muted/60 bg-card text-ink hover:border-ink',
   [BUTTON_VARIANT.GHOST]:
     'border-0 bg-transparent px-0 text-ink underline underline-offset-5 hover:no-underline',
 };
