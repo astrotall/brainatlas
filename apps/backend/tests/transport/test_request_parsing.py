@@ -107,7 +107,16 @@ OVERSIZED = [MAX_BODY_BYTES + 1, MAX_BODY_BYTES * 64]
 @pytest.mark.parametrize("size", OVERSIZED)
 @pytest.mark.parametrize("method", ["POST", "PUT", "GET", "DELETE"])
 @pytest.mark.parametrize(
-    "url", ["/api/nope", "/api", "/api/reviews/", "/api/index?__path=nope&__api_path=nope", "/elsewhere"]
+    "url",
+    [
+        "/api/nope",
+        "/api",
+        "/api/reviews/",
+        "/api/index?__path=nope&__api_path=nope",
+        "/api/index?__path=reviews&__api_path=reviews",
+        "/api/index.py?__path=reviews&__api_path=reviews",
+        "/elsewhere",
+    ],
 )
 def test_an_oversized_body_on_an_unknown_path_is_a_404(
     client: TestClient, size: int, method: str, url: str
@@ -242,13 +251,9 @@ def test_every_echoed_name_is_printable_whatever_the_code_points(client: TestCli
 @pytest.mark.parametrize("size", OVERSIZED)
 @pytest.mark.parametrize(
     "url",
-    [
-        "/api/index?__path=reviews&__api_path=reviews",
-        "/api/index.py?__path=reviews&__api_path=reviews",
-        "/api/reviews?__path=reviews&__api_path=reviews",
-    ],
+    ["/api/reviews?__path=reviews&__api_path=reviews", "/api/%72eviews", "/api/review%73?x=1"],
 )
-def test_the_forwarded_shapes_of_a_route_keep_its_size_limit(
+def test_a_reserved_parameter_or_an_encoded_path_keeps_the_size_limit_of_the_route(
     client: TestClient, harness: Harness, size: int, url: str
 ) -> None:
     response = client.post(url, content=b"x" * size, headers=JSON_HEADERS)

@@ -264,14 +264,14 @@ def test_the_review_endpoint_keeps_its_own_smaller_body_limit() -> None:
         "/api/index?__path=telegram%2Fwebhook&__api_path=telegram&__api_path=webhook",
     ],
 )
-def test_the_webhook_is_reached_through_the_vercel_rewrite_shape(url: str) -> None:
+def test_the_webhook_is_not_reached_through_the_former_function_url(url: str) -> None:
     site = Site()
-    body = json.dumps(message_update(1, "/help")).encode() + b" " * (20 * 1024)
+    body = json.dumps(message_update(1, "/help")).encode()
 
     response = site.client.post(url, content=body, headers=HEADERS)
 
-    assert response.status_code == HTTPStatus.OK
-    assert site.moderation.chat.named("tell") != []
+    assert_error(response, HTTPStatus.NOT_FOUND, "not_found")
+    assert site.moderation.chat.named("tell") == []
 
 
 def test_the_webhook_answers_only_post() -> None:

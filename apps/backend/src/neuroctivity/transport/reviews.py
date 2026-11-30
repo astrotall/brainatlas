@@ -27,7 +27,7 @@ from neuroctivity.domain.review import (
 from neuroctivity.transport.canonical_query import (
     canonical_query,
     redirect_responses,
-    require_canonical_query,
+    require_canonical_url,
 )
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_responses
 from neuroctivity.transport.strict_json import StrictJsonRoute
@@ -160,7 +160,7 @@ def canonical_list_query(query: ReviewListQuery) -> str:
 def canonical_review_list_query(
     query: Annotated[ReviewListQuery, Query()], request: Request
 ) -> ReviewListQuery:
-    require_canonical_query(request, REVIEWS_PATH, canonical_list_query(query))
+    require_canonical_url(request, REVIEWS_PATH, canonical_list_query(query))
     return query
 
 

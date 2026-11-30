@@ -3,13 +3,14 @@ from http import HTTPStatus
 
 from fastapi import Request, Response
 
-from neuroctivity.transport.forwarded_path import API_PREFIX
+from neuroctivity.transport.paths import API_PREFIX
 
 LOCATION_HEADER = "Location"
 QUERY_START = "?"
 PAIR_SEPARATOR = "&"
 VALUE_SEPARATOR = "="
 REDIRECT_STATUS = HTTPStatus.PERMANENT_REDIRECT
+PERCENT_ENCODED_MARK = b"%"
 
 
 class NonCanonicalQueryError(Exception):
@@ -26,8 +27,13 @@ def canonical_location(path: str, query: str) -> str:
     return f"{API_PREFIX}{path}{QUERY_START}{query}" if query else f"{API_PREFIX}{path}"
 
 
-def require_canonical_query(request: Request, path: str, query: str) -> None:
-    if request.scope["query_string"] != query.encode():
+def has_percent_encoded_path(request: Request) -> bool:
+    raw_path: bytes = request.scope.get("raw_path", b"")
+    return PERCENT_ENCODED_MARK in raw_path
+
+
+def require_canonical_url(request: Request, path: str, query: str) -> None:
+    if has_percent_encoded_path(request) or request.scope["query_string"] != query.encode():
         raise NonCanonicalQueryError(canonical_location(path, query))
 
 
@@ -39,7 +45,7 @@ def redirect_to_canonical(_request: Request, error: Exception) -> Response:
 
 def redirect_responses() -> dict[int | str, dict[str, object]]:
     location: dict[str, object] = {
-        "description": "The same request in its one canonical query form",
+        "description": "The same request in its one canonical path and query form",
         "required": True,
         "schema": {"type": "string"},
     }

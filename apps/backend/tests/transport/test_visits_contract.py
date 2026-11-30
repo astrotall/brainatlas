@@ -201,14 +201,16 @@ def test_any_query_on_the_stats_is_422_and_never_cached(query: str) -> None:
     assert len(names) == len(set(names))
 
 
-def test_the_vercel_rewrite_reaches_both_routes() -> None:
-    client = client_for(Harness())
+def test_the_former_function_url_reaches_neither_route() -> None:
+    harness = Harness()
+    client = client_for(harness)
 
     visit = client.post("/api/index?__path=visit&__api_path=visit")
     read = client.get("/api/index?__path=stats&__api_path=stats")
 
-    assert visit.status_code == HTTPStatus.NO_CONTENT
-    assert (read.status_code, read.json()) == (HTTPStatus.OK, {"today": 1, "total": 1})
+    assert_error(visit, HTTPStatus.NOT_FOUND, "not_found")
+    assert_error(read, HTTPStatus.NOT_FOUND, "not_found")
+    assert harness.visit_counter.windows == {}
 
 
 def test_options_on_the_visit_endpoint_is_405_and_counts_nothing() -> None:
@@ -262,10 +264,19 @@ def test_an_unwired_visit_endpoint_fails_loudly() -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["/api/stats?__path=bust", "/api/index?__path=stats&__api_path=stats&__path=bust"]
+    ("url", "reasons"),
+    [
+        ("/api/stats?__path=bust", [("__path", "unknown_field")]),
+        (
+            "/api/stats?__path=stats&__api_path=stats",
+            [("__path", "unknown_field"), ("__api_path", "unknown_field")],
+        ),
+    ],
 )
-def test_a_client_sent_routing_parameter_cannot_create_a_new_cache_entry(url: str) -> None:
+def test_a_client_sent_routing_parameter_cannot_create_a_new_cache_entry(
+    url: str, reasons: list[tuple[str, str]]
+) -> None:
     response = client_for(Harness()).get(url)
 
-    assert field_reasons(response) == [("__path", "unknown_field")]
+    assert field_reasons(response) == reasons
     assert_documented(response, "/api/stats", "get")

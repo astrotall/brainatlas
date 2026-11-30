@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
 from neuroctivity.application.moderation import Message, Moderate, ModerationUpdate, Sender, Tap
 from neuroctivity.application.ports import MessageRef
-from neuroctivity.transport.forwarded_path import API_PREFIX
+from neuroctivity.transport.paths import API_PREFIX
 
 WEBHOOK_PATH = "/telegram/webhook"
 WEBHOOK_URL = f"{API_PREFIX}{WEBHOOK_PATH}"

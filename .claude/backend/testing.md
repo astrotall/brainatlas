@@ -100,8 +100,8 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   replacement is the same, one code point for one); a lone surrogate is never a `500`; a seeded
   sweep of random code points only ever echoes printable names.
 - Parser limits: 8,000 nested arrays, an integer past Python's digit limit, `NaN` / `Infinity` and a
-  UTF-16 body declared with `charset=utf-16` are each a `422`, never a `500`; the forwarded shapes of
-  `/api/reviews` keep its size limit.
+  UTF-16 body declared with `charset=utf-16` are each a `422`, never a `500`; a reserved parameter or a
+  percent-encoded path on `/api/reviews` keeps its size limit.
 - **Mutation checks for BRA-20** (run by hand, every one must turn a test red): the strict route
   not installed; repeated keys allowed; no `object_pairs_hook`; decoding with `errors="replace"`
   or as `utf-8-sig`; `json.loads` on the bytes; the route check always true, always false, or
@@ -115,51 +115,52 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 
 - Any unknown `/api` path, a wrong method (with the exact `Allow`), `HEAD` on every `GET`, and an
   unhandled exception all answer the envelope.
-- The forwarded path: `/api/index?__path=…` routes as the original path with the original query;
-  a `__path` reaching the original path is stripped only when it names that path; a forwarded
-  path with no route is `404`.
-- Vercel's extra parameter: every forwarded test also runs with `__api_path` on the query, as
-  Vercel appends it right after `__path`. The observed shape (production deploy,
-  `x-nextjs-rewritten-query`) is one `__api_path` holding the whole path, also for a nested path
-  (`__path=nope/deep&__api_path=nope/deep`); tests replay it raw and percent-encoded
-  (`nope%2Fdeep`). The per-segment form (`__api_path=nope&__api_path=deep`) is not observed but is
-  accepted too, and stays tested. Nested routes resolve before query validation, so their
-  stripping is checked on the scope the app receives, not only on the status. A client-sent
-  `path` is still `422 unknown_field`.
-- Client-sent reserved parameters (BRA-27): on `/api/stats` and `/api/reviews`, an extra
-  `__path`, a client `__api_path`, mismatching, missing, reordered, longer or trailing-slash
-  values, in the Vercel shape, the original-path shape and the recorded `next start` shapes, are
-  each `422 unknown_field` with `no-store`, for `GET` and `HEAD`; on `/api/health` they are `200
-no-store`. A sweep of client queries through every rewrite shape proves only the endpoint's own
-  query gets a cacheable answer. The tests must keep killing these mutants: strip every reserved
-  parameter again, strip none, strip only `__path`, compare only the first segment, accept
-  `__api_path` anywhere, skip the original-path check; and for the single-value form: not
-  accepted, matched on its first segment only, matched as a prefix, tried before the per-segment
-  form, or the per-segment form dropped.
+- No forwarded path (BRA-33): `/api/index` and `/api/index.py` are `404` with any query, for
+  `GET`, `HEAD`, `POST` to the visit counter and the Telegram webhook, and with an oversized body;
+  `__path` and `__api_path` on `/api/reviews` and `/api/stats` are `422 unknown_field`, never
+  stripped. Every former rewrite shape (with and without `__api_path`, either parameter order,
+  `_%5Fpath`, an encoded `__path` value, a spelling of `index` with `%`) is `404` or `422`,
+  `no-store`, without `Location` and without a store read. The tests must keep killing the mutant
+  that puts the forwarded-path stripping back.
 - Canonical query (BRA-26, `tests/transport/test_canonical_query.py`): every case of the table in
   `api-contract.md` → "Canonical query form": percent-encoding of names and values in both hex
-  cases, empty segments, `GET` and `HEAD`, through the direct, Vercel
-  and `next start` shapes, each `308` with the exact `Location`, `no-store`, an empty body and no
-  store read; letter case, duplicates, unknown and reserved leftovers, empty and invalid values,
-  each still `422` without `Location`; a double-encoded value (`r%2575`) is decoded once and
-  stays `422`; one empty segment left by a rewrite (`__path=stats&__api_path=stats&`) is `200`,
-  never a redirect, so a canonical URL cannot redirect to itself. Two property sweeps: random renderings of valid requests
-  each reach exactly their own canonical URL, which answers `200` with no further redirect; and
-  over generated junk, only canonical URLs ever get a cacheable answer. The tests must keep killing
+  cases, empty segments, `GET` and `HEAD`, through every spelling of the path (canonical, first,
+  last or every letter encoded), each `308` with the exact `Location`, `no-store`, an empty body
+  and no store read; letter case, duplicates, unknown parameters, empty and invalid values, each
+  still `422` without `Location`; a double-encoded value (`r%2575`) is decoded once and stays
+  `422`. Two property sweeps: random renderings of valid requests each reach exactly their own
+  canonical URL, which answers `200` with no further redirect; and over generated junk, only
+  canonical URLs ever get a cacheable answer.
+- Encoded path (BRA-33, `test_canonical_query.py`, `test_command_costs.py`): a `%` anywhere in the
+  raw path of a valid request (`/api/%72eviews`, `/api/stat%73`, `/api%2Freviews`, `/%61pi/…`,
+  combined with an encoded query) is one `308` straight to the canonical URL, for `GET` and
+  `HEAD`, checked both through the test client and on a hand-built ASGI scope whose `path` is
+  decoded and whose `raw_path` keeps the bytes, as uvicorn builds it; the same paths with an
+  invalid query stay `422`; a scope without `raw_path` is judged by its query alone. The no-loop
+  property: over 600 seeded random targets (random letters encoded, random hex case, random
+  prefix spellings, random renderings of the query), every non-canonical target gets `308` to its
+  canonical URL, the `Location` never holds a `%`, and that URL answers `200` and is cacheable;
+  only the canonical target is ever `200` directly. Through the counting runner every encoded
+  path costs 0 commands and the three canonical URLs cost 2, 2 and 3. The tests must keep killing
+  these mutants: drop the `%` check; test the decoded `path` instead of `raw_path`; default a
+  missing `raw_path` to a `%`; read `raw_path` without a default; build `Location` from the
+  request; `307`; `or` turned into `and`; skip the check for the stats; run the stats path check
+  before the unknown-parameter `422`. The tests must keep killing
   these mutants: invert the comparison, compare the decoded query instead of the raw one, `307`
   instead of `308`, drop `/api` from `Location`, skip the stats redirect, let the redirect be
   cached, run it before the duplicate check, redirect stats before the unknown-parameter `422`.
 - Cache keys (BRA-31, `test_canonical_query.py`, `test_command_costs.py`): every `limit` form that
   was `200` or `308` (values 1–100 in both languages, reordered, encoded, with empty segments) is
   `422 unknown_field`, `no-store`, without `Location` and without a store read, for `GET` and
-  `HEAD` through every rewrite shape; through the counting runner `limit` 0–101 in both languages costs 0
+  `HEAD` through every spelling of the path; through the counting runner `limit` 0–101 in both languages costs 0
   commands and each of the two canonical URLs costs 2. Two census sweeps over generated junk,
-  former limits and renderings: exactly two URLs get a cacheable list answer, exactly one a
-  cacheable stats answer. The list always holds the 50 newest (60 approved → 50, 49 → 49; 300 →
+  former limits and renderings, through every spelling of the path and every former rewrite shape,
+  for `GET` and `HEAD`: exactly two URLs get a cacheable list answer, exactly one a cacheable stats
+  answer. The list always holds the 50 newest (60 approved → 50, 49 → 49; 300 →
   50 for 2 commands), and a store answering more than the page is a `500`, never cached. The path
   variants of "Cache keys" in the engineering guide that are `404` (trailing slash, case, double
-  slash, dot segments raw and encoded, path parameters, encoded non-ASCII paths, forwarded
-  variants) are pinned on the ASGI scope for `GET` and `HEAD`; the known `200` gaps of BRA-33 are deliberately not pinned. A
+  slash, dot segments raw and encoded, path parameters, encoded non-ASCII paths, a double-encoded
+  letter, a lone or malformed `%` escape, an encoded NUL, slash or `?`) are pinned on the ASGI scope for `GET` and `HEAD`. A
   cacheable answer carries no `Vary` and is the same whatever `Origin`, `Accept-Language`,
   `Cookie` or `Accept-Encoding` says. The tests must keep killing these mutants: `extra="ignore"`
   on the list query, `limit` accepted and ignored, page size 49 or 51, `limit=50` redirected
