@@ -2,10 +2,10 @@
 
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useIsScrolledPast } from '@/shared/lib';
 import { Icon, ICON } from '@/shared/ui';
 import { SCROLL_TO_TOP_THRESHOLD_PX } from '../config/scroll-threshold';
 import { scrollToTop } from '../lib/scroll-to-top';
-import { useIsScrolledPast } from '../model/use-is-scrolled-past';
 
 export const ScrollToTopButton = (): ReactNode => {
   const { t } = useTranslation('common');
