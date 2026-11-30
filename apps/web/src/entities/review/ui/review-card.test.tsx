@@ -48,4 +48,28 @@ describe('ReviewCard', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(document.querySelector('blockquote img, blockquote script, blockquote a')).toBeNull();
   });
+
+  it('signs the review with its author, isolated from the surrounding text', () => {
+    renderCard({ ...REVIEW, name: 'אנה' });
+
+    const name = screen.getByText('אנה');
+    expect(name.tagName).toBe('BDI');
+    expect(name.closest('figcaption')).not.toBeNull();
+  });
+
+  it('shows the name as plain text, markup included', () => {
+    renderCard({ ...REVIEW, name: '<b>Анна</b>' });
+
+    expect(screen.getByText('<b>Анна</b>')).toBeInTheDocument();
+  });
+
+  it('leaves the caption to the date when a review has no name', () => {
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <ReviewCard review={REVIEW} />
+      </I18nextProvider>,
+    );
+
+    expect(container.querySelector('bdi')).toBeNull();
+  });
 });

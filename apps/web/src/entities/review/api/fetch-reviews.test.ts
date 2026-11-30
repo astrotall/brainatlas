@@ -36,6 +36,17 @@ describe('reviews list', () => {
     ).toEqual([REVIEW, { ...REVIEW, id: 'b' }]);
   });
 
+  it('keeps the author name and drops a review whose name is empty or not a string', () => {
+    expect(
+      parseReviews([
+        { ...REVIEW, id: 'named', name: 'Анна' },
+        { ...REVIEW, id: 'empty', name: '' },
+        { ...REVIEW, id: 'number', name: 7 },
+        { ...REVIEW, id: 'null', name: null },
+      ]),
+    ).toEqual([{ ...REVIEW, id: 'named', name: 'Анна' }]);
+  });
+
   it('keeps the text as data, markup included', () => {
     const text = '<img src=x onerror=alert(1)> {{7*7}}';
 
