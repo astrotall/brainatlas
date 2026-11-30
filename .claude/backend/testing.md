@@ -111,6 +111,61 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - No validation error echoes the submitted value.
 - Bad input yields `422 validation_failed` in the documented error envelope, never a 500.
 
+### Author name (BRA-40)
+
+- **Validation** (`tests/domain/test_review.py`, `tests/transport/test_reviews_contract.py`):
+  omitted, `null`, `""`, spaces, NBSP, narrow NBSP, ideographic space, zero-width space or joiner,
+  BOM, an RLO alone, a lone surrogate (sent as a JSON escape) → no name, `202`; line breaks
+  (`\r\n`, U+2028, U+0085), tabs and runs of spaces → one space; bidi controls (LRM, RLM, RLO,
+  isolates, ALM), NUL and other controls removed; NFC (`e` + U+0301 → `é`); at most 4 combining
+  marks in a row; `👩‍🔬` and `❤️` kept; Hebrew, Arabic and mixed-direction names, `|`, `:`, a
+  name that looks like a member, HTML and `J.R.R. Tolkien` kept as written. Length in code points:
+  50 ASCII and 50 four-byte emoji accepted, 51 of either `too_long`, also when the 51st code point
+  is a combining mark NFC cannot compose or comes from a collapsed line break. Links
+  (`site.com`, `t.me/…`, `www.`, `https://`, an e-mail) → `links_not_allowed`. A number, a boolean,
+  an array or an object → `invalid`. `Name` → `unknown_field`, a repeated `name` key → `body`
+  invalid. A bad name is reported together with a bad text, never hides it or is hidden by it. No
+  error body contains the name. A bad name never reaches Turnstile, the rate limiter or the store.
+- **Normalization sweep:** 3,000 seeded hostile names each (controls, bidi, joiners, combining
+  marks, Hangul jamo, emoji, separators). The name as the endpoint stores it (normalized by the
+  transport, then again by the domain) is a fixed point, one trimmed line with single spaces, no
+  removed category and no run of more than 4 combining marks, and a second validation leaves it
+  unchanged. **One pass alone is not a fixed point** (the text normalizer caps combining marks
+  before it removes stray joiners, so doubled joiners between two runs merge them; reported
+  separately). The endpoint is safe because it always normalizes twice, and
+  `test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a_row` keeps it so.
+- **Contract:** the request `name` is `anyOf string(maxLength 50) | null`, not required, no
+  `default`; the listed `name` is `string(1..50)`, not required, never nullable; an item without a
+  name has no `name` key; the name is the same in both list languages and for both original
+  languages; `required` of both schemas is unchanged.
+- **Storage** (`test_published_reviews.py`, `test_storage_contract.py`, both backends): a name
+  survives lookup, `/pending`, approve and the list unchanged; a hash without a name holds exactly
+  the legacy fields; reject leaves only `status` and `created_at`; every member layout of the
+  compatibility table in the engineering guide parses (legacy 8 fields, 9 with an empty slot, 9
+  with a name), any other count is damaged, a name over 50 is damaged; the Lua builder round-trips
+  edge names (4-byte maximum, separators, RTL, joiners); the 400 generated reviews carry names; the
+  first read migrates named legacy reviews; the healing approve restores names of reviews approved
+  by old code; a projection built by the previous version (8-field members) is read without names
+  and a `DEL` brings them back; a review approved by an in-flight previous version misses its name
+  until the `DEL`.
+- **Cost** (`test_command_costs.py`): a name adds no command to submit (4), approve (8), list (2)
+  or the rebuild (`n + 4 + 1`); reject is 11.
+- **Card and privacy:** the name is on its own line before the language, as plain text with no
+  `parse_mode`; `Имя: не указано` without one; kept on the awaiting card and the approved verdict,
+  never on a rejected or a review-less verdict; the help says it is published untranslated; the
+  longest card (1,000 + 50 four-byte characters, awaiting) fits 4,096 UTF-16 units. No log line,
+  on a failed submit, a damaged hash or member, or a full moderation round, contains the name.
+- **Mutation checks for BRA-40** (run by hand; all 30 turned a test red): parser reading only 9
+  fields or any count; `create_review` writing `name=""` or dropping it (in Lua or in Python);
+  `name` left out of `MEMBER_FIELDS`, placed before `created_at`, or out of `CONTENT_FIELDS`; a
+  second `HSET`; `publish()` dropping the name or tying it to the language; whitespace not
+  collapsed; the link check removed in the domain or in the transport; the limit 51 in the domain
+  or the transport, or counted in bytes; a blank name `422`; the transport not normalizing;
+  `exclude_if` removed; `Review.of` or the submission dropping the name; `bounded_name` accepting
+  51+ or reading `""` as a name; the card dropping the line, moving it after the language, or
+  losing `не указано`; the help line removed; the name logged on submit. `"" or None` in the
+  transport was an equivalent mutant (the domain already turns `""` into no name) and was removed.
+
 ### Routing and the envelope
 
 - Any unknown `/api` path, a wrong method (with the exact `Allow`), `HEAD` on every `GET`, and an
