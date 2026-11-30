@@ -80,7 +80,9 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - `rating` at 0 (reject), 1 (accept), 5 (accept), 6 (reject), `"5"` as a string, `5.0`, `5.5`,
   `true`, `1e400`, `NaN`.
 - Text at the minimum length − 1, the minimum, the maximum, the maximum + 1 — after
-  normalization, counted in code points (an astral emoji is one). Whitespace-only text is empty.
+  normalization, counted in code points (an astral emoji is one). Whitespace-only text is empty,
+  and so is text of only Hangul fillers or Braille blanks, or of combining marks with no base
+  (`too_short`); `x`×9 + a filler is `too_short`.
 - A link in the text (`http://`, `https://`, `www.`, a bare domain) is rejected.
 - `lang` outside `ru` / `en` is rejected.
 - Unknown or extra fields are rejected; so is an unknown or repeated query parameter.
@@ -115,7 +117,9 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 
 - **Validation** (`tests/domain/test_review.py`, `tests/transport/test_reviews_contract.py`):
   omitted, `null`, `""`, spaces, NBSP, narrow NBSP, ideographic space, zero-width space or joiner,
-  BOM, an RLO alone, a lone surrogate (sent as a JSON escape) → `422` with exactly
+  BOM, an RLO alone, a lone surrogate (sent as a JSON escape), each Hangul filler (U+3164, U+FFA0,
+  U+115F, U+1160) and the Braille blank (U+2800) alone or 60 of them, an RLM before a filler, a
+  lone combining mark, 30 marks, a lone VS16, two marks around a joiner → `422` with exactly
   `[("name", "required")]`, an omitted key included (never `missing`), in the domain
   `RuleViolation.REQUIRED`; a blank name never reaches Turnstile, the rate limiter, the store or
   the notifier, and a domain `REQUIRED` raised after the schema is still `422 required`; line breaks
@@ -131,14 +135,8 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   (`[rating, text, name]`, an omitted name too), never hides them or is hidden by them; the domain
   reports a bad text before a blank name. No
   error body contains the name. A bad name never reaches Turnstile, the rate limiter or the store.
-- **Normalization sweep:** 3,000 seeded hostile names each (controls, bidi, joiners, combining
-  marks, Hangul jamo, emoji, separators). The name as the endpoint stores it (normalized by the
-  transport, then again by the domain) is a fixed point, one trimmed line with single spaces, no
-  removed category and no run of more than 4 combining marks, and a second validation leaves it
-  unchanged. **One pass alone is not a fixed point** (the text normalizer caps combining marks
-  before it removes stray joiners, so doubled joiners between two runs merge them; reported
-  separately). The endpoint is safe because it always normalizes twice, and
-  `test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a_row` keeps it so.
+- **Normalization sweep:** see "Normalization (BRA-43, BRA-44)" below; the name sweep runs one
+  pass only, and a second validation of its result leaves it unchanged.
 - **Contract:** the request `name` is `string(1..50)`, in `required`, no `anyOf`, no `default`;
   `FieldReason` ends with `required`; the listed `name` is `string(1..50)`, not required, never
   nullable; an item without a name has no `name` key; the name is the same in both list languages
@@ -157,7 +155,9 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - **Cost** (`test_command_costs.py`): a name adds no command to submit (4), approve (8), list (2)
   or the rebuild (`n + 4 + 1`); reject is 11.
 - **Card and privacy:** the name is on its own line before the language, as plain text with no
-  `parse_mode`; `Имя: не указано` only for a legacy review stored without one; kept on the awaiting card and the approved verdict,
+  `parse_mode`, in quotes (`Имя: «…»`, also for `«Анна»`, `не указано»` and a filler); a visitor
+  who typed `не указано` gets `Имя: «не указано»` and never the unquoted line; `Имя: не указано`
+  unquoted only for a legacy review stored without one; kept on the awaiting card and the approved verdict,
   never on a rejected or a review-less verdict; the help says it is published untranslated; the
   longest card (1,000 + 50 four-byte characters, awaiting) fits 4,096 UTF-16 units. No log line,
   on a failed submit, a damaged hash or member, or a full moderation round, contains the name.
@@ -185,10 +185,51 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   the published schema identical and `Review.of` always passes the name.
 - **Edge cases probed for BRA-42:** `{}` reports the four `missing` fields and `name` `required`
   last; 25 unknown fields never push the name error past the 20-error cap; `"null"` is a valid
-  name. A name of only Hangul fillers (U+3164, U+FFA0), a Braille blank (U+2800) or a lone
-  combining mark looks blank but is accepted, because those are visible categories that the
-  BRA-40 normalization keeps; moderation is the gate, and changing the normalization is a ticket of
-  its own.
+  name. A name of only Hangul fillers, a Braille blank or a lone combining mark was accepted here;
+  BRA-43 made it `required` (see below).
+
+### Normalization (BRA-43, BRA-44)
+
+- **Blank look-alikes** (`tests/domain/test_review.py`): `BLANK_LOOKALIKES` is exactly U+115F,
+  U+1160, U+3164, U+FFA0, U+2800 (the assigned default-ignorable code points the category filter
+  keeps, plus the Braille blank). Each one alone, twelve in a row, at the edges, inside a word, on
+  blank lines, after an RLO, next to a joiner (`👩‍⠀` → `👩`, `a‍⠀b` → `a‍b`) and between two runs
+  of marks (merged and capped at 4) is removed. Real Hangul is kept: syllables, compatibility jamo
+  `ㅋㅋ`, conjoining jamo (`ᄀ` + `ᅡ` → `가`), archaic `ᅚ`. `Anna⠀Maria` → `AnnaMaria`, never a
+  space, so `site⠀.com`, `siteㅤ.com` and `site.ﾠcom` stay links.
+- **Visible base:** a lone mark, marks only, a lone VS16, keycap or CGJ, marks between spaces or
+  lines, two marks around a joiner, a mark between fillers → `""` (name `required`, text and
+  translation `too_short`). Kept: a lone spacing mark `ः`, a skin tone, `🧠`, `1⃣`, `❤️`, a mark
+  before a letter, a mark after a space and a letter, `.`.
+- **Limits:** `x`×50 + 10 fillers → 50 accepted; 25 + 30 Braille blanks + 25 → 50 accepted;
+  `x`×51 + a filler `too_long`; 60 fillers `required` (was `too_long`).
+- **One pass:** `x` + 4 marks + two joiners + a mark → 4 marks; the same with a zero-width space;
+  `e` + two joiners (or a filler, or a ZWSP) + U+0301 → composed `é`, NFC. The transport test
+  `test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a_row` stays as an
+  endpoint guard; it no longer depends on the second pass. The moderator's translation is stored
+  normalized in one pass (`test_moderation.py`).
+- **Property tests:** 3,000 seeded hostile inputs each for `normalize_review_text` (seed 4042)
+  and `normalize_author_name` (seed 4040), pools with fillers, CGJ, VS16, keycap and a spacing
+  mark added, **one pass**: the same input gives the same output twice, the output is a fixed
+  point, NFC, trimmed, empty or with a visible character, no run over 4 marks, no joiner next to
+  whitespace, another joiner or an edge, no blank look-alike and no removed category. Probed once
+  by hand beyond the seeds: every code point (U+0000–U+10FFFF, surrogates skipped) in 7 contexts
+  through both functions is a fixed point, NFC, capped and free of look-alikes.
+- **Mutation checks for BRA-43 / BRA-44** (run by hand; all 14 turned a test red): each of the
+  five code points left out of the set; whole Hangul blocks removed instead; the look-alikes turned
+  into spaces; the visible-base rule removed; marks counted as a base; the joiner counted as a
+  base; a letter-or-digit rule instead (refuses `🧠`); the mark cap before the joiner removal (the
+  old order); NFC before the joiner removal; the look-alikes removed after the joiner removal; the
+  translation stored raw; the card name unquoted; the transport normalizing the name on its own;
+  the letter condition of `is_untranslated` read on the raw original.
+- **Edge cases probed:** a name ending in a joiner and a filler loses both; `ᄀ` + U+1160 + `ᅡ`
+  becomes `가`; U+0344 (NFC expands it to two marks) is capped after NFC; a legacy original
+  `ㅤ👍👍👍` can keep `👍👍👍` as its translation. Accepted: a mark after a leading space keeps
+  the mark at the start once trimmed (`́Anna`, it sits on the quote on the card); a name may
+  imitate the next card line inside its own quotes (`Анна» Язык: английский «x`), while the real
+  lines stay below it. Unassigned code points and non-characters are kept (BRA-50).
+- **Stored data:** nothing is rewritten; a stored name that the rule now refuses loads, is
+  approved and listed unchanged (`bounded_name` checks only the length).
 
 ### Routing and the envelope
 
@@ -427,7 +468,8 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
 - **Buttons:** any callback data that is not exactly `m:a|r:<lowercase uuid>` → "unknown action".
 - **Translation:** the review limits after the same normalization, except a minimum of **2**:
   1 → too short, 2 → accepted, 1000 → accepted, 1001 → too long (astral emoji count as one),
-  invisible-only → too short, a link → refused. After a refused reply the prompt still works.
+  invisible-only, fillers-only or marks-only → too short, a link → refused; stored normalized in
+  one pass (marks capped after joiners, NFC). After a refused reply the prompt still works.
 - Not a reply, a reply to some other message, a non-text reply, a second reply, a reply after a
   rejection → a notice and no change. A command sent as a reply to a prompt is the translation.
 - The translation is stored for the **other** language than the original, for both languages.
