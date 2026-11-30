@@ -123,7 +123,9 @@ Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppPr
   `message` is never shown.
 - The list (`useReviews` in `entities/review`) asks for exactly `?lang=ru` or `?lang=en`, the
   canonical query, and keeps every valid item while dropping a malformed one, so one bad record
-  never blanks the section. The API always returns the 50 newest; the home page shows 12.
+  never blanks the section. Since BRA-46 the API returns the 6 newest per page with a `nextCursor`
+  (`api-contract.md` → `GET /api/reviews`), so the home page shows at most 6 until the web
+  counterpart (home page + "All reviews" with infinite scroll) asks for the later pages.
 - Submitting a review sends the Turnstile token with the request. Each token is single use: the
   form ties it to the attempt it was issued for and remounts the widget after every send, so a
   retry never resends a spent token, while a client-side validation error keeps it. A `429`

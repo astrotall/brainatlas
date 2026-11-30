@@ -255,15 +255,16 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   `HEAD` through every spelling of the path; through the counting runner `limit` 0–101 in both languages costs 0
   commands and each of the two canonical URLs costs 2. Two census sweeps over generated junk,
   former limits and renderings, through every spelling of the path and every former rewrite shape,
-  for `GET` and `HEAD`: exactly two URLs get a cacheable list answer, exactly one a cacheable stats
-  answer. The list always holds the 50 newest (60 approved → 50, 49 → 49; 300 →
-  50 for 2 commands), and a store answering more than the page is a `500`, never cached. The path
+  for `GET` and `HEAD`: exactly two URLs without a cursor get a cacheable list answer, exactly one a
+  cacheable stats answer; with a cursor only the canonical URL of a signed cursor is cacheable
+  (BRA-46, see "Review list pages"). The first page holds the 6 newest (60 approved → 6, 5 → 5;
+  300 → 6 for 2 commands), and a store answering more than the page is a `500`, never cached. The path
   variants of "Cache keys" in the engineering guide that are `404` (trailing slash, case, double
   slash, dot segments raw and encoded, path parameters, encoded non-ASCII paths, a double-encoded
   letter, a lone or malformed `%` escape, an encoded NUL, slash or `?`) are pinned on the ASGI scope for `GET` and `HEAD`. A
   cacheable answer carries no `Vary` and is the same whatever `Origin`, `Accept-Language`,
   `Cookie` or `Accept-Encoding` says. The tests must keep killing these mutants: `extra="ignore"`
-  on the list query, `limit` accepted and ignored, page size 49 or 51, `limit=50` redirected
+  on the list query, `limit` accepted and ignored, page size 5 or 7, `limit=50` redirected
   (`308`), an explicit `limit` in the canonical form, the use case bypassing the page size, the
   published `maxItems` dropped, `redirect_slashes=True`.
 - The local proxy exists only for `next dev` with `NODE_ENV=development`; every other phase and
@@ -320,6 +321,101 @@ so every test goes through both:
   damaged member; field order changed; keys swapped; `str` members not read as UTF-8; and in
   `acquire_windows`: TTL never set, TTL reset on every increment, limit off by one, a missing
   counter read as 1 (killed by a window with a limit of one), a refused attempt that increments.
+
+### Review list pages (BRA-46)
+
+`tests/infrastructure/test_review_pages.py` (both stores, memory and fakeredis, through one
+fixture), `tests/transport/test_review_cursor.py`, `tests/transport/test_review_list_pages.py`,
+`tests/infrastructure/test_command_costs.py`, `tests/test_wiring.py`.
+
+- **Walks.** 0, 1, 6, 7, 12 and 13 approved reviews give pages of `[0]`, `[1]`, `[6]`, `[6, 1]`,
+  `[6, 6]`, `[6, 6, 1]`; every walk returns each approved review once, newest first, every
+  `next` is the position of the page's last review, and the last page's is `null`. A full last
+  page has `null`; one more approved review opens one. Walking 50 reviews equals the former list
+  of 50. Pending and rejected reviews never appear. A review approved between two page loads
+  never shifts the next page: one older than the cursor appears on it, one newer does not.
+- **Ties.** Nine reviews in one millisecond whose ids differ between digits and letters and at
+  the top byte, walked with page sizes 1–4 and 6: order is (time, id) descending and nothing is
+  skipped or repeated across a boundary. `2 × TIE_ALLOWANCE + 4` ties walk exactly once through
+  the overflow path. A cursor with only already-shown ties after it is an empty last page.
+- **Removed and rebuilt.** The cursor of a removed review continues from its position (memory:
+  deleted; Redis: projection, index and hash deleted, rebuilt by the cursor read). After the
+  rollback `DEL` a cursor read rebuilds the projection and every page is identical. Legacy members
+  (8 fields, no name) and named members (9 fields) page together. A damaged member at the end of a
+  page is skipped but still moves the walk on (the cursor is its position); one without a readable
+  id at the end of a page is a store failure (`503`). Scores are read in any Redis number format
+  (`1764325800000`, `1.7643258e+12`); a fraction, `nan`, `inf`, a negative or a ≥ 2⁴⁸ score is
+  damaged.
+- **Random walks.** 40 seeds: up to 40 reviews over a few seconds with sub-second ties and random
+  128-bit ids, random approvals and rejections before and between page loads, the same operations
+  on both stores. Every page is identical on both, at most 6, only approved reviews; positions
+  strictly decrease (no repeat), and every review approved before the walk started is seen.
+- **Cursor.** Round trip at 0, 2⁴⁸−1 ms and the extreme ids, plus 500 seeded positions; the format
+  is pinned (version, 6 bytes of ms, 16 bytes of id, 16 bytes of `HMAC-SHA256(secret, label ‖
+payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped under the
+  original tag, a signed unknown version, another secret, case swapped, a trailing newline, 51/53
+  characters, `=`, `+`, `/`, space, non-ASCII: all refused. The previous secret is read, new
+  cursors use the current one, and both keys are compared with `compare_digest`.
+- **HTTP.** Both languages walk to the same ids, with the same cursors; a cursor works in the
+  other language; page 1 has the 900 s policy and cursor pages the 86,400 s one, on `GET` and
+  `HEAD`; a `HEAD` reads nothing. Forged, malformed, empty, bare, repeated, other-secret and
+  percent-encoded-junk cursors are `422` (`cursor`, `invalid`), `no-store`, never a `Location`,
+  never a store read; a forged cursor in a non-canonical spelling is a `422`, not a `308`. A valid
+  cursor spelled otherwise (lang first, empty segments, encoded name, value or path) is one `308`
+  to `?cursor=<c>&lang=<l>`. `limit`, `Cursor`, `__path` with a cursor are `unknown_field`. With
+  the list unconfigured a cursor is a `503` before it is judged.
+- **Cost.** A cursor page costs 2 (7, 13, 300 approved, near the start and the end), and 2 after
+  ties within the allowance; more shown ties than the allowance cost 4; nothing after the cursor
+  costs 2 (its review still there) or 3; a cursor read after the `DEL` costs `n + 5 + ⌈n/128⌉`
+  once, then 2; on an empty store 4. 52 one-character forgeries and 100 foreign secrets, `GET`
+  and `HEAD`, plus a `HEAD` on a valid page and a reordered valid URL: 0 commands.
+- **Wiring.** A missing `REVIEW_CURSOR_SECRET` disables only the list and is named (also next to
+  the storage variables); either cursor secret equal to `CLIENT_HASH_SECRET` disables the list,
+  named without its value; a short secret fails at startup; neither secret is in the settings
+  `repr`.
+- **Real Redis, once.** The cursor walk was run on a local Redis 8.12 with real Lua: tied reviews
+  with page sizes 1, 2, 3 and 6, the overflow path, parity with `memory.py` and the rebuild after
+  `DEL`. Redis 8 returns these scores as plain integers, also round ones, so the exponent form was
+  forced by a throwaway wrapper around `redis.call` that rewrote every score and the cursor's score
+  to `%.17e` before the script and the parser read them. Not run against Upstash.
+- **Mutants, each with the first test that kills it** (run by applying each fault to the source,
+  running the files above with `-x`, and restoring; all 34 killed):
+
+  | Mutant                                                                        | Killed by                                                                                                                        |
+  | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+  | tie order reversed in the Lua byte compare                                    | `test_reviews_with_the_same_time_are_ordered_by_id_across_page_boundaries[redis]`                                                |
+  | every tie at the cursor's time skipped                                        | same                                                                                                                             |
+  | the cursor's own review not skipped                                           | `test_a_walk_returns_every_approved_review_once_newest_first_and_ends_on_null[redis-7]`                                          |
+  | no lookahead on page 1                                                        | same                                                                                                                             |
+  | overflow fetch one short                                                      | `test_more_ties_than_the_allowance_are_still_walked_exactly_once[redis]`                                                         |
+  | memory page one too long                                                      | `test_a_walk_returns_every_approved_review_…[memory-7]`                                                                          |
+  | the 7th item fetched and returned                                             | `test_a_walk_returns_every_approved_review_…[redis-7]`                                                                           |
+  | `more` set on a page with nothing after it (Lua, memory)                      | `test_a_walk_returns_every_approved_review_…[redis-0]`, `[memory-0]`                                                             |
+  | `nextCursor` never set                                                        | `test_a_walk_returns_every_approved_review_…[redis-7]`                                                                           |
+  | signature not verified                                                        | `test_a_forged_cursor_and_a_head_on_any_page_cost_no_command`                                                                    |
+  | signature compared with `==`                                                  | `test_the_tag_is_compared_in_constant_time_against_every_key`                                                                    |
+  | tag ignores the payload / the id (tampered score or id accepted)              | `test_a_forged_cursor_and_a_head_on_any_page_cost_no_command`                                                                    |
+  | tag without the label                                                         | `test_the_format_is_version_milliseconds_id_and_a_labelled_truncated_hmac`                                                       |
+  | version not checked                                                           | `test_a_signed_cursor_of_an_unknown_version_is_rejected`                                                                         |
+  | previous secret ignored                                                       | `test_the_previous_secret_is_still_read_while_new_cursors_use_the_current_one`                                                   |
+  | `fullmatch` → `match` (trailing newline accepted)                             | `test_a_cursor_ending_in_a_newline_is_rejected_although_a_dollar_would_match_it`                                                 |
+  | cursor from the other language rejected                                       | `test_a_forged_cursor_and_a_head_on_any_page_cost_no_command`                                                                    |
+  | `HEAD` on a cursor page reads Redis                                           | same                                                                                                                             |
+  | non-canonical cursor spelling answered `200`                                  | same                                                                                                                             |
+  | duplicate cursor accepted                                                     | `test_an_invalid_cursor_query_is_a_422_and_never_reaches_the_store[cursor={c}&cursor={c}…]`                                      |
+  | parameter order reversed (lang first)                                         | `test_a_forged_cursor_and_a_head_on_any_page_cost_no_command`                                                                    |
+  | pending review on a page (memory filter, `publish` guard)                     | `test_pending_and_rejected_reviews_never_appear_on_any_page[memory]`, `test_drops_a_pending_review_but_keeps_the_store_position` |
+  | memory ties in insertion order (memory differing from Redis)                  | `test_reviews_with_the_same_time_are_ordered_by_id_across_page_boundaries[memory]`                                               |
+  | one cache policy for every page                                               | `test_walking_the_pages_returns_every_approved_review_once_newest_first[ru]`                                                     |
+  | overflow path removed                                                         | `test_more_ties_than_the_allowance_are_still_walked_exactly_once[redis]`                                                         |
+  | cursor read never rebuilds                                                    | `test_the_cursor_of_a_removed_review_continues_from_its_position[redis]`                                                         |
+  | cursor read rebuilds without `EXISTS`                                         | `test_a_cursor_with_nothing_after_it_costs_two_or_three_when_its_own_review_is_gone`                                             |
+  | cursor secret equal to `CLIENT_HASH_SECRET` accepted (the comparison skipped) | `test_a_cursor_secret_equal_to_the_client_hash_secret_disables_the_list_without_logging_it`                                      |
+  | missing secret not refused                                                    | `test_a_missing_cursor_secret_disables_only_the_list_and_names_it`                                                               |
+  | position bound not enforced                                                   | `test_a_member_position_that_cannot_be_a_cursor_is_damaged[negative-score]`                                                      |
+  | a score with a fraction accepted                                              | `test_a_score_that_is_not_whole_milliseconds_is_damaged[1.5]`                                                                    |
+
+  The first killer is listed; most mutants also fail the dedicated test named after them.
 
 ### Moderation webhook and the moderator's translation (BRA-7)
 
