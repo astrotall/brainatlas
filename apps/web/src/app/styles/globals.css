@@ -66,6 +66,7 @@
   --color-flag-crimson: #c8102e;
   --aspect-atlas: 880 / 632;
   --animate-float-in: float-in 200ms ease-out;
+  --animate-rise-in: rise-in 600ms ease-out both;
 
   @keyframes float-in {
     from {
@@ -126,10 +127,34 @@
   html {
     background-color: var(--color-page);
     color: var(--color-ink);
+    scroll-padding-top: calc(var(--spacing) * 20);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
   }
 
   :where(a, button, input, textarea, select):focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 3px;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 1.5rem;
+  }
+}
+
+@utility reveal-on-scroll {
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      animation: rise-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 8rem;
+    }
   }
 }

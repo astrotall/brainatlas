@@ -9,7 +9,12 @@ interface RootLayoutProps {
 }
 
 export const RootLayout = ({ children }: RootLayoutProps): ReactNode => (
-  <html lang={DEFAULT_LOCALE} className={manrope.variable} suppressHydrationWarning>
+  <html
+    lang={DEFAULT_LOCALE}
+    className={manrope.variable}
+    data-scroll-behavior="smooth"
+    suppressHydrationWarning
+  >
     <head>
       <script src={toPublicPath(PUBLIC_FILE.THEME_INIT)} />
     </head>
