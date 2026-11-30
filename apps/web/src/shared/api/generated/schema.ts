@@ -249,7 +249,7 @@ export interface operations {
             /** @description permanent_redirect */
             308: {
                 headers: {
-                    /** @description The same request in its one canonical query form */
+                    /** @description The same request in its one canonical path and query form */
                     Location: string;
                     [name: string]: unknown;
                 };
@@ -376,7 +376,7 @@ export interface operations {
             /** @description permanent_redirect */
             308: {
                 headers: {
-                    /** @description The same request in its one canonical query form */
+                    /** @description The same request in its one canonical path and query form */
                     Location: string;
                     [name: string]: unknown;
                 };

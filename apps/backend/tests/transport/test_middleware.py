@@ -4,7 +4,6 @@ from starlette.responses import Response
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from neuroctivity.transport.forwarded_path import RestoreForwardedPath
 from neuroctivity.transport.middleware import (
     AnswerHeadAsGet,
     ApplyResponseDefaults,
@@ -57,12 +56,11 @@ def wrappers(app: ASGIApp) -> list[ASGIApp]:
         AnswerHeadAsGet(app),
         ContainUnhandledErrors(app),
         LimitBodySize(app, max_bytes=8, routes=ROUTES),
-        RestoreForwardedPath(app),
     ]
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("index", range(5))
+@pytest.mark.parametrize("index", range(4))
 async def test_passes_a_lifespan_scope_straight_through(index: int) -> None:
     recorder = Recorder()
     sent: list[Message] = []

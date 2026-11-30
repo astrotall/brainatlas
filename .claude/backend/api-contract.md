@@ -262,14 +262,15 @@ page itself is unaffected. `Retry-After` is the seconds until the hour ends.
   previous day's number for that long after midnight UTC. `total` never drops at midnight. While
   Redis fails, the CDN may keep serving the last numbers for up to a day.
 - Any query parameter is `422 unknown_field`, so a query cannot be used to bust the cache. A query
-  string with no parameter at all (`/api/stats?&`) is `308` to `/api/stats`. Missing storage
+  string with no parameter at all (`/api/stats?&`) and a percent-encoded path (`/api/stat%73`) are
+  `308` to `/api/stats`. Missing storage
   configuration or a Redis failure is `503`, never cached (`no-store`).
 
 ## Canonical query form (BRA-26)
 
 The CDN keys the two cached `GET`s on the raw URL, so each spelling of one request would be its
 own cache entry and its own Redis read. Each endpoint therefore answers `200` for exactly **one**
-query form:
+URL: its path spelled without any percent-encoding (BRA-33) and one query form:
 
 | Endpoint           | Canonical query                                      |
 | ------------------ | ---------------------------------------------------- |
@@ -282,22 +283,29 @@ BRA-31: it removed `limit`, so every `limit` form is now `422 unknown_field`, in
 that were `200` (`lang=ru&limit=5`) or `308` (`lang=ru&limit=50`). A redirect to `?lang=ru` would
 have changed what the request meant, and the `422` costs no Redis call either.
 
-| Case                                        | Example                                | Answer                              | Why                                                            |
-| ------------------------------------------- | -------------------------------------- | ----------------------------------- | -------------------------------------------------------------- |
-| percent-encoded name or value, any hex case | `lang=r%75`, `%6Cang=ru`, `l%61ng=en`  | `308` → `?lang=ru` / `?lang=en`     | decodes to exactly one meaning                                 |
-| empty segments                              | `?lang=ru&`, `?&lang=ru`, stats `?&`   | `308` → canonical                   | same meaning                                                   |
-| other letter case                           | `lang=RU`, `LANG=ru`, `Limit=5`        | `422` (`invalid` / `unknown_field`) | redirecting would accept new input; a 422 is not cached either |
-| a parameter twice                           | `lang=ru&lang=ru`, `lang=ru&l%61ng=en` | `422` (`invalid`)                   | may be ambiguous                                               |
-| unknown or leftover reserved parameter      | `x=1`, `__path=x`, `__api_path=x`      | `422` (`unknown_field`)             | never dropped silently (BRA-27)                                |
-| the removed `limit`, any value (BRA-31)     | `limit=5`, `limit=50`, `limit=`        | `422` (`unknown_field`)             | no longer in the contract                                      |
-| empty or invalid value                      | `lang=`, `lang=de`, `lang`             | `422` (`invalid`)                   | invalid                                                        |
+| Case                                                  | Example                                                            | Answer                                                               | Why                                                            |
+| ----------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------- |
+| percent-encoded path, any letter (BRA-33)             | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=en` | `308` → `/api/reviews?lang=ru`, `/api/stats`, `/api/reviews?lang=en` | decodes to the same route; judged on the raw path              |
+| percent-encoded name or value, any hex case           | `lang=r%75`, `%6Cang=ru`, `l%61ng=en`                              | `308` → `?lang=ru` / `?lang=en`                                      | decodes to exactly one meaning                                 |
+| empty segments                                        | `?lang=ru&`, `?&lang=ru`, stats `?&`                               | `308` → canonical                                                    | same meaning                                                   |
+| other letter case                                     | `lang=RU`, `LANG=ru`, `Limit=5`                                    | `422` (`invalid` / `unknown_field`)                                  | redirecting would accept new input; a 422 is not cached either |
+| a parameter twice                                     | `lang=ru&lang=ru`, `lang=ru&l%61ng=en`                             | `422` (`invalid`)                                                    | may be ambiguous                                               |
+| unknown parameter, `__path` and `__api_path` included | `x=1`, `__path=reviews`, `__api_path=x`                            | `422` (`unknown_field`)                                              | never dropped silently (BRA-27); ordinary names since BRA-33   |
+| the removed `limit`, any value (BRA-31)               | `limit=5`, `limit=50`, `limit=`                                    | `422` (`unknown_field`)                                              | no longer in the contract                                      |
+| empty or invalid value                                | `lang=`, `lang=de`, `lang`                                         | `422` (`invalid`)                                                    | invalid                                                        |
 
+- The query is validated first: a percent-encoded path with an invalid query
+  (`/api/%72eviews?lang=RU`) is the normal `422`, never a redirect. A valid one gets a **single**
+  `308` straight to the canonical path and query (`/api/%72eviews?l%61ng=r%75` →
+  `/api/reviews?lang=ru`).
 - The `308` has an empty body, `Location` with the relative canonical URL (built from the
   route, never from the request), `Cache-Control: no-store`, and is answered **before any Redis
   call**. `HEAD` gets the same. It is `no-store` because the CDN caches `308`, and a cached
   redirect would be a second entry for the same request.
-- The canonical URL uses only `[a-z0-9=&]` and the parameters in alphabetical order, so no
-  layer that encodes or sorts the query can turn it into another redirect.
+- The canonical URL uses only `[a-z/]` in its path, `[a-z0-9=&]` in its query and the parameters
+  in alphabetical order, so no layer that encodes or sorts it can turn it into another redirect.
+  It never contains a `%`, so the path check can never redirect a canonical URL to itself, whatever
+  the runtime puts into `raw_path`.
 - A client should send the canonical form directly; a `308` costs one extra round trip.
 - Not verifiable inside the function: whether Vercel's CDN normalizes encoding or order before
   its cache lookup, and `/api/stats?` (a bare `?`), which reaches the function as no query at all.
@@ -386,7 +394,8 @@ The lifetimes (BRA-28) follow from how often the data changes and from the Redis
   is wired.
 - **Cache keys** (BRA-31): two for the list (`?lang=ru`, `?lang=en`) and one for the stats. Every
   other spelling is `308`, `404` or `422`, all `no-store`. The URL variants, what the function
-  answers for each and the known gaps (BRA-33) are in `engineering-guide.md` → "Cache keys".
+  answers for each, what production showed and the known gaps (`HEAD` is never cached, BRA-38) are
+  in `engineering-guide.md` → "Cache keys".
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security
 headers from `next.config.ts` apply to `/api/*` like any other path. The CSP is not loosened for
@@ -395,64 +404,30 @@ the API.
 ## Routing
 
 On Vercel, `vercel.json` (Vercel Services) sends `/api` and `/api/*` straight to the FastAPI app in
-`apps/backend/api/index.py` with the original path and query; Next.js never sees them. The rest of
-this section describes the `next.config.ts` rewrites that still serve `/api/*` under `next start`
-and would again if Next fronted the API.
+`apps/backend/api/index.py` with the original path and query, and adds no parameter
+(https://vercel.com/docs/services/routing); Next.js never sees them. The app routes the path it
+receives (`scope["path"]`, decoded by uvicorn) and nothing else:
 
-There, all of `/api/*` reaches the app through two rewrites in `next.config.ts`
-(`src/shared/config/routes.ts` → `API_REWRITES`):
+- every path outside the table in "Endpoints" is `404` in the error envelope with `no-store`,
+  including the former function URLs `/api/index` and `/api/index.py`, whatever their query;
+- `__path` and `__api_path` are ordinary parameter names (BRA-33): `422 unknown_field` on the
+  cached `GET`s, like any unknown parameter, never stripped. The middleware that once stripped them
+  for the Next.js rewrite (`/api/index?__path=…`) was removed: under Services it only let clients
+  create extra cacheable copies of the list (`engineering-guide.md` → "Routing `/api/*` to one
+  app");
+- a percent-encoded spelling of a cached path is `308` to the canonical URL (see "Canonical query
+  form"); on any other route it is routed as its decoded path (`GET /api/healt%68` is the health
+  check, `POST /api/%72eviews` a review submission), neither of which is cacheable.
 
-| Request             | Rewritten to                     |
-| ------------------- | -------------------------------- |
-| `/api`              | `/api/index?__path=`             |
-| `/api/:__api_path*` | `/api/index?__path=:__api_path*` |
+The `vercel.json` source does not match another letter case: `/API/reviews` never reaches the
+function and gets Next's HTML 404, not the error envelope (accepted in BRA-20; see
+`engineering-guide.md` → "Cache keys"). `/api/Reviews` reaches it and is `404`. A client sends the
+lowercase paths of this file.
 
-`__path` and `__api_path` are **reserved**: only the rewrite adds them. The app's
-`RestoreForwardedPath` middleware strips exactly the parameters the rewrite added and nothing
-else (BRA-27):
-
-- the **first** `__path` is the rewrite's own, wherever it stands (Vercel puts it first; local
-  `next start` puts it where the client's query had a `__path`, or last);
-- right after it, the rewrite's `__api_path` is either **one** `__api_path` whose decoded value
-  equals the `__path` value exactly, or a run of one `__api_path` per segment of that `__path`, in
-  order and with equal values; anything else right after it is not the rewrite's (local
-  `next start` adds no `__api_path`). Vercel, observed on the production deploy
-  (`x-nextjs-rewritten-query`, shown decoded): `GET /api/health` →
-  `__path=health&__api_path=health`, `GET /api/nope/deep` → `__path=nope/deep&__api_path=nope/deep`.
-  The single value may arrive raw or percent-encoded (`nope%2Fdeep`); both are compared decoded.
-  The per-segment form is not observed and is still accepted; for a one-segment path the two forms
-  are the same;
-- when the function sees `/api/index` it routes the path in that `__path`; when it sees the
-  original path, the parameters are stripped only if the `__path` names that same path.
-
-Every other reserved parameter (a second `__path`, a client-sent `__api_path`, values that do not
-match) stays in the query and meets the endpoint's strict query validation like any unknown
-parameter: `422 validation_failed`, reason `unknown_field` (`invalid` when the name repeats), with
-`no-store`. So `GET /api/stats?__path=x` or `?__api_path=x` cannot create a cacheable entry, and a
-client-sent `__path` cannot change the route. `/api/health` validates no query, so there it is
-`200` with `no-store`.
-
-The rewrite source does not match another letter case: `/API/reviews` never reaches the function
-and gets Next's HTML 404, not the error envelope (accepted in BRA-20; see `engineering-guide.md` →
-"Cache keys"). A client sends the lowercase paths of this file.
-
-Recorded local shapes (`next start`, pinned in `api-rewrites.test.ts`): Next **replaces** a
-client-sent `__path` with its own and **keeps** a client-sent `__api_path`
-(`/api/stats?__api_path=x` → `/api/index?__api_path=x&__path=stats`, repeats comma-joined). What
-Vercel does with a client-sent reserved parameter is not recorded; the backend tests assume it is
-appended after the rewrite's own, as for any other client parameter. If it were replaced, the
-function could not see it, and the preview curls in the BRA-27 report are the check.
-
-**Finding from the first deploy.** Vercel appends every named parameter of a rewrite's source to
-the destination query, even when the destination already uses it. With the source written as
-`/api/:path*`, `GET /api/reviews?lang=ru` reached the function as
-`/api/index?__path=reviews&path=reviews&lang=ru` (visible in `x-nextjs-rewritten-query`), and the
-app rejected `path` as an unknown parameter (`422`). Local `next start` and Next's config test
-helpers do not append it, which is why the local suite missed it. The source parameter is
-therefore named `__api_path`, a reserved name the middleware strips when the rewrite added it. Every other parameter name
-keeps its normal meaning: `GET /api/reviews?lang=ru&path=x` is still `422 unknown_field` on
-`path`. The backend tests replay Vercel's query shape, and a Vitest guard fails if a rewrite
-introduces any parameter name other than the two reserved ones.
+`API_REWRITES` in `apps/web/src/shared/config/routes.ts` (the old `/api/index?__path=` rewrites)
+no longer reach any function: on Vercel Next.js never sees `/api/*`, under `pnpm dev` the local
+proxy replaces them, and under `next start` they point at a function that does not exist. They are
+left for a frontend ticket.
 
 ## Interactive docs
 

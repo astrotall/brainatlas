@@ -320,7 +320,7 @@
             "description": "permanent_redirect",
             "headers": {
               "Location": {
-                "description": "The same request in its one canonical query form",
+                "description": "The same request in its one canonical path and query form",
                 "required": true,
                 "schema": {
                   "type": "string"
@@ -471,7 +471,7 @@
             "description": "permanent_redirect",
             "headers": {
               "Location": {
-                "description": "The same request in its one canonical query form",
+                "description": "The same request in its one canonical path and query form",
                 "required": true,
                 "schema": {
                   "type": "string"

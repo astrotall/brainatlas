@@ -6,9 +6,9 @@ from neuroctivity.config import Settings
 from neuroctivity.infrastructure.logs import configure_logging
 from neuroctivity.transport import health, reviews, telegram, visits
 from neuroctivity.transport.error_handlers import register_error_handlers
-from neuroctivity.transport.forwarded_path import API_PREFIX
 from neuroctivity.transport.health import CHECK_HEALTH_STATE
 from neuroctivity.transport.middleware import register_middleware
+from neuroctivity.transport.paths import API_PREFIX
 from neuroctivity.transport.reviews import REVIEW_ENDPOINTS_STATE, ReviewEndpoints
 from neuroctivity.transport.telegram import TELEGRAM_ENDPOINTS_STATE, TelegramEndpoints
 from neuroctivity.transport.visits import VISIT_ENDPOINTS_STATE, VisitEndpoints

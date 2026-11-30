@@ -83,7 +83,7 @@ relative to `apps/backend/`, and every `make` target runs there. `.claude/…` i
 
 The two apps meet in two places only: the OpenAPI contract (`.claude/backend/openapi.json`, written
 by `make openapi`, read by `pnpm api:generate`) and `apps/web/src/shared/config/api-rewrites.test.ts`,
-which reads `apps/backend` to keep the function path and the rewrite parameters in step.
+which reads `apps/backend` to keep the function file and the `/api` prefix in step.
 
 ## Deployment
 

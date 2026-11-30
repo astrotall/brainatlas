@@ -97,19 +97,16 @@ describe('deployed API routing', () => {
     ]);
   });
 
-  it('agrees with the backend on the prefix, the parameter and the function path', async () => {
+  it('agrees with the backend on the prefix', async () => {
     const source = await readSource(
       ...BACKEND_PACKAGE,
       'src',
       'neuroctivity',
       'transport',
-      'forwarded_path.py',
+      'paths.py',
     );
 
     expect(source).toContain(`API_PREFIX = "${API_PREFIX}"`);
-    expect(source).toContain(`FORWARDED_PATH_PARAM = "${API_FORWARDED_PATH_PARAM}"`);
-    expect(source).toContain(`REWRITE_PARAM = "${API_REWRITE_PARAM}"`);
-    expect(source).toContain(`"${API_FUNCTION_PATH}"`);
   });
 });
 

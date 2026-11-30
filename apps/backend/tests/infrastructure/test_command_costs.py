@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit
 from neuroctivity.application.reviews import ListReviews
+from neuroctivity.application.visits import ReadVisitStats
 from neuroctivity.config import Settings
 from neuroctivity.domain.rate_limit import ReviewLimits
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
@@ -23,6 +24,7 @@ from neuroctivity.infrastructure.redis_store import (
 )
 from neuroctivity.main import create_app
 from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
+from neuroctivity.transport.visits import VisitEndpoints
 from tests.fakes import T0
 from tests.legacy_scripts import (
     LEGACY_ACQUIRE_WINDOWS,
@@ -126,6 +128,42 @@ def test_every_former_limit_costs_no_command_and_each_of_the_two_keys_costs_two(
     answered = {client.get(f"/api/reviews?lang={lang}").status_code for lang in ("ru", "en")}
     assert answered == {200}
     assert runner.take() == [("list_approved", 2), ("list_approved", 2)]
+
+
+ENCODED_LIST_PATHS = ["/api/%72eviews", "/api/review%73", "/api/%72%65%76%69%65%77%73", "/api%2Freviews"]
+ENCODED_STATS_PATHS = ["/api/stat%73", "/api/%73%74%61%74%73", "/api%2Fstats"]
+
+
+def test_every_percent_encoded_path_costs_no_command_and_the_three_keys_cost_two_two_and_three() -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 60)
+    reviews = ReviewEndpoints(
+        listing=ListReviews(store_for(runner)), submit=None, read_client_address=vercel_client_address
+    )
+    counter = RedisVisitCounter(runner, KEYS)
+    asyncio.run(counter.record(COST_SEQUENCE[0]))
+    runner.take()
+    visits = VisitEndpoints(
+        record=None, stats=ReadVisitStats(counter, lambda: T0), read_client_address=vercel_client_address
+    )
+    client = TestClient(create_app(Settings(), reviews, visit_endpoints=visits), follow_redirects=False)
+
+    redirected = {
+        client.request(method, url).status_code
+        for method in ("GET", "HEAD")
+        for url in [
+            *(f"{path}?lang={lang}" for path in ENCODED_LIST_PATHS for lang in ("ru", "en")),
+            *ENCODED_STATS_PATHS,
+        ]
+    }
+    assert redirected == {308}
+    assert runner.take() == []
+
+    canonical = [
+        client.get(url).status_code for url in ("/api/reviews?lang=ru", "/api/reviews?lang=en", "/api/stats")
+    ]
+    assert canonical == [200, 200, 200]
+    assert [cost for _, cost in runner.take()] == [2, 2, 3]
 
 
 @pytest.mark.parametrize(("approved", "before"), [(1, 3), (20, 22), (50, 52)])

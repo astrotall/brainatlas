@@ -7,7 +7,6 @@ from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_response, field_error
-from neuroctivity.transport.forwarded_path import RestoreForwardedPath
 from neuroctivity.transport.telegram import WEBHOOK_MAX_BODY_BYTES, WEBHOOK_URL
 
 MAX_BODY_BYTES = 16 * 1024
@@ -137,7 +136,6 @@ def register_middleware(app: FastAPI) -> None:
         routes=app.routes,
         path_limits={WEBHOOK_URL: WEBHOOK_MAX_BODY_BYTES},
     )
-    app.add_middleware(RestoreForwardedPath)
     app.add_middleware(ContainUnhandledErrors)
     app.add_middleware(AnswerHeadAsGet)
     app.add_middleware(ApplyResponseDefaults)

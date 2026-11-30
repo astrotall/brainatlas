@@ -49,52 +49,63 @@ pyproject.toml  uv.lock  .python-version  Makefile  package.json
   dependencies never ship.
 - **Deployment is Vercel Services (Beta).** One project, preset Services, Root Directory the repo
   root. `vercel.json` routes `/api` and `/api/*` to this service with the original path, so on
-  Vercel the app sees `/api/reviews`, never `/api/index?__path=…`. The forwarded-path handling below
-  stays: it is what makes `next start` and any deployment where Next fronts `/api` work, and it
-  leaves a plain path untouched.
+  Vercel the app sees `/api/reviews`, never `/api/index?__path=…`. There is no forwarded-path
+  handling any more (BRA-33).
 
-### Routing `/api/*` to one app (BRA-6)
+### Routing `/api/*` to one app (BRA-6, BRA-33)
 
-On Vercel this section no longer applies: Services routes `/api/*` to FastAPI before Next.js sees
-it. It still describes `next start` and remains the fallback if Services is dropped.
+Services hands the app the original path and query
+(https://vercel.com/docs/services/routing: "The service receives the original request path"), and
+adds no parameter. Vercel's Python runtime (`vercel/vercel` → `python/vercel-runtime`) runs the app
+under a vendored uvicorn, which builds the scope from the request line: `scope["path"]` is the
+**decoded** path, `scope["raw_path"]` the path bytes **as received** (without the query) and
+`scope["query_string"]` the raw query. No header is involved. So:
 
-Under the Next.js preset, Vercel builds `api/*.py` files as separate functions and routes only
-their exact paths; any other `/api/*` path would get Next's HTML 404. So:
+1. FastAPI routes `scope["path"]` as it is; there is no rewrite to undo. Any unknown path,
+   `/api/index` and `/api/index.py` included, is `404` in the error envelope with `no-store`
+   (`redirect_slashes=False`, so a trailing slash is `404` too).
+2. `__path` and `__api_path` are ordinary parameter names: on the cached `GET`s they are
+   `422 unknown_field` like any unknown parameter, never stripped. The forwarded-path middleware
+   (`RestoreForwardedPath`, BRA-6 / BRA-27) existed for the Next.js preset, where Next rewrote
+   `/api/*` to `/api/index?__path=…`. Under Services nothing sent that shape any more, and the only
+   thing the middleware still did was answer it when a **client** sent it:
+   `/api/index?__path=reviews&lang=ru`, `/api/index.py?…` and `/api/reviews?__path=reviews&lang=ru`
+   were each `200` and a separate CDN entry for the same list (BRA-33). It was removed, not
+   restricted: nothing in a request tells a platform rewrite from a forged one. Do not bring it
+   back; if Next ever fronts the API again, routing needs a design in which every request has one
+   URL.
+3. The cached `GET`s answer `200` for **one canonical URL** only (BRA-26, BRA-33,
+   `transport/canonical_query.py`, `require_canonical_url`). The route dependency runs after the
+   query is validated, so anything invalid is still the normal `422`. Then a valid request whose
+   raw query differs from the canonical form of the validated request (percent-encoding, empty
+   segments), **or whose `raw_path` contains a `%`**, gets `308` to the canonical URL, built from
+   the route constants and the validated values, never from the request, with `no-store`, an empty
+   body and no Redis call. `HEAD` gets the same, through `AnswerHeadAsGet`. Since BRA-31 the list
+   has a single parameter (`lang`), so a canonical query has no order or default left to vary; the
+   removed `limit` is an unknown parameter (`422`), never a redirect. Rules per case:
+   `api-contract.md` → "Canonical query form"; every URL variant in "Cache keys (BRA-31, BRA-33)".
 
-1. `next.config.ts` rewrites `/api` and `/api/:__api_path*` to `/api/index?__path=:__api_path*`
-   (defined once in `src/shared/config/routes.ts` as `API_REWRITES`).
-2. `RestoreForwardedPath` (transport) removes **only the reserved parameters the rewrite added**:
-   the first `__path`, and right after it either one `__api_path` equal to that whole path (the
-   shape observed on Vercel) or a run of `__api_path` holding that path's segments
-   one by one. When the app sees `/api/index` or `/api/index.py` it rebuilds the original path
-   from that `__path`. If Vercel hands the function the original path instead, they are removed
-   only when the `__path` names that path. Either way FastAPI routes the real path, so 404 and 405
-   come from FastAPI in the error envelope.
-3. Any other `__path` or `__api_path` is left in the query on purpose, so the endpoint's strict
-   query validation answers `422` with `no-store`, as for any unknown parameter. Stripping it
-   silently would let each client-sent value become a new CDN cache entry on the cached `GET`s
-   (BRA-27). Do not "clean up" leftover reserved parameters in the middleware.
-4. The cached `GET`s then accept **one canonical query form** (BRA-26,
-   `transport/canonical_query.py`): a route dependency compares the raw query the middleware left
-   with the canonical form of the validated request. A valid but differently written query
-   (percent-encoding, empty segments) gets `308` to the canonical URL
-   with `no-store` and an empty body, before any Redis call; anything invalid still gets the
-   normal `422`. The canonical form uses only `[a-z0-9=&]`, so no rewrite layer can re-encode it
-   into a loop. Since BRA-31 the list has a single parameter (`lang`), so a canonical query has no
-   order or default left to vary; the removed `limit` is an unknown parameter (`422`), never a
-   redirect. Rules per case: `api-contract.md` → "Canonical query form"; every URL variant beyond
-   the query is in "Cache keys (BRA-31)".
+**Why a `%` in `raw_path`, and nothing stricter.** Vercel's CDN does not normalise
+percent-encoding in the path before its cache lookup (production, BRA-33: `/api/%72eviews?lang=ru`
+is a `MISS` next to a cached `/api/reviews?lang=ru`), while uvicorn decodes the path before
+routing, so every encoded spelling of `reviews` or `stats` was routed, answered `200` and cached on
+its own. A canonical URL uses only `[a-z/]` in its path and `[a-z=&]` in its query, so it never
+contains a `%` and the check can never redirect it to itself, whatever the runtime puts into
+`raw_path`; no layer that encodes or sorts it can turn it into a loop either. Rejected: comparing
+`raw_path` byte for byte with the canonical path (any difference in how the runtime fills
+`raw_path` for a canonical request would make every canonical URL redirect to itself), and `404`
+for an encoded path (the request has exactly one meaning, so it gets the same `308` as an encoded
+query). A scope without `raw_path` is judged by its query alone.
 
-On Vercel a rewrite also appends each named source parameter to the destination query, even one
-the destination already uses (see `api-contract.md` → "Routing"). That is why the source parameter
-has a reserved name the middleware strips when the rewrite added it, instead of an ordinary one like `path` that the app
-would reject as unknown.
-
-The path the function sees after a rewrite is not documented by Vercel; the middleware works for
-both cases, and the preview curls in the BRA-6 report check it. If the Next rewrite does not reach
-the function on Vercel, the fallback is a `vercel.json` with the same two rewrites (destination
-`/api/index?__path=$1`, which names no source parameter, so nothing extra is appended). It is not added unless needed, because Vercel recommends framework-native
-rewrites for Next.js.
+**What this depends on.** The check works only while the runtime passes the path to the app still
+encoded. Production shows it does (`/api/reviews%3Flang=ru` is the app's `404`: had Vercel decoded
+the path first, the `%3F` would have become a query and the list would have answered), but it does
+not exclude a platform that decodes only unreserved characters (`%72` → `r`). Then `raw_path` holds
+no `%`, the check never fires, and encoded paths are `200` and cacheable again, with nothing in the
+app able to see it. The post-deploy curls of the BRA-33 report are the check
+(`/api/%72eviews?lang=ru` must be `308`); the fallback would be an edge rule (a Vercel Firewall
+custom rule denying a `%` in an `/api/` path), not code. Whether Hobby has it and whether the rule
+sees the raw path are not verified.
 
 Rejected: one file per path (unknown paths become Next's HTML 404, every file cold-starts
 separately). Vercel Services, first rejected as Beta, became the deployment once the apps moved
@@ -381,7 +392,7 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 
 Outermost first: `ApplyResponseDefaults` (`Cache-Control: no-store` unless the route set one,
 `X-Content-Type-Options: nosniff`) → `AnswerHeadAsGet` → `ContainUnhandledErrors` →
-`RestoreForwardedPath` → `LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
+`LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
 updates can carry a 4096-character message; rejects before parsing). `LimitBodySize` applies only
 to a request that fully matches a route (path and method); any other request goes on with its body
 unread, so the router answers `404` / `405` as it would for a small body (BRA-20). HEAD runs the GET route
@@ -656,7 +667,7 @@ counter is now 92% of the realistic total; the next saving is the frontend's onc
 
 The sum `Σ n_l` runs over the list's cache keys. Before BRA-31 every `limit` value was its own key,
 so the sum ran over up to 100 keys per language; now it is exactly `n_ru + n_en`. The worst case
-under deliberate abuse is in "Cache keys (BRA-31)".
+under deliberate abuse is in "Cache keys (BRA-31, BRA-33)".
 
 **Bandwidth.** The free plan includes 10 GB of bandwidth a month and 250 MB of data
 (https://upstash.com/docs/redis/overall/billing, https://upstash.com/pricing/redis). **Neither page
@@ -678,7 +689,7 @@ under the 10 GB at one region. The script source goes with every `EVAL` too: abo
 60K a month, ≈ 60 MB). What would cut the bytes themselves is in "Approved-list projection" →
 "Per-language projection".
 
-### Cache keys (BRA-31)
+### Cache keys (BRA-31, BRA-33)
 
 The CDN keys a cached answer on the URL, so every URL that gets a cacheable answer is an entry
 that revalidates on its own: at most once per `s-maxage` (15 minutes), so **96 times a day per
@@ -691,6 +702,25 @@ the budget, and it is fixed:
 | `GET /api/reviews` |          2 |                         2 |     `2 × 96 × 2 × 30` = 11,520 |
 | `GET /api/stats`   |          1 |                         3 |      `1 × 96 × 3 × 30` = 8,640 |
 | everything else    |          0 |                         — |  `no-store`, nothing is cached |
+
+The 3 keys hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What
+this depends on" in "Routing `/api/*` to one app"). They leave out `HEAD`: Vercel does not serve
+`HEAD` from the cache (BRA-38, below), so it is not a cache key but a per-request cost.
+
+**Before BRA-33**, on Services, per region and month, with the path spellings Vercel does not
+normalise (each letter of `reviews` and `stats` plain or `%XX`; their hex codes are digits only, so
+the hex case adds nothing, but it does for the `n` of `index` and the `.` of `index.py`):
+
+| Gap                                                                                                                          | Cache keys                  | Worst case a month, per region          |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------- |
+| encoded path, list (`2⁷` spellings × 2 languages)                                                                            | 256                         | `256 × 96 × 2 × 30` ≈ **1.47M**         |
+| encoded path, stats (`2⁵` spellings)                                                                                         | 32                          | `32 × 96 × 3 × 30` ≈ **0.28M**          |
+| both encoded-path gaps                                                                                                       | 288                         | ≈ **1.75M**, 3.5 × the plan at 1 region |
+| old rewrite shapes (`/api/index`, `/api/index.py`, `/api/reviews?__path=…`, each parameter order, every spelling of `index`) | ≈ 6,000 list, ≈ 1,300 stats | ≈ **46M**                               |
+
+The last row assumes, as observed, that Vercel keys each parameter order separately
+(`?lang=ru&__path=reviews` was a `MISS` next to a cached `?__path=reviews&lang=ru`). Either gap
+alone used up the 500K plan from one region.
 
 Before BRA-31, `limit` (1–100) made 200 list keys: `200 × 96 × 2 × 30` = **1,152,000** commands a
 month per region, more than twice the plan. Now the worst case for both cached endpoints is
@@ -708,54 +738,64 @@ budget. Before BRA-31 each window returned `Σ 1..100` = 5,050 members per langu
 month per region at the maximum size, ≈ 40 GB realistic.
 
 **Every way to make a distinct URL.** What the function answers, checked in
-`tests/transport/test_canonical_query.py`. The direct `404` rows are pinned there for `GET` and
-`HEAD` on the ASGI scope itself, so no client library normalises the path first; the forwarded
-ones go through the rewrite shape:
+`tests/transport/test_canonical_query.py`; the `404` and raw-path rows are pinned there for `GET`
+and `HEAD` on the ASGI scope itself, so no client library normalises the path first. The last
+column is what production showed (BRA-33, `https://brainatlas-ebon.vercel.app`, Vercel Services):
 
-| Variant                              | Example                                                                                              | Function answers                                | Cacheable                       |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
-| canonical                            | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                                         | `200`                                           | yes: the 3 keys                 |
-| query spelled differently            | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                                             | `308` to canonical (BRA-26)                     | no                              |
-| unknown, removed or repeated param   | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=x`                                                      | `422` (BRA-26, BRA-27, BRA-31)                  | no                              |
-| trailing slash                       | `/api/reviews/`, `/api/stats//`                                                                      | `404` (`redirect_slashes=False`)                | no                              |
-| path case                            | `/api/Reviews`, `/API/stats`                                                                         | `404`; `/API/…` see below                       | no                              |
-| encoded non-ASCII path               | `/api/%D1%84`, `/api/reviews%D1%84`, `/api/index?__path=reviews%D1%84`                               | `404`                                           | no                              |
-| double slash                         | `//api/reviews`, `/api//stats`                                                                       | `404`                                           | no                              |
-| dot segments, raw or encoded         | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`                           | `404` at the function                           | no                              |
-| path parameter                       | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                                              | `404`                                           | no                              |
-| forwarded path variant               | `/api/index?__path=reviews/`, `__path=Reviews`, `__path=./stats`                                     | `404`                                           | no                              |
-| `HEAD`                               | `HEAD /api/reviews?lang=ru`                                                                          | as `GET`, empty body                            | same header as `GET`            |
-| request headers                      | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                                             | the same answer; no `Vary` header               | one entry per URL               |
-| **known gap: encoded path**          | `/api/%72eviews`, `/api%2Freviews`, `/api/index?__path=%72eviews`                                    | `200`                                           | **yes**: one entry per spelling |
-| **known gap: encoded reserved name** | `/api/index?_%5Fpath=reviews&lang=ru`                                                                | `200`                                           | **yes**: one entry per spelling |
-| **known gap: function URL**          | `/api/index[.py]?__path=reviews[&__api_path=reviews]&lang=ru`, `/api/reviews?__path=reviews&lang=ru` | `200`: 13 shapes per language, 20 for the stats | **yes**, if reachable directly  |
+| Variant                            | Example                                                                     | Function answers                       | Cacheable         | Production                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- | ----------------- | ------------------------------------------------------------------- |
+| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                  | yes: 3            | `HIT` on repeats                                                    |
+| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)            | no                | never reaches the function: the CDN normalises the query first      |
+| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)            | no                | was `200 MISS` per spelling; to be checked after the deploy         |
+| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33) | no                | `422` `no-store` (`__path=x`)                                       |
+| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                         | no                | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
+| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)       | no                | `404` `no-store`                                                    |
+| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                  | no                | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
+| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                  | no                | `404` `no-store`                                                    |
+| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                  | no                | not probed                                                          |
+| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                  | no                | `308` from Vercel to the single-slash URL                           |
+| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                  | no                | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
+| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                  | no                | not probed                                                          |
+| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body                   | —                 | **never cached**: `MISS`, age 0, every time (BRA-38)                |
+| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header      | one entry per URL | not probed                                                          |
 
-**Known gaps: BRA-33** (High, blocked by the deployment decision). The function decodes the path
-and the reserved parameters before it routes, so percent-encoded spellings of the path are
-answered `200` and cacheable, and their number grows exponentially with the length of the path. If
-the function URLs (`/api/index`, `/api/index.py`) can be requested directly, the rewrite shapes
-add up to 26 list keys and 20 stats keys: `(26 × 2 + 20 × 3) × 96 × 30` ≈ 323K commands a month
-per region. A fix in the function would compare the raw path, but how Vercel's Python runtime
-fills `raw_path`, and which URL the function sees for a direct request, is not documented. A
-wrong guess would turn the canonical URLs into redirect loops, so it waits for a preview deploy.
-The tests pin the `404` rows, not these `200`s.
+**Verified on Vercel (BRA-33):** the CDN normalises the query before its cache lookup and before
+the function (`?lang=ru&`, `?lang=r%75` and `_%5Fpath` share the entry of the plain spelling) but
+does **not** normalise percent-encoding in the path; it merges double slashes with a `308` and
+resolves raw dot segments; Vercel strips `s-maxage`, so a cacheable answer shows only
+`cache-control: public` and the TTL cannot be read from the response; every `404`, `308` and
+`422` of the app is `no-store` and `MISS`; a path outside the `/api` rewrite (`/API/…`,
+`/%61pi/…`, `/api%2Freviews`) gets Next's static 404 from the cache (`HIT`) without reaching the
+function; `/api/index*` is reachable from outside.
+
+**Known gaps:**
+
+- **`HEAD` is never cached (BRA-38).** Vercel answered every `HEAD` on a canonical URL with
+  `x-vercel-cache: MISS` and age 0, also right after a `HIT` for the `GET`, so each `HEAD` reaches
+  the function and runs the Redis read: 2 commands for the list, 3 for the stats, per request and
+  without a cap. About 6 such requests a minute for a month use up the 500K plan. It is **not in any
+  figure of this guide**, which counts cache revalidations only; BRA-38 owns the fix.
+- **Encoded paths depend on the runtime** (see "What this depends on"): if a deploy shows
+  `/api/%72eviews?lang=ru` answering `200`, gap 2 of BRA-33 is open again at ≈ 1.75M a month per
+  region.
+- **Non-cacheable spellings still work** and are accepted: `POST /api/%72eviews` is accepted as a
+  review submission (Turnstile and the rate limit apply as on the canonical path) and
+  `GET /api/healt%68` is the health check with `no-store`. Neither creates a cache entry or costs
+  more than its canonical URL.
 
 **Accepted (BRA-20), not fixed:**
 
-- **`/API/…` in another case** never reaches the function: the rewrite source `/api/:__api_path*`
-  does not match it, so the edge answers Next's own HTML 404, not the error envelope. It costs no
-  function call and no Redis command, and it is not a cacheable API answer. Making it consistent
-  would mean a rewrite in `apps/web` (`routes.ts`), which is frontend; the function's own `404` for
-  `/api/Reviews` and `/API/stats` is pinned on the ASGI scope.
-- **A percent-encoded non-ASCII path** (`/api/%D1%84`) stays encoded after forwarding. No route
-  has a non-ASCII path, so every such spelling is a `404` (pinned, direct and forwarded). Decoding
-  it would live in `transport/forwarded_path.py`, which BRA-33 reworks after the Vercel deploy, so
-  it is left as it is.
+- **`/API/…` in another case** never reaches the function: the `vercel.json` source `/api/(.*)` does
+  not match it, so Next answers its own HTML 404 (from the cache on production), not the error
+  envelope. It costs no function call and no Redis command, and it is not a cacheable API answer.
+  The function's own `404` for `/api/Reviews` and `/API/stats` is pinned on the ASGI scope.
+- **A percent-encoded non-ASCII path** (`/api/%D1%84`) is decoded by uvicorn to a path no route
+  has, so every such spelling is a `404` (pinned on the scope, confirmed on production).
 
-**Not verified** (Vercel-only): whether the CDN normalises encoding, dot segments, slashes or case
-before its cache lookup; whether `HEAD` shares the `GET` entry (at most a factor of 2 otherwise);
-whether Vercel adds a `Vary` or keeps one entry per `Accept-Encoding`; whether `/api/index*` is
-reachable from outside; how many regions hold their own copy.
+**Not verified** (Vercel-only): whether the deployed runtime keeps the `%` in `raw_path` (the
+`308` for an encoded path; checked by the post-deploy curls); whether Vercel adds a `Vary` or keeps
+one entry per `Accept-Encoding`; how many regions hold their own copy and whether one client can
+reach several.
 
 ## Visit counter (BRA-8)
 
