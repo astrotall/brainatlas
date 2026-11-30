@@ -148,6 +148,8 @@ def test_the_reply_is_stored_as_the_other_language_and_publishes_the_review(
         ("a", Notice.TOO_SHORT),
         ("  a \u200b ", Notice.TOO_SHORT),
         ("\u200b\u200b", Notice.TOO_SHORT),
+        ("\u3164\u3164\u2800", Notice.TOO_SHORT),
+        ("\u0301\u0301", Notice.TOO_SHORT),
         ("x" * 1001, Notice.TOO_LONG),
         ("🧠" * 1001, Notice.TOO_LONG),
         ("See example.com for more", Notice.LINKS_NOT_ALLOWED),
@@ -181,6 +183,24 @@ def test_a_translation_at_the_limits_is_accepted(text: str) -> None:
     approve_with(harness, text)
 
     assert approved_translation(harness) == {Language.EN: text}
+
+
+@pytest.mark.parametrize(
+    ("text", "stored"),
+    [
+        ("x\u0301\u0301\u0301\u0301\u200d\u200d\u0301 ok", "x\u0301\u0301\u0301\u0301 ok"),
+        ("e\u200d\u200d\u0301 ok", "\u00e9 ok"),
+        ("\u3164ok\u2800", "ok"),
+    ],
+    ids=["mark-cap-after-joiners", "nfc-after-joiners", "blank-lookalikes"],
+)
+def test_a_translation_is_stored_normalized_in_one_pass(text: str, stored: str) -> None:
+    harness = ModerationHarness()
+    harness.add(REVIEW)
+
+    approve_with(harness, text)
+
+    assert approved_translation(harness) == {Language.EN: stored}
 
 
 @pytest.mark.parametrize(

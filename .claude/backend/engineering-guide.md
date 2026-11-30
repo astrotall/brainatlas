@@ -204,26 +204,35 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   nothing in it can format or inject into the Telegram message.
 - The **author name** (BRA-40, required since BRA-42) is data the same way: validated with the
   text's normalization plus whitespace collapsed to one space (`validated_name`, at most 50 code
-  points, no links; blank after normalization is `RuleViolation.REQUIRED`), stored as written,
-  shown on the card on its own line (`Имя: …`) so a right-to-left name cannot mix with the rating
-  or the id, and **never translated**: `publish()` returns it unchanged in both languages. The
+  points, no links; blank after normalization is `RuleViolation.REQUIRED`, and the normalization
+  removes the blank look-alikes and empties a value with no visible character, BRA-43), stored as
+  written, shown on the card on its own line and in quotes (`Имя: «…»`, BRA-44) so a right-to-left
+  name cannot mix with the rating or the id and a visitor who types `не указано` is never mistaken
+  for a review without a name, and **never translated**: `publish()` returns it unchanged in both languages. The
   moderator cannot drop a name and keep the review; an unacceptable name means rejecting the
   review. `ReviewSubmission.name` is a plain `str`, so a new review always has one;
   `StoredReview.name` and `PublishedReview.name` stay `str | None` because reviews submitted
-  before BRA-40, or with a blank name before BRA-42, have none. `Имя: не указано` on the card and
-  a list item without `name` exist only for those legacy reviews; never remove that path or the
+  before BRA-40, or with a blank name before BRA-42, have none. `Имя: не указано`, unquoted, on the
+  card and a list item without `name` exist only for those legacy reviews; never remove that path or the
   legacy-hash and legacy-member compatibility while such a review can still be stored. The
   transport checks the name before Turnstile: a model validator turns an absent `name` key into
   `null`, and `normalize_name_input` raises `required` for `null` or a blank result, so every
   blank name is one reason and is reported together with the other fields' errors.
+- **Stored values are never normalized again.** A rule change (BRA-43) applies to new
+  submissions only. A name or text stored earlier that the current rule would refuse (only Hangul
+  fillers, a lone combining mark) is not rewritten and not re-validated on read: `parse_review`
+  checks only the stored bounds, so it loads, is approved and is listed as stored, and the card
+  shows it in quotes (`«ㅤ»`), which makes the blank look visible to the moderator.
 - The translation is written **by the moderator**, on approval (BRA-7); there is no model. It is
   still validated as text input with the domain rules of a review (`validated_translation`: the
-  same normalization, at most 1000 code points, no links) except the minimum, which is **2**
+  same normalization, one pass, at most 1000 code points, no links) except the minimum, which is **2**
   characters, because a short review can have a shorter translation. A translation that breaks a
   rule is refused and the moderator is asked again; the review stays pending.
 - A translation **identical to the original** is refused the same way, with its own notice
   (`Notice.SAME_AS_ORIGINAL`, BRA-23): `is_untranslated` compares both texts after the shared
-  normalization and `casefold()`. It applies only when the original contains a letter: a review of
+  normalization and `casefold()`. It applies only when the normalized original contains a letter
+  (read after normalization, so a legacy original whose only "letter" is a Hangul filler counts
+  as having none): a review of
   emoji, digits or symbols alone (`👍👍👍👍👍👍👍👍👍👍`, `10/10 !!!`) reads the same in both
   languages, and refusing it would make it impossible to approve.
 

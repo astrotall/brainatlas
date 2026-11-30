@@ -16,6 +16,12 @@ ZERO_WIDTH_JOINER = chr(0x200D)
 RIGHT_TO_LEFT_OVERRIDE = chr(0x202E)
 BYTE_ORDER_MARK = chr(0xFEFF)
 LONE_SURROGATE = chr(0xD800)
+HANGUL_FILLER = chr(0x3164)
+HALFWIDTH_HANGUL_FILLER = chr(0xFFA0)
+HANGUL_CHOSEONG_FILLER = chr(0x115F)
+HANGUL_JUNGSEONG_FILLER = chr(0x1160)
+BRAILLE_BLANK = chr(0x2800)
+COMBINING_ACUTE = chr(0x0301)
 VALID = {"rating": 5, "text": "A clear course.", "lang": "en", "turnstileToken": "token", "name": "Anna"}
 
 
@@ -61,6 +67,10 @@ def test_accepts_text_inside_the_limits_counted_in_code_points_after_trimming(
         ("x" * 9, "too_short"),
         (f"   {'x' * 9}   ", "too_short"),
         ("🧠" * 9, "too_short"),
+        (HANGUL_FILLER * 50, "too_short"),
+        (BRAILLE_BLANK * 50, "too_short"),
+        (f"{'x' * 9}{HALFWIDTH_HANGUL_FILLER}", "too_short"),
+        (f"{COMBINING_ACUTE} " * 10, "too_short"),
         ("x" * 1001, "too_long"),
         ("🧠" * 1001, "too_long"),
     ],
@@ -268,6 +278,11 @@ def test_rejects_an_undocumented_list_query(client: TestClient, query: str, fiel
         ("a|b:c", "a|b:c"),
         ("<b>Anna</b>", "<b>Anna</b>"),
         ("דוד", "דוד"),
+        (f"{HANGUL_FILLER}Anna{BRAILLE_BLANK}", "Anna"),
+        (f"{'x' * 50}{HANGUL_FILLER * 10}", "x" * 50),
+        ("김민준", "김민준"),
+        ("🧠", "🧠"),
+        ("не указано", "не указано"),
     ],
 )
 def test_accepts_a_name_inside_the_limit_and_stores_it_normalized(
@@ -291,6 +306,15 @@ BLANK_NAMES = [
     RIGHT_TO_LEFT_OVERRIDE,
     BYTE_ORDER_MARK,
     LONE_SURROGATE,
+    HANGUL_FILLER,
+    HALFWIDTH_HANGUL_FILLER,
+    HANGUL_CHOSEONG_FILLER,
+    HANGUL_JUNGSEONG_FILLER,
+    BRAILLE_BLANK,
+    HANGUL_FILLER * 60,
+    f"{HANGUL_FILLER} {BRAILLE_BLANK}",
+    COMBINING_ACUTE,
+    f"{COMBINING_ACUTE}{ZERO_WIDTH_JOINER}{COMBINING_ACUTE}",
 ]
 
 
@@ -352,6 +376,8 @@ def test_an_omitted_name_is_reported_together_with_a_bad_text(client: TestClient
         (f"{'x' * 25}\n{'x' * 25}", "too_long"),
         ("example.com", "links_not_allowed"),
         ("Anna t.me/anna", "links_not_allowed"),
+        (f"site{BRAILLE_BLANK}.com", "links_not_allowed"),
+        (f"{'x' * 51}{HANGUL_FILLER}", "too_long"),
         (5, "invalid"),
         (True, "invalid"),
         (["Anna"], "invalid"),
@@ -391,9 +417,6 @@ def test_never_echoes_the_submitted_name_in_a_validation_error(client: TestClien
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert "private-author" not in response.text
-
-
-COMBINING_ACUTE = chr(0x0301)
 
 
 def test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a_row(

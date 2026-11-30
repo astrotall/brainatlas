@@ -1,5 +1,6 @@
 import random
 import unicodedata
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -7,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from neuroctivity.domain.review import (
+    BLANK_LOOKALIKES,
     COMBINING_CATEGORIES,
     MAX_COMBINING_RUN,
     MAX_NAME_LENGTH,
@@ -41,6 +43,23 @@ LONE_SURROGATE = chr(0xD800)
 PRIVATE_USE = chr(0xE000)
 TAG_LETTER_A = chr(0xE0061)
 COMBINING_ACUTE = chr(0x0301)
+HANGUL_FILLER = chr(0x3164)
+HALFWIDTH_HANGUL_FILLER = chr(0xFFA0)
+HANGUL_CHOSEONG_FILLER = chr(0x115F)
+HANGUL_JUNGSEONG_FILLER = chr(0x1160)
+BRAILLE_BLANK = chr(0x2800)
+FILLERS = (
+    HANGUL_FILLER,
+    HALFWIDTH_HANGUL_FILLER,
+    HANGUL_CHOSEONG_FILLER,
+    HANGUL_JUNGSEONG_FILLER,
+    BRAILLE_BLANK,
+)
+COMBINING_GRAPHEME_JOINER = chr(0x034F)
+EMOJI_VARIATION_SELECTOR = chr(0xFE0F)
+COMBINING_KEYCAP = chr(0x20E3)
+DEVANAGARI_VISARGA = chr(0x0903)
+SKIN_TONE = chr(0x1F3FB)
 T0 = datetime(2026, 11, 28, 10, 30, tzinfo=UTC)
 REVIEW_ID = UUID(int=7)
 
@@ -88,6 +107,136 @@ def test_is_idempotent_on_its_own_output() -> None:
     assert normalize_review_text(once) == once
 
 
+def test_the_blank_lookalikes_are_exactly_the_hangul_fillers_and_the_braille_blank() -> None:
+    assert frozenset(FILLERS) == BLANK_LOOKALIKES
+
+
+@pytest.mark.parametrize("filler", FILLERS)
+@pytest.mark.parametrize(
+    ("template", "normalized"),
+    [
+        ("{f}", ""),
+        ("{f}{f}{f}{f}{f}{f}{f}{f}{f}{f}{f}{f}", ""),
+        ("{f}word{f}", "word"),
+        ("wo{f}rd", "word"),
+        (" {f} word {f} ", "word"),
+        ("one\n{f}\n{f}\n{f}\ntwo", "one\n\ntwo"),
+        (f"{RIGHT_TO_LEFT_OVERRIDE}{{f}}{ZERO_WIDTH_JOINER}{{f}}", ""),
+        (f"👩{ZERO_WIDTH_JOINER}{{f}}", "👩"),
+        (f"{{f}}{ZERO_WIDTH_JOINER}🔬", "🔬"),
+        (f"a{ZERO_WIDTH_JOINER}{{f}}b", f"a{ZERO_WIDTH_JOINER}b"),
+        (f"x{COMBINING_ACUTE * 3}{{f}}{COMBINING_ACUTE * 3}", f"x{COMBINING_ACUTE * 4}"),
+    ],
+)
+def test_blank_lookalikes_are_removed_like_invisible_characters(
+    filler: str, template: str, normalized: str
+) -> None:
+    assert normalize_review_text(template.format(f=filler)) == normalized
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "김민준",
+        "\uac00",
+        "\u314b\u314b",
+        "\u1100\u1161\u11a8",
+        "\u115a",
+        "дом 가 house",
+    ],
+    ids=["syllables", "syllable", "compatibility-jamo", "conjoining-jamo", "archaic-choseong", "mixed"],
+)
+def test_real_hangul_is_kept(kept: str) -> None:
+    assert normalize_review_text(kept) == unicodedata.normalize("NFC", kept)
+
+
+def test_conjoining_hangul_jamo_compose_to_a_syllable() -> None:
+    assert normalize_review_text("\u1100\u1161") == "\uac00"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        COMBINING_ACUTE,
+        COMBINING_ACUTE * 20,
+        EMOJI_VARIATION_SELECTOR,
+        COMBINING_KEYCAP,
+        COMBINING_GRAPHEME_JOINER,
+        f"{COMBINING_ACUTE} " * 6,
+        f"{COMBINING_ACUTE}\n" * 6,
+        f"{COMBINING_ACUTE}{ZERO_WIDTH_JOINER}{COMBINING_ACUTE}",
+        f"{HANGUL_FILLER}{COMBINING_ACUTE}{BRAILLE_BLANK}",
+        f"{ZERO_WIDTH_SPACE}{COMBINING_ACUTE}{NO_BREAK_SPACE}",
+    ],
+    ids=[
+        "lone-mark",
+        "marks-only",
+        "lone-variation-selector",
+        "lone-keycap",
+        "lone-grapheme-joiner",
+        "marks-between-spaces",
+        "marks-between-lines",
+        "joiner-between-marks",
+        "mark-between-fillers",
+        "mark-between-invisibles",
+    ],
+)
+def test_a_value_without_a_visible_base_character_normalizes_to_nothing(raw: str) -> None:
+    assert normalize_review_text(raw) == ""
+    assert normalize_author_name(raw) == ""
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        DEVANAGARI_VISARGA,
+        SKIN_TONE,
+        "🧠",
+        f"1{COMBINING_KEYCAP}",
+        f"❤{EMOJI_VARIATION_SELECTOR}",
+        f"{COMBINING_ACUTE}a",
+        f"a {COMBINING_ACUTE}",
+        ".",
+    ],
+    ids=[
+        "spacing-mark",
+        "skin-tone",
+        "emoji",
+        "keycap",
+        "emoji-presentation",
+        "mark-before",
+        "mark-after-space",
+        "dot",
+    ],
+)
+def test_one_visible_base_character_is_enough(kept: str) -> None:
+    assert normalize_review_text(kept) == kept
+
+
+@pytest.mark.parametrize(
+    ("raw", "normalized"),
+    [
+        (f"x{COMBINING_ACUTE * 4}{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}", f"x{COMBINING_ACUTE * 4}"),
+        (f"x{COMBINING_ACUTE * 4}{ZERO_WIDTH_SPACE}{COMBINING_ACUTE}", f"x{COMBINING_ACUTE * 4}"),
+        (f"e{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}", "é"),
+        (f"e{BRAILLE_BLANK}{COMBINING_ACUTE}", "é"),
+        (f"e{ZERO_WIDTH_SPACE}{COMBINING_ACUTE}", "é"),
+    ],
+    ids=[
+        "joiners-merge-mark-runs",
+        "invisible-merges-mark-runs",
+        "joiners-hide-nfc",
+        "filler-hides-nfc",
+        "invisible-hides-nfc",
+    ],
+)
+def test_one_pass_is_enough_for_the_mark_cap_and_nfc(raw: str, normalized: str) -> None:
+    once = normalize_review_text(raw)
+
+    assert once == normalized
+    assert unicodedata.is_normalized("NFC", once)
+
+
 @pytest.mark.parametrize("rating", [1, 2, 5])
 def test_accepts_an_integer_rating_from_one_to_five(rating: int) -> None:
     assert validated_rating(rating) == rating
@@ -111,6 +260,11 @@ def test_accepts_text_whose_normalized_length_is_inside_the_limits(text: str) ->
     [
         ("x" * 9, RuleViolation.TOO_SHORT),
         (" " * 30, RuleViolation.TOO_SHORT),
+        (HANGUL_FILLER * 30, RuleViolation.TOO_SHORT),
+        (BRAILLE_BLANK * 30, RuleViolation.TOO_SHORT),
+        (f"{'x' * 9}{HANGUL_FILLER}", RuleViolation.TOO_SHORT),
+        (f"{COMBINING_ACUTE} " * 6, RuleViolation.TOO_SHORT),
+        (f"great course, see example{BRAILLE_BLANK}.com", RuleViolation.LINKS_NOT_ALLOWED),
         (ZERO_WIDTH_SPACE * 30, RuleViolation.TOO_SHORT),
         (f"{'x' * 9}{ZERO_WIDTH_SPACE}", RuleViolation.TOO_SHORT),
         ("\x00" * 12, RuleViolation.TOO_SHORT),
@@ -209,6 +363,9 @@ def test_every_language_has_a_distinct_counterpart_that_leads_back(lang: Languag
         (f"{ZERO_WIDTH_SPACE}ok{ZERO_WIDTH_SPACE}", "ok"),
         ("x" * 1000, "x" * 1000),
         ("👩\u200d🔬!", "👩\u200d🔬!"),
+        (f"{HANGUL_FILLER}ok{BRAILLE_BLANK}", "ok"),
+        (f"x{COMBINING_ACUTE * 4}{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}!", f"x{COMBINING_ACUTE * 4}!"),
+        (f"e{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}!", "é!"),
     ],
 )
 def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw: str, stored: str) -> None:
@@ -222,6 +379,9 @@ def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw
         ("a", RuleViolation.TOO_SHORT),
         (f" a{ZERO_WIDTH_SPACE}{BYTE_ORDER_MARK} ", RuleViolation.TOO_SHORT),
         ("🧠", RuleViolation.TOO_SHORT),
+        (HANGUL_FILLER * 5, RuleViolation.TOO_SHORT),
+        (f"a{HALFWIDTH_HANGUL_FILLER}", RuleViolation.TOO_SHORT),
+        (COMBINING_ACUTE * 2, RuleViolation.TOO_SHORT),
         ("x" * 1001, RuleViolation.TOO_LONG),
         ("go to example.com", RuleViolation.LINKS_NOT_ALLOWED),
         ("https://x", RuleViolation.LINKS_NOT_ALLOWED),
@@ -269,8 +429,17 @@ def test_a_translation_equal_to_the_original_after_normalization_and_case_is_unt
         ("👍👍👍", "👍👍👍"),
         ("10/10 !!!", "10/10 !!!"),
         ("★★★★★ 5+", "★★★★★ 5+"),
+        ("👍👍👍", f"{HANGUL_FILLER}👍👍👍"),
     ],
-    ids=["translated", "punctuation", "inner-space", "emoji-only", "digits-only", "symbols-only"],
+    ids=[
+        "translated",
+        "punctuation",
+        "inner-space",
+        "emoji-only",
+        "digits-only",
+        "symbols-only",
+        "legacy-filler",
+    ],
 )
 def test_a_different_text_or_one_without_letters_is_not_untranslated(translation: str, original: str) -> None:
     assert not is_untranslated(translation, original)
@@ -303,6 +472,14 @@ SCIENTIST = f"👩{ZERO_WIDTH_JOINER}🔬"
         "\t\n\r\v\f",
         f"{LINE_SEPARATOR}{NEXT_LINE}\x00",
         f"{ZERO_WIDTH_SPACE} {SOFT_HYPHEN} {PRIVATE_USE}",
+        *FILLERS,
+        HANGUL_FILLER * (MAX_NAME_LENGTH + 10),
+        f"{RIGHT_TO_LEFT_MARK}{HANGUL_FILLER}",
+        f"{HANGUL_FILLER} {HALFWIDTH_HANGUL_FILLER}\n{BRAILLE_BLANK}",
+        COMBINING_ACUTE,
+        COMBINING_ACUTE * 30,
+        EMOJI_VARIATION_SELECTOR,
+        f"{COMBINING_ACUTE}{ZERO_WIDTH_JOINER}{COMBINING_ACUTE}",
     ],
 )
 def test_a_name_that_is_blank_after_normalization_is_required(raw: str) -> None:
@@ -347,6 +524,16 @@ def test_a_name_that_is_blank_after_normalization_is_required(raw: str) -> None:
         ("🧠" * MAX_NAME_LENGTH, "🧠" * MAX_NAME_LENGTH),
         (f"  {'ж' * MAX_NAME_LENGTH}\n ", "ж" * MAX_NAME_LENGTH),
         (f"{'x' * MAX_NAME_LENGTH}{ZERO_WIDTH_SPACE * 20}", "x" * MAX_NAME_LENGTH),
+        (f"{'x' * MAX_NAME_LENGTH}{HANGUL_FILLER * 10}", "x" * MAX_NAME_LENGTH),
+        (f"{'x' * 25}{BRAILLE_BLANK * 30}{'x' * 25}", "x" * MAX_NAME_LENGTH),
+        (f"{HANGUL_FILLER}Anna{HANGUL_FILLER}", "Anna"),
+        (f"Anna{BRAILLE_BLANK}Maria", "AnnaMaria"),
+        (f"Anna {HALFWIDTH_HANGUL_FILLER} Maria", "Anna Maria"),
+        (f"{HANGUL_FILLER}דוד", "דוד"),
+        ("김민준", "김민준"),
+        ("🧠", "🧠"),
+        (f"q{COMBINING_ACUTE * 50}", f"q{COMBINING_ACUTE * 4}"),
+        ("не указано", "не указано"),
     ],
 )
 def test_a_name_is_normalized_to_one_visible_line(raw: str, name: str) -> None:
@@ -370,7 +557,19 @@ def test_a_name_longer_than_the_limit_in_code_points_is_too_long(raw: str) -> No
     assert (raised.value.field, raised.value.violation) == (ReviewField.NAME, RuleViolation.TOO_LONG)
 
 
-@pytest.mark.parametrize("raw", ["site.com", "Anna from t.me/anna", "www.anna", "https://x", "anna@mail.ru"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "site.com",
+        "Anna from t.me/anna",
+        "www.anna",
+        "https://x",
+        "anna@mail.ru",
+        f"site{BRAILLE_BLANK}.com",
+        f"site{HANGUL_FILLER}.com",
+        f"site.{HALFWIDTH_HANGUL_FILLER}com",
+    ],
+)
 def test_a_name_with_a_link_is_refused(raw: str) -> None:
     with pytest.raises(ReviewRuleError) as raised:
         validated_name(raw)
@@ -453,8 +652,12 @@ HOSTILE_POOLS = (
     "".join(chr(code) for code in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202E, 0x2066, 0x2069, 0x061C)),
     "".join(chr(code) for code in (0xFEFF, 0x00AD, 0xE000, 0xE0061, 0xD800, 0x2028, 0x2029, 0xFE0F)),
     "".join(chr(code) for code in (0x0301, 0x0300, 0x030A, 0x0350, 0x0327, 0x1100, 0x1161, 0x11A8)),
+    "".join(
+        (*FILLERS, COMBINING_GRAPHEME_JOINER, EMOJI_VARIATION_SELECTOR, COMBINING_KEYCAP, DEVANAGARI_VISARGA)
+    ),
 )
-REMOVED_FROM_NAMES = frozenset({"Cc", "Cf", "Cs", "Co", "Zl", "Zp"})
+REMOVED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co"})
+REMOVED_FROM_NAMES = REMOVED_CATEGORIES | {"Zl", "Zp"}
 
 
 def hostile_name(generator: random.Random) -> str:
@@ -470,20 +673,64 @@ def longest_combining_run(text: str) -> int:
     return longest
 
 
-def test_a_name_as_the_endpoint_stores_it_is_a_single_trimmed_visible_line_and_stable() -> None:
+def has_visible_base(text: str) -> bool:
+    return any(
+        not character.isspace()
+        and character != ZERO_WIDTH_JOINER
+        and unicodedata.category(character) not in COMBINING_CATEGORIES
+        for character in text
+    )
+
+
+def has_stray_joiner(text: str) -> bool:
+    padded = f" {text} "
+    return any(
+        character == ZERO_WIDTH_JOINER
+        and (
+            padded[index - 1].isspace()
+            or padded[index + 1].isspace()
+            or ZERO_WIDTH_JOINER in (padded[index - 1], padded[index + 1])
+        )
+        for index, character in enumerate(padded)
+    )
+
+
+def assert_one_pass_invariants(normalize: Callable[[str], str], raw: str, case: int) -> str:
+    once = normalize(raw)
+
+    assert normalize(raw) == once, (case, raw)
+    assert normalize(once) == once, (case, raw)
+    assert unicodedata.is_normalized("NFC", once), (case, raw)
+    assert once == once.strip(), (case, raw)
+    assert once == "" or has_visible_base(once), (case, raw)
+    assert longest_combining_run(once) <= MAX_COMBINING_RUN, (case, raw)
+    assert not has_stray_joiner(once), (case, raw)
+    assert not BLANK_LOOKALIKES & set(once), (case, raw)
+    assert all(
+        unicodedata.category(character) not in REMOVED_CATEGORIES or character in {ZERO_WIDTH_JOINER, "\n"}
+        for character in once
+    ), (case, raw)
+    return once
+
+
+def test_one_pass_of_the_text_normalization_is_a_stable_fixed_point() -> None:
+    generator = random.Random(4042)
+    for case in range(3000):
+        assert_one_pass_invariants(normalize_review_text, hostile_name(generator), case)
+
+
+def test_one_pass_of_the_name_normalization_is_a_single_trimmed_visible_line_and_stable() -> None:
     generator = random.Random(4040)
     for case in range(3000):
         raw = hostile_name(generator)
-        stored = normalize_author_name(normalize_author_name(raw))
+        stored = assert_one_pass_invariants(normalize_author_name, raw, case)
 
-        assert normalize_author_name(stored) == stored, (case, raw)
-        assert stored == stored.strip(), (case, raw)
         assert "  " not in stored, (case, raw)
-        assert longest_combining_run(stored) <= MAX_COMBINING_RUN, (case, raw)
         assert all(not character.isspace() or character == " " for character in stored), (case, raw)
         assert all(
-            unicodedata.category(character) not in REMOVED_FROM_NAMES or character == ZERO_WIDTH_JOINER
+            unicodedata.category(character) not in REMOVED_FROM_NAMES
             for character in stored
+            if character != ZERO_WIDTH_JOINER
         ), (case, raw)
 
 

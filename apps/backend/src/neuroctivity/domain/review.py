@@ -19,6 +19,7 @@ MILLISECONDS = 1000
 MAX_POSITION_MILLISECONDS = 2**48 - 1
 
 ZERO_WIDTH_JOINER = chr(0x200D)
+BLANK_LOOKALIKES = frozenset(chr(code) for code in (0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800))
 KEPT_CONTROLS = frozenset({"\n"})
 SPACE_CONTROLS = frozenset({"\t", "\v", "\f"})
 LINE_BREAKS = ("\r\n", "\r", chr(0x2028), chr(0x2029), chr(0x85))
@@ -69,9 +70,17 @@ def visible_character(character: str) -> str:
         return character
     if character in SPACE_CONTROLS:
         return " "
-    if unicodedata.category(character) in REMOVED_CATEGORIES:
+    if character in BLANK_LOOKALIKES or unicodedata.category(character) in REMOVED_CATEGORIES:
         return ""
     return character
+
+
+def is_visible_base(character: str) -> bool:
+    return (
+        not character.isspace()
+        and character != ZERO_WIDTH_JOINER
+        and unicodedata.category(character) not in COMBINING_CATEGORIES
+    )
 
 
 def unify_line_breaks(text: str) -> str:
@@ -93,9 +102,10 @@ def limit_combining_marks(text: str) -> str:
 def normalize_review_text(text: str) -> str:
     unified = unify_line_breaks(text)
     visible = "".join(visible_character(character) for character in unified)
-    composed = limit_combining_marks(unicodedata.normalize("NFC", visible))
-    joined = STRAY_JOINER.sub("", composed)
-    return BLANK_LINES.sub("\n" * (MAX_BLANK_LINES + 1), joined).strip()
+    joined = STRAY_JOINER.sub("", visible)
+    composed = limit_combining_marks(unicodedata.normalize("NFC", joined))
+    text = BLANK_LINES.sub("\n" * (MAX_BLANK_LINES + 1), composed).strip()
+    return text if any(is_visible_base(character) for character in text) else ""
 
 
 def text_violation(text: str, min_length: int = MIN_TEXT_LENGTH) -> RuleViolation | None:
@@ -136,8 +146,9 @@ def validated_translation(raw: str) -> str:
 
 
 def is_untranslated(translation: str, original: str) -> bool:
-    same = normalize_review_text(translation).casefold() == normalize_review_text(original).casefold()
-    return same and any(character.isalpha() for character in original)
+    normalized_original = normalize_review_text(original)
+    same = normalize_review_text(translation).casefold() == normalized_original.casefold()
+    return same and any(character.isalpha() for character in normalized_original)
 
 
 COUNTERPARTS: Mapping[Language, Language] = {Language.RU: Language.EN, Language.EN: Language.RU}

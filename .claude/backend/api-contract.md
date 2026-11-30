@@ -175,12 +175,25 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
   the normalized text:
   1. line breaks become `\n`; tab, vertical tab and form feed become a space;
   2. control, invisible format (zero-width space, bidi overrides, BOM, soft hyphen, tag
-     characters), surrogate and private-use characters are removed;
-  3. NFC; at most 4 combining marks in a row are kept;
-  4. a zero-width joiner survives only between two visible characters (emoji sequences such as
+     characters), surrogate and private-use characters are removed, and so are the characters
+     that look blank but are letters or symbols in Unicode (BRA-43): the Hangul fillers U+3164,
+     U+FFA0, U+115F, U+1160 and the Braille blank U+2800. They are removed, not turned into a
+     space, so `site⠀.com` is still a link; real Hangul syllables and jamo are kept;
+  3. a zero-width joiner survives only between two visible characters (emoji sequences such as
      👩‍🔬 stay intact);
+  4. NFC; at most 4 combining marks in a row are kept;
   5. more than one blank line in a row becomes one blank line;
-  6. leading and trailing whitespace is trimmed.
+  6. leading and trailing whitespace is trimmed;
+  7. a value with no visible character left, only whitespace, combining marks (`Mn`, `Me`) and
+     joiners, becomes empty: a lone combining mark, a lone emoji variation selector or keycap,
+     marks between spaces. One visible character is enough (a letter, a digit, an emoji, a symbol,
+     a spacing mark, punctuation), so a name of one emoji is valid.
+
+  Every removal comes before NFC and the mark cap, so **one pass is a fixed point** (BRA-44):
+  normalizing the result again changes nothing. The transport and the domain both normalize, by
+  design (the transport needs the normalized length for the reason, the domain keeps its own
+  invariant), but nothing depends on the second pass. The moderator's translation goes through the
+  same function once.
 
   NFKC is **not** applied to the stored text (it would turn `№` into `No` and `10²` into `102`);
   it is used only inside the link check. The form should show the same counter, but the server is
@@ -188,11 +201,14 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
 
 - **`name`** (BRA-40, required since BRA-42; generated type `name: string`). It is normalized
   like `text`, then every run of whitespace, line breaks included, becomes one space, so a name is
-  always one line. Omitted, `null`, or empty after normalization (`""`, spaces, NBSP, or only
+  always one line. Omitted, `null`, or empty after normalization (`""`, spaces, NBSP, only
   invisible characters such as a zero-width space, a joiner, a bidi control, a BOM or a lone
-  surrogate) is `reason: "required"` on `name`, also when the key is absent: the other fields
-  report an absent key as `missing`, `name` always as `required`, so the client needs one mapping
-  for every blank name. Otherwise it is `50` code points at most (`too_long`), links are refused
+  surrogate, only Hangul fillers or Braille blanks, or combining marks with nothing to sit on) is
+  `reason: "required"` on `name`. A name needs one visible character, not a letter or a digit
+  (BRA-43): the Hangul fillers are letters in Unicode, so a letter rule would not catch them, and
+  it would refuse a name of emoji such as `🧠`. The reason is `required` also when the key is
+  absent: the other fields report an absent key as `missing`, `name` always as `required`, so the
+  client needs one mapping for every blank name. Otherwise it is `50` code points at most (`too_long`), links are refused
   like in `text` (`links_not_allowed`), and anything but a string or `null` is `invalid`. A blank
   name is reported together with a bad `rating` or `text`, never instead of them. Errors name the
   field, never its value. The name is stored and shown as normalized, in both languages, and is
