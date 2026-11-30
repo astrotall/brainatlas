@@ -126,6 +126,13 @@
   html {
     background-color: var(--color-page);
     color: var(--color-ink);
+    scroll-padding-top: calc(var(--spacing) * 20);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
   }
 
   :where(a, button, input, textarea, select):focus-visible {
