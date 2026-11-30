@@ -304,12 +304,26 @@ def test_a_card_shows_the_name_as_plain_text_on_its_own_line() -> None:
     [payload] = recorder.payloads()
     assert "parse_mode" not in payload
     lines = str(payload["text"]).splitlines()
-    assert f"Имя: {NAMED.name}" in lines
-    assert lines.index(f"Имя: {NAMED.name}") < lines.index("Язык: русский")
+    assert f"Имя: «{NAMED.name}»" in lines
+    assert lines.index(f"Имя: «{NAMED.name}»") < lines.index("Язык: русский")
 
 
 def test_a_card_of_a_legacy_review_without_a_name_says_that_none_was_given() -> None:
     assert "\nИмя: не указано\n" in card_text(REVIEW)
+
+
+def test_a_visitor_who_typed_the_no_name_marker_is_shown_quoted_and_unlike_a_legacy_review() -> None:
+    literal = card_text(replace(REVIEW, name="не указано"))
+
+    assert "\nИмя: «не указано»\n" in literal
+    assert "\nИмя: не указано\n" not in literal
+
+
+@pytest.mark.parametrize("name", ["Анна", "«Анна»", "не указано»", "ㅤ"])
+def test_every_visitor_name_line_opens_and_closes_with_a_quote(name: str) -> None:
+    [line] = [line for line in card_text(replace(REVIEW, name=name)).splitlines() if line.startswith("Имя: ")]
+
+    assert line == f"Имя: «{name}»"
 
 
 def test_the_awaiting_card_and_the_approved_verdict_keep_the_name() -> None:
@@ -320,7 +334,7 @@ def test_the_awaiting_card_and_the_approved_verdict_keep_the_name() -> None:
     asyncio.run(chat.show_verdict(CARD, Verdict(NAMED.id, ReviewStatus.APPROVED, NAMED)))
 
     for payload in recorder.payloads():
-        assert f"Имя: {NAMED.name}" in str(payload["text"])
+        assert f"Имя: «{NAMED.name}»" in str(payload["text"])
 
 
 @pytest.mark.parametrize(

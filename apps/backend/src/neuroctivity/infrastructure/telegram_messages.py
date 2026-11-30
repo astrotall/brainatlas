@@ -63,13 +63,17 @@ def short_id(review_id: UUID) -> str:
     return str(review_id)[:SHORT_ID_LENGTH]
 
 
+def quoted_name(name: str | None) -> str:
+    return f"«{name}»" if name else NO_NAME
+
+
 def card_text(review: StoredReview) -> str:
     stars = FILLED_STAR * review.rating + EMPTY_STAR * (MAX_RATING - review.rating)
     received = review.created_at.astimezone(UTC).strftime(TIME_FORMAT)
     header = (
         f"Отзыв на модерации · {short_id(review.id)}\n"
         f"Оценка: {stars} ({review.rating}/{MAX_RATING})\n"
-        f"Имя: {review.name or NO_NAME}\n"
+        f"Имя: {quoted_name(review.name)}\n"
         f"Язык: {LANGUAGE_NAMES[review.lang]}\n"
         f"Получен: {received}"
     )

@@ -363,6 +363,9 @@ def test_every_language_has_a_distinct_counterpart_that_leads_back(lang: Languag
         (f"{ZERO_WIDTH_SPACE}ok{ZERO_WIDTH_SPACE}", "ok"),
         ("x" * 1000, "x" * 1000),
         ("👩\u200d🔬!", "👩\u200d🔬!"),
+        (f"{HANGUL_FILLER}ok{BRAILLE_BLANK}", "ok"),
+        (f"x{COMBINING_ACUTE * 4}{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}!", f"x{COMBINING_ACUTE * 4}!"),
+        (f"e{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}!", "é!"),
     ],
 )
 def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw: str, stored: str) -> None:
@@ -376,6 +379,9 @@ def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw
         ("a", RuleViolation.TOO_SHORT),
         (f" a{ZERO_WIDTH_SPACE}{BYTE_ORDER_MARK} ", RuleViolation.TOO_SHORT),
         ("🧠", RuleViolation.TOO_SHORT),
+        (HANGUL_FILLER * 5, RuleViolation.TOO_SHORT),
+        (f"a{HALFWIDTH_HANGUL_FILLER}", RuleViolation.TOO_SHORT),
+        (COMBINING_ACUTE * 2, RuleViolation.TOO_SHORT),
         ("x" * 1001, RuleViolation.TOO_LONG),
         ("go to example.com", RuleViolation.LINKS_NOT_ALLOWED),
         ("https://x", RuleViolation.LINKS_NOT_ALLOWED),
@@ -423,8 +429,17 @@ def test_a_translation_equal_to_the_original_after_normalization_and_case_is_unt
         ("👍👍👍", "👍👍👍"),
         ("10/10 !!!", "10/10 !!!"),
         ("★★★★★ 5+", "★★★★★ 5+"),
+        ("👍👍👍", f"{HANGUL_FILLER}👍👍👍"),
     ],
-    ids=["translated", "punctuation", "inner-space", "emoji-only", "digits-only", "symbols-only"],
+    ids=[
+        "translated",
+        "punctuation",
+        "inner-space",
+        "emoji-only",
+        "digits-only",
+        "symbols-only",
+        "legacy-filler",
+    ],
 )
 def test_a_different_text_or_one_without_letters_is_not_untranslated(translation: str, original: str) -> None:
     assert not is_untranslated(translation, original)
