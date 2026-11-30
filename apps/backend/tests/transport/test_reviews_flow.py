@@ -245,3 +245,67 @@ def test_a_store_answer_longer_than_the_page_is_a_500_and_never_cached() -> None
 
     assert_error(response, HTTPStatus.INTERNAL_SERVER_ERROR, "internal")
     assert response.headers["cache-control"] == "no-store"
+
+
+AUTHOR = "Анна Мария"
+
+
+def test_a_named_review_is_listed_with_its_name_in_both_languages() -> None:
+    harness = Harness()
+    client = client_for(harness)
+    client.post(URL, json={**SUBMISSION, "name": f"  {AUTHOR}\n"})
+    approve_all(harness, {Language.EN: "Great course."})
+
+    responses = [client.get(f"{URL}?lang={lang}") for lang in ("ru", "en")]
+
+    for response in responses:
+        assert_documented(response, URL, "get")
+    [russian], [english] = (response.json()["items"] for response in responses)
+    assert (russian["name"], russian["text"]) == (AUTHOR, TEXT)
+    assert (english["name"], english["text"], english["translated"]) == (AUTHOR, "Great course.", True)
+
+
+def test_a_review_without_a_name_is_listed_without_the_name_key() -> None:
+    harness = Harness()
+    client = client_for(harness)
+    client.post(URL, json=SUBMISSION)
+    client.post(URL, json={**SUBMISSION, "turnstileToken": "token-2", "name": "   "})
+    approve_all(harness)
+
+    response = client.get(LIST_URL)
+
+    assert_documented(response, URL, "get")
+    items = response.json()["items"]
+    assert len(items) == 2
+    assert all("name" not in item for item in items)
+    assert all(set(item) == {"id", "rating", "text", "lang", "translated", "createdAt"} for item in items)
+
+
+def test_the_moderator_is_notified_with_the_name_and_the_logs_never_hold_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    harness = Harness()
+    client = client_for(harness)
+
+    with caplog.at_level(logging.DEBUG):
+        client.post(URL, json={**SUBMISSION, "name": AUTHOR})
+        client.post(URL, json={**SUBMISSION, "turnstileToken": "token-2", "name": "x" * 51})
+
+    [notified] = harness.notifier.calls
+    assert notified.name == AUTHOR
+    assert AUTHOR not in logged_text(caplog)
+    assert "x" * 51 not in logged_text(caplog)
+
+
+@pytest.mark.parametrize("name", ["x" * 51, "example.com", 5])
+def test_a_bad_name_never_reaches_turnstile_the_rate_limit_or_the_store(name: object) -> None:
+    harness = Harness()
+    client = client_for(harness)
+
+    response = client.post(URL, json={**SUBMISSION, "name": name})
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert harness.human_check.tokens == []
+    assert harness.limiter.counters == {}
+    assert harness.store.reviews == {}
+    assert harness.notifier.calls == []

@@ -7,12 +7,14 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
 from neuroctivity.application.reviews import ListReviews, SubmitReview
 from neuroctivity.domain.links import contains_link
 from neuroctivity.domain.review import (
+    MAX_NAME_LENGTH,
     MAX_RATING,
     MAX_TEXT_LENGTH,
     MIN_RATING,
@@ -22,6 +24,7 @@ from neuroctivity.domain.review import (
     PublishedReview,
     ReviewStatus,
     ReviewSubmission,
+    normalize_author_name,
     normalize_review_text,
 )
 from neuroctivity.transport.canonical_query import (
@@ -43,6 +46,12 @@ TEXT_DESCRIPTION = (
     "Counted in Unicode code points after normalization: trimmed, NFC, control and invisible "
     "format characters removed (the emoji joiner is kept). Links are rejected."
 )
+NAME_DESCRIPTION = (
+    "Optional author name, shown as written in both languages, never translated. Normalized like "
+    "text, then every run of whitespace becomes one space; counted in code points after that. "
+    "Omitted, null, or empty after normalization means no name. Links are rejected."
+)
+PUBLISHED_NAME_DESCRIPTION = "Author name, the same in both languages; absent when the visitor gave none"
 
 router = APIRouter(route_class=StrictJsonRoute)
 
@@ -71,6 +80,16 @@ def normalize_text_input(value: object) -> object:
     return normalize_review_text(value) if isinstance(value, str) else value
 
 
+def normalize_name_input(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    return normalize_author_name(value)
+
+
+def is_absent(value: object) -> bool:
+    return value is None
+
+
 def reject_links(value: str) -> str:
     if contains_link(value):
         raise PydanticCustomError(FieldReason.LINKS_NOT_ALLOWED.value, "Links are not allowed")
@@ -78,6 +97,8 @@ def reject_links(value: str) -> str:
 
 
 Rating = Annotated[int, Field(strict=True, ge=MIN_RATING, le=MAX_RATING)]
+AuthorName = Annotated[str, Field(max_length=MAX_NAME_LENGTH), AfterValidator(reject_links)]
+PublishedName = Annotated[str, Field(min_length=1, max_length=MAX_NAME_LENGTH)]
 
 
 class CreateReviewRequest(BaseModel):
@@ -96,6 +117,9 @@ class CreateReviewRequest(BaseModel):
     turnstile_token: Annotated[
         str, Field(alias="turnstileToken", min_length=MIN_TOKEN_LENGTH, max_length=MAX_TOKEN_LENGTH)
     ]
+    name: Annotated[
+        AuthorName | None, BeforeValidator(normalize_name_input), Field(description=NAME_DESCRIPTION)
+    ] = None
 
 
 class ReviewAccepted(BaseModel):
@@ -113,6 +137,10 @@ class Review(BaseModel):
     lang: Annotated[Language, Field(description="Language of the returned text")]
     translated: Annotated[bool, Field(description="True when the text is a translation of the original")]
     created_at: Annotated[AwareDatetime, Field(alias="createdAt")]
+    name: Annotated[
+        PublishedName | SkipJsonSchema[None],
+        Field(exclude_if=is_absent, description=PUBLISHED_NAME_DESCRIPTION),
+    ] = None
 
     @classmethod
     def of(cls, review: PublishedReview) -> "Review":
@@ -123,6 +151,7 @@ class Review(BaseModel):
             lang=review.lang,
             translated=review.translated,
             created_at=review.created_at,
+            name=review.name,
         )
 
 
@@ -213,6 +242,6 @@ async def create_review(body: CreateReviewRequest, endpoints: Endpoints, request
     client_address = endpoints.read_client_address(request)
     if client_address is None:
         raise DependencyUnavailableError(Dependency.CLIENT_ADDRESS)
-    submission = ReviewSubmission(rating=body.rating, text=body.text, lang=body.lang)
+    submission = ReviewSubmission(rating=body.rating, text=body.text, lang=body.lang, name=body.name)
     await endpoints.submit(submission, body.turnstile_token, client_address)
     return ReviewAccepted(status=ReviewStatus.PENDING)

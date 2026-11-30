@@ -202,6 +202,14 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   rendered as plain text by the site — never as HTML or Markdown.
 - The moderator's card shows the review as **plain text** (no `parse_mode`, link previews off), so
   nothing in it can format or inject into the Telegram message.
+- The optional **author name** (BRA-40) is data the same way: validated with the text's
+  normalization plus whitespace collapsed to one space (`validated_name`, at most 50 code points,
+  no links; blank means no name), stored as written, shown on the card on its own line
+  (`Имя: …`, or `Имя: не указано`) so a right-to-left name cannot mix with the rating or the id,
+  and **never translated**: `publish()` returns it unchanged in both languages. The moderator
+  cannot drop a name and keep the review; an unacceptable name means rejecting the review.
+  BRA-42 will make the name required in the request once the form sends it; that flip must never
+  be merged together with BRA-40.
 - The translation is written **by the moderator**, on approval (BRA-7); there is no model. It is
   still validated as text input with the domain rules of a review (`validated_translation`: the
   same normalization, at most 1000 code points, no links) except the minimum, which is **2**
@@ -230,7 +238,7 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   contract suite.
 - `approved` needs the moderator's translation: the review becomes `approved` together with its
   `translation_<other language>`, in one script. There is no "approved without translation".
-- `rejected` is a **tombstone**: `rating`, `text`, `lang` and any translation are deleted, only
+- `rejected` is a **tombstone**: `rating`, `text`, `lang`, `name` and any translation are deleted, only
   `status` and `created_at` stay, with a 30-day TTL, so a repeated or stale tap can still answer
   "already rejected" (privacy over audit: rejected content has no reason to exist).
 - Only `approved` reviews are readable through the public API.
@@ -252,7 +260,7 @@ One bot, one private chat: `TELEGRAM_MODERATION_CHAT_ID` is the moderator's own 
 a user allowlist) but nothing group-specific is built; `/pending@BotName` is tolerated.
 
 1. **Card.** After a review is stored, `ModerationNotifier.review_submitted(review)` sends a card:
-   rating, original language, time, short id, the review text, and the buttons Approve / Reject
+   rating, the author's name, original language, time, short id, the review text, and the buttons Approve / Reject
    (callback data `m:a:<uuid>` / `m:r:<uuid>`, 42 bytes of Telegram's 64). The call has a 3 s
    timeout; any failure is `NotificationFailedError`, logged as `moderation_notify_failed` with the
    review id, and the visitor still gets `202`. Without Telegram configuration (previews, local
@@ -288,7 +296,8 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
 of every pending card, and a card's message id is not stored. A reject edits only the card that was
 tapped, so the other copies keep the review text and their buttons. Impact is low: the text stays
 only in the moderator's own private chat, which already showed it, and a tap on a copy reads the
-current state and clears that copy. The design recorded in BRA-34: one live card per review
+current state and clears that copy. Since BRA-40 a copy also shows the author's name; that adds no
+copy and no reader, so the gap is the same in kind. The design recorded in BRA-34: one live card per review
 (`tg:card:{review}` swapped with `SET … GET` whenever a card is sent, the previous copy edited to a
 stub without text or buttons, the key taken with `GETDEL` on a decision), about +2 commands per
 submit, per card re-sent and per decision.
@@ -482,19 +491,19 @@ the failure is handled (see "Logging"):
 Only the visit counter treats the two differently (it fails open on the first); every other caller
 sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailableError`.
 
-| Key (after `REDIS_KEY_PREFIX:`)       | Type   | Content                                                                                                                                          |
-| ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `review:{uuid}`                       | hash   | `rating`, `text`, `lang`, `status`, `created_at` (ms), `translation_ru`/`_en`; a rejected review keeps only `status` + `created_at`, TTL 30 days |
-| `reviews:pending`, `reviews:approved` | zset   | review ids scored by `created_at`; approval moves an id from one to the other                                                                    |
-| `reviews:published`                   | zset   | the public list's projection (BRA-26): one member per approved review holding every display field, scored by `created_at`; rebuildable           |
-| `tg:prompt:{chat}:{message}`          | hash   | `review`, `card_chat`, `card_message` of a translation prompt, TTL 7 days                                                                        |
-| `tg:update:{update_id}`               | string | single-use claim of a Telegram update, TTL 24 h                                                                                                  |
-| `rl:{hour,day}:{client}:{n}`          | string | per-client counter for window number `n`, TTL one window                                                                                         |
-| `rl:global:global:{n}`                | string | all-clients daily counter                                                                                                                        |
-| `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                                                                                      |
-| `visits:day:{YYYY-MM-DD}`             | HLL    | the open UTC day's visitor hashes; no TTL, **deleted** when folded                                                                               |
-| `visits:meta`                         | hash   | `day` (the open day), `closed` (sum of the final counts of every folded day); permanent                                                          |
-| `rl:visit-hour:{client}:{n}`          | string | one address in clock hour `n`: the integer `visitors × 2³² + requests` (BRA-28), TTL one hour                                                    |
+| Key (after `REDIS_KEY_PREFIX:`)       | Type   | Content                                                                                                                                                                            |
+| ------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review:{uuid}`                       | hash   | `rating`, `text`, `lang`, `status`, `created_at` (ms), `translation_ru`/`_en`, `name` (only when given, BRA-40); a rejected review keeps only `status` + `created_at`, TTL 30 days |
+| `reviews:pending`, `reviews:approved` | zset   | review ids scored by `created_at`; approval moves an id from one to the other                                                                                                      |
+| `reviews:published`                   | zset   | the public list's projection (BRA-26): one member per approved review holding every display field, scored by `created_at`; rebuildable                                             |
+| `tg:prompt:{chat}:{message}`          | hash   | `review`, `card_chat`, `card_message` of a translation prompt, TTL 7 days                                                                                                          |
+| `tg:update:{update_id}`               | string | single-use claim of a Telegram update, TTL 24 h                                                                                                                                    |
+| `rl:{hour,day}:{client}:{n}`          | string | per-client counter for window number `n`, TTL one window                                                                                                                           |
+| `rl:global:global:{n}`                | string | all-clients daily counter                                                                                                                                                          |
+| `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                                                                                                                        |
+| `visits:day:{YYYY-MM-DD}`             | HLL    | the open UTC day's visitor hashes; no TTL, **deleted** when folded                                                                                                                 |
+| `visits:meta`                         | hash   | `day` (the open day), `closed` (sum of the final counts of every folded day); permanent                                                                                            |
+| `rl:visit-hour:{client}:{n}`          | string | one address in clock hour `n`: the integer `visitors × 2³² + requests` (BRA-28), TTL one hour                                                                                      |
 
 - `create_review` refuses to overwrite an existing id. `list_approved` reads the newest members
   of `reviews:published` with one `ZREVRANGE`, whatever the number of reviews (BRA-26; it used to
@@ -522,16 +531,31 @@ sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailab
 ### Approved-list projection (BRA-26)
 
 `reviews:published` holds one member per approved review: the id, then `status`, `created_at`,
-`rating`, `text`, `lang`, `translation_ru`, `translation_en` (the order of `MEMBER_FIELDS`), each
+`rating`, `text`, `lang`, `translation_ru`, `translation_en`, `name` (the order of `MEMBER_FIELDS`), each
 written as `<byte length>:<bytes>` and joined with `|`. It is built **in Lua** by
 `published_member` (no `cjson`: Upstash does not document it) and parsed in Python by
 `member_values`, which slices **bytes**, never `str`, because Lua's `#` counts bytes. A `|` or `:`
-inside a text needs no escaping. An empty slot is no translation. A member that does not parse
+inside a text needs no escaping. An empty slot is no translation, or no name. A member that does not parse
 exactly, or whose fields break the stored-review bounds, is skipped and logged as
 `review_record_skipped`, like a damaged hash. The id comes first and all ids have one length, so
 reviews with the same `created_at` keep the old order (reverse lexicographic by id), and the
 answer is byte-identical to the old read. One set serves both languages; `publish()` still picks
 the text.
+
+**Two layouts are read (BRA-40).** `name` is appended **last**, so a member written before BRA-40
+(`LEGACY_MEMBER_FIELDS`, 8 fields after the id) is an exact prefix of the new one (9 fields), and
+`created_at` stays the second field the scripts score by. The parser picks the layout by the
+number of fields; any other count is damaged. A name may hold `|`, `:` and any non-ASCII
+character: lengths are bytes, so nothing is escaped.
+
+| Record                                   | Read as                                                     |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| hash without `name` (legacy, or no name) | no name; `create_review` writes no `name` field when absent |
+| hash with `name`                         | that name; more than 50 code points is damaged              |
+| member, id + 8 fields (before BRA-40)    | no name                                                     |
+| member, id + 9 fields, last slot `0:`    | no name                                                     |
+| member, id + 9 fields, last slot filled  | that name                                                   |
+| member with any other number of fields   | damaged: skipped and logged                                 |
 
 The hashes and `reviews:approved` stay the **source of truth** (moderation, rollback, rebuild).
 The projection is derived from them and can be deleted at any time:
@@ -563,8 +587,21 @@ The projection is derived from them and can be deleted at any time:
 
    The next read rebuilds it from the old layout. Deleting it is always safe.
 
+**BRA-40 (author name) adds to the runbook.** The hashes stay the old layout plus an optional
+`name`, so no migration step is needed, but the member gains a ninth field:
+
+- **After the deploy is live**, run the `DEL` above once. A review approved by an in-flight
+  function of the previous version during the switch gets an 8-field member without its name, and
+  no `ZCARD` difference heals it. The rebuild reads every name from the hashes.
+- **Rolling back from BRA-40** = redeploy the previous version, **then run the `DEL`
+  immediately**. The previous version parses exactly 8 fields and skips every 9-field member, so
+  the reviews whose member BRA-40 wrote are missing from the list until the projection is rebuilt
+  by the previous version. A named review rejected by the previous version keeps its `name` in the
+  tombstone until the 30-day TTL ends (that version deletes only the fields it knows).
+- **Rolling forward again**: step 4 as before; the rebuild brings the names back.
+
 **Follow-ups.** BRA-29 drops the legacy read path once the projection is the only reader, and
-replaces the five `HDEL`s of `reject_review` with one.
+replaces the six `HDEL`s of `reject_review` (five before BRA-40) with one.
 
 **Per-language projection: not built, and when to build it.** The member holds the original text
 and the translation, so a `lang=` read carries about twice the bytes it returns. Splitting the
@@ -574,7 +611,7 @@ revalidation, at 2–3 more commands per approve and a record-format migration l
 the longer cache instead: it cuts the month's bandwidth about 9×, the format change only 2×.
 **Trigger:** build it when the list bandwidth from the formula in "Command budget", for the fixed
 page of 50 at maximum review length, passes **5 GB a month** (half the plan). In one region it cannot:
-revalidations are capped at the ceiling, which is 3.1 GB. It is passed at about **3× the list's
+revalidations are capped at the ceiling, which is 3.2 GB. It is passed at about **3× the list's
 reach**: 2–3 CDN regions serving the list around the clock, or 3× today's realistic revalidations
 in total across regions. More traffic in one region alone only moves the realistic figure towards
 that region's ceiling.
@@ -589,25 +626,29 @@ again for BRA-28 on 8.10); both agree. `MGET` is counted as **one** command: Ups
 whether a multi-key command is billed per key. If it were, `acquire_windows` would cost what it did
 before, never more.
 
-| Operation                                                    |   Before BRA-26 |                 BRA-26 |       BRA-28 |
-| ------------------------------------------------------------ | --------------: | ---------------------: | -----------: |
-| `GET /api/reviews`, one revalidation, n approved             |    `2 + n` (52) |                  **2** |            2 |
-| `GET /api/reviews`, nothing approved                         |               2 |                      3 |            3 |
-| `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |    unchanged |
-| `308` / `422` on a non-canonical or invalid query            |               0 |                      0 |            0 |
-| submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |    unchanged |
-| — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |           13 |
-| — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |    unchanged |
-| approve (`approve_review`)                                   |               6 |                      8 |            8 |
-| approve on a settled or missing review                       |               2 |                      2 |            2 |
-| reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged |    unchanged |
-| `/pending`, each orphan id it removes (BRA-23)               |               — |                      — |       **+1** |
-| a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |    unchanged |
-| visit (`record_visit`), see "Visit counter"                  |        2–7 (+4) |              unchanged | **2–6 (+4)** |
-| stats (`read_visit_stats`)                                   |               3 |              unchanged |            3 |
-| list revalidations a day, per region, at most                |           2,880 |                  2,880 |      **192** |
-| stats revalidations a day, per region, at most               |             288 |                    288 |       **96** |
-| list cache keys any client can create (BRA-31 makes it 2)    |             200 |                    200 |          200 |
+| Operation                                                    |   Before BRA-26 |                 BRA-26 |                  BRA-28 |
+| ------------------------------------------------------------ | --------------: | ---------------------: | ----------------------: |
+| `GET /api/reviews`, one revalidation, n approved             |    `2 + n` (52) |                  **2** |                       2 |
+| `GET /api/reviews`, nothing approved                         |               2 |                      3 |                       3 |
+| `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |               unchanged |
+| `308` / `422` on a non-canonical or invalid query            |               0 |                      0 |                       0 |
+| submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |               unchanged |
+| — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |                      13 |
+| — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |               unchanged |
+| approve (`approve_review`)                                   |               6 |                      8 |                       8 |
+| approve on a settled or missing review                       |               2 |                      2 |                       2 |
+| reject (`reject_review`) / lookup / `/pending` with k cards  |  10 / 2 / 3 + k |              unchanged | 11 (BRA-40) / 2 / 3 + k |
+| `/pending`, each orphan id it removes (BRA-23)               |               — |                      — |                  **+1** |
+| a full approve round (tap 7 + reply 14) / reject round       |         19 / 12 |                21 / 12 |        21 / 13 (BRA-40) |
+| visit (`record_visit`), see "Visit counter"                  |        2–7 (+4) |              unchanged |            **2–6 (+4)** |
+| stats (`read_visit_stats`)                                   |               3 |              unchanged |                       3 |
+| list revalidations a day, per region, at most                |           2,880 |                  2,880 |                 **192** |
+| stats revalidations a day, per region, at most               |             288 |                    288 |                  **96** |
+| list cache keys any client can create (BRA-31 makes it 2)    |             200 |                    200 |                     200 |
+
+BRA-40 adds one `HDEL` (the `name`) to `reject_review` and nothing anywhere else: a name costs no
+command on submit, approve, list or rebuild (it rides in the same `HSET` and `HMGET`), asserted in
+`test_command_costs.py`.
 
 `acquire_windows` alone: 13 / 10 / 12 before (first ever / repeat / new client) and 8 / 5 / 7 now;
 5 plus one `EXPIRE` per window it opens.
@@ -673,14 +714,14 @@ under deliberate abuse is in "Cache keys (BRA-31, BRA-33)".
 (https://upstash.com/docs/redis/overall/billing, https://upstash.com/pricing/redis). **Neither page
 says whether request bytes, response bytes or both count** (checked again for BRA-28). `upstash-redis`
 asks for base64-encoded responses (its default `rest_encoding`), so a response is about 4/3 of the
-stored bytes (BRA-32 tracks turning that off). The largest member is `8,091` bytes: id 36, status
+stored bytes (BRA-32 tracks turning that off). The largest member is `8,296` bytes: id 36, status
 8, time 13, rating 1, lang 2, a 1,000-character text and a 1,000-character translation in 4-byte
-characters (4,000 each; only one translation slot is ever filled), and 31 bytes of length prefixes
-and separators.
+characters (4,000 each; only one translation slot is ever filled), a 50-character name in 4-byte
+characters (200, BRA-40), and 36 bytes of length prefixes and separators.
 
 | One list revalidation                       | Stored bytes | Over REST (×4/3) | Month, BRA-26 (30,900) | Month, BRA-28 (3,360) | BRA-28 ceiling (5,760) |
 | ------------------------------------------- | -----------: | ---------------: | ---------------------: | --------------------: | ---------------------: |
-| 50 members of the maximum size (fixed page) |       405 KB |           540 KB |                ≈ 17 GB |          **≈ 1.8 GB** |               ≈ 3.1 GB |
+| 50 members of the maximum size (fixed page) |       415 KB |           553 KB |                ≈ 17 GB |          **≈ 1.9 GB** |               ≈ 3.2 GB |
 | 50 realistic members (≈ 1 KB each)          |        51 KB |            68 KB |               ≈ 2.1 GB |         **≈ 0.23 GB** |              ≈ 0.39 GB |
 
 The bytes per revalidation are what they were; BRA-28 cut how often it happens. Every case is
@@ -732,7 +773,7 @@ therefore use up the plan. How many regions Vercel's CDN caches in, and whether 
 reach several, is not verified.
 
 **Bandwidth under attack**, list only, per region: `2 × 96 × 30` = 5,760 revalidations a month of
-one fixed page: ≈ **3.1 GB** at the maximum member size (540 KB over REST), ≈ 0.39 GB at realistic
+one fixed page: ≈ **3.2 GB** at the maximum member size (553 KB over REST), ≈ 0.39 GB at realistic
 size. At the maximum size the 10 GB plan is used up at about **3 regions**, before the command
 budget. Before BRA-31 each window returned `Σ 1..100` = 5,050 members per language: ≈ 314 GB a
 month per region at the maximum size, ≈ 40 GB realistic.

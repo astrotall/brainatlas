@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -465,3 +465,27 @@ def test_the_caps_belong_to_one_client(backend: Backend) -> None:
 
     assert visit(backend, "b", caller=school) is VisitOutcome.REQUESTS_EXCEEDED
     assert visit(backend, "b", caller=home) is VisitOutcome.COUNTED
+
+
+@pytest.mark.parametrize("name", ["Анна | 3:x", None])
+def test_the_name_survives_every_read_and_the_approval_unchanged(backend: Backend, name: str | None) -> None:
+    review = replace(pending(1), name=name)
+    add(backend, review)
+
+    looked_up = asyncio.run(backend.moderation.lookup(review.id))
+    [listed_pending] = asyncio.run(backend.moderation.list_pending(50)).reviews
+    asyncio.run(backend.moderation.approve(review.id, Language.EN, "Translated."))
+    [published] = asyncio.run(backend.store.list_approved(50))
+
+    assert looked_up == listed_pending == review
+    assert published.name == name
+
+
+def test_a_rejected_named_review_reads_back_only_as_rejected(backend: Backend) -> None:
+    review = replace(pending(1), name="Анна")
+    add(backend, review)
+
+    asyncio.run(backend.moderation.reject(review.id))
+
+    assert asyncio.run(backend.moderation.lookup(review.id)) is ReviewStatus.REJECTED
+    assert asyncio.run(backend.store.list_approved(50)) == []

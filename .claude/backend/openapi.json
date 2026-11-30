@@ -8,6 +8,19 @@
             "$ref": "#/components/schemas/Language",
             "description": "Declared language of the text: the UI language at submit time"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional author name, shown as written in both languages, never translated. Normalized like text, then every run of whitespace becomes one space; counted in code points after that. Omitted, null, or empty after normalization means no name. Links are rejected.",
+            "title": "Name"
+          },
           "rating": {
             "maximum": 5.0,
             "minimum": 1.0,
@@ -161,6 +174,13 @@
           "lang": {
             "$ref": "#/components/schemas/Language",
             "description": "Language of the returned text"
+          },
+          "name": {
+            "description": "Author name, the same in both languages; absent when the visitor gave none",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "rating": {
             "maximum": 5.0,

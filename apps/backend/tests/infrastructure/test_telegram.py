@@ -18,7 +18,7 @@ from neuroctivity.infrastructure.telegram import (
     TelegramModeratorChat,
     quiet_http_client_logs,
 )
-from neuroctivity.infrastructure.telegram_messages import NOTICES, card_text
+from neuroctivity.infrastructure.telegram_messages import NOTICES, awaiting_text, card_text
 from tests.fakes import pending_review
 from tests.logs import logged_text
 
@@ -88,9 +88,10 @@ def test_a_card_is_plain_text_with_two_decision_buttons_and_no_link_preview() ->
 
 
 def test_the_longest_review_fits_one_telegram_message() -> None:
-    longest = replace(pending_review(2), text="🧠" * 1000)
+    longest = replace(pending_review(2), text="🧠" * 1000, name="🧠" * 50)
 
     assert utf16_length(card_text(longest)) + 200 <= MESSAGE_LIMIT_UTF16
+    assert utf16_length(awaiting_text(longest)) <= MESSAGE_LIMIT_UTF16
 
 
 def test_the_prompt_forces_a_reply_to_the_card_and_returns_its_own_message() -> None:
@@ -290,3 +291,55 @@ def test_a_review_id_survives_the_round_trip_through_a_button() -> None:
         Decision.APPROVE,
         review_id,
     )
+
+
+NAMED = replace(REVIEW, name="<b>Анна</b> | 3:x אבי")
+
+
+def test_a_card_shows_the_name_as_plain_text_on_its_own_line() -> None:
+    recorder = Recorder()
+
+    asyncio.run(chat_with(recorder).review_submitted(NAMED))
+
+    [payload] = recorder.payloads()
+    assert "parse_mode" not in payload
+    lines = str(payload["text"]).splitlines()
+    assert f"Имя: {NAMED.name}" in lines
+    assert lines.index(f"Имя: {NAMED.name}") < lines.index("Язык: русский")
+
+
+def test_a_card_without_a_name_says_that_none_was_given() -> None:
+    assert "\nИмя: не указано\n" in card_text(REVIEW)
+
+
+def test_the_awaiting_card_and_the_approved_verdict_keep_the_name() -> None:
+    recorder = Recorder()
+    chat = chat_with(recorder)
+
+    asyncio.run(chat.show_awaiting(CARD, NAMED))
+    asyncio.run(chat.show_verdict(CARD, Verdict(NAMED.id, ReviewStatus.APPROVED, NAMED)))
+
+    for payload in recorder.payloads():
+        assert f"Имя: {NAMED.name}" in str(payload["text"])
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        Verdict(NAMED.id, ReviewStatus.REJECTED),
+        Verdict(NAMED.id, ReviewStatus.REJECTED, NAMED),
+        Verdict(NAMED.id, ReviewStatus.APPROVED),
+        Verdict(NAMED.id, None),
+    ],
+)
+def test_a_verdict_without_the_published_review_never_shows_the_name(verdict: Verdict) -> None:
+    recorder = Recorder()
+
+    asyncio.run(chat_with(recorder).show_verdict(CARD, verdict))
+
+    [payload] = recorder.payloads()
+    assert "Анна" not in str(payload["text"])
+
+
+def test_the_help_says_the_name_is_published_untranslated() -> None:
+    assert "Имя автора публикуется как есть, без перевода." in NOTICES[Notice.HELP]

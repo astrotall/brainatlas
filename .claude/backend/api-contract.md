@@ -71,7 +71,8 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
       "text": "Отличный курс.",
       "lang": "ru",
       "translated": false,
-      "createdAt": "2026-11-28T09:15:00Z"
+      "createdAt": "2026-11-28T09:15:00Z",
+      "name": "Анна"
     }
   ]
 }
@@ -83,21 +84,27 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
   translation of the original. A review whose translation is missing is returned in its original
   language with `translated: false`.
 - `id` is a UUID, `createdAt` is RFC 3339 in UTC.
+- `name` (BRA-40) is the author's name, `1`–`50` code points, identical in both languages and never
+  translated. A review without a name has **no `name` key**; it is never `null` (generated type
+  `name?: string`). Absent rather than `null` keeps "no name" one state, and keeps the change
+  additive: a client that does not know the field still parses the item. Reviews submitted before
+  BRA-40 have no name.
 - The list is wrapped in `items` so a cursor can be added later without a breaking change.
-- Render `text` as plain text, never as HTML or Markdown.
+- Render `text` and `name` as plain text, never as HTML or Markdown.
 
 ### `POST /api/reviews`
 
 ```json
-{ "rating": 5, "text": "Отличный курс.", "lang": "ru", "turnstileToken": "…" }
+{ "rating": 5, "text": "Отличный курс.", "lang": "ru", "turnstileToken": "…", "name": "Анна" }
 ```
 
-| Field            | Rule                                                                      |
-| ---------------- | ------------------------------------------------------------------------- |
-| `rating`         | JSON integer `1`–`5`. Not `"5"`, not `5.0`, not `true`.                   |
-| `text`           | string, `10`–`1000` Unicode code points after normalization (below)       |
-| `lang`           | `ru` or `en`: the UI language at submit time, declared language of `text` |
-| `turnstileToken` | string, `1`–`2048` characters, from the Turnstile widget                  |
+| Field            | Rule                                                                        |
+| ---------------- | --------------------------------------------------------------------------- |
+| `rating`         | JSON integer `1`–`5`. Not `"5"`, not `5.0`, not `true`.                     |
+| `text`           | string, `10`–`1000` Unicode code points after normalization (below)         |
+| `lang`           | `ru` or `en`: the UI language at submit time, declared language of `text`   |
+| `turnstileToken` | string, `1`–`2048` characters, from the Turnstile widget                    |
+| `name`           | optional: string of at most `50` code points after normalization, or `null` |
 
 - Content type `application/json` (a `charset` parameter and `+json` types are accepted; the body
   is read as UTF-8 whatever the `charset` says). Any
@@ -125,6 +132,15 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
   it is used only inside the link check. The form should show the same counter, but the server is
   the authority: a text that looks long enough can still be `too_short` after normalization.
 
+- **`name`** (BRA-40) is optional (generated type `name?: string | null`). It is normalized like
+  `text`, then every run of whitespace, line breaks included, becomes one space, so a name is
+  always one line. Omitted, `null`, or empty after normalization (`""`, spaces, NBSP, only
+  invisible characters) all mean **no name**: a blank optional field never costs the visitor the
+  review. Otherwise it is `50` code points at most (`too_long`), links are refused like in `text`
+  (`links_not_allowed`), and anything but a string or `null` is `invalid`. Errors name the field,
+  never its value. The name is stored and shown as normalized, in both languages, and is never
+  translated. **BRA-42 will make it required** once the form sends it; that flip is a breaking
+  change of its own and must never be merged together with BRA-40.
 - **No links** (`reason: "links_not_allowed"`): any `scheme://`, `mailto:`, `javascript:`,
   `data:type/`, `tel:+digits`, `www.`, `t.me/` and other messenger links, e-mail addresses, and
   bare domains with a known suffix (`example.com`, `пример.рф`, `site.io`), including fullwidth
@@ -203,9 +219,10 @@ calls it. It is listed here so its answers are documented.
   authenticate it (decision BRA-7, recorded in `CLAUDE.md`).
 - Approval stores the moderator's translation into the other language and publishes the review:
   `GET /api/reviews?lang=<original>` returns the original with `translated: false`, the other
-  language returns the translation with `translated: true`. The public shapes do not change.
-- A rejected review is never listed; its content is deleted (a status-only tombstone stays for
-  30 days).
+  language returns the translation with `translated: true`. Only the text is translated; the
+  `name` is returned unchanged in both languages. The public shapes do not change.
+- A rejected review is never listed; its content, the name included, is deleted (a status-only
+  tombstone stays for 30 days).
 - The flow, the allowlist and the idempotency rules are in
   [`engineering-guide.md`](engineering-guide.md) → "Moderation through Telegram".
 

@@ -5,10 +5,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from neuroctivity.transport.middleware import MAX_BODY_BYTES
+from tests.fakes import Harness
 from tests.transport.openapi import assert_documented, field_reasons
 
 URL = "/api/reviews"
 JSON_HEADERS = {"Content-Type": "application/json"}
+NO_BREAK_SPACE = chr(0x00A0)
+ZERO_WIDTH_SPACE = chr(0x200B)
+ZERO_WIDTH_JOINER = chr(0x200D)
+RIGHT_TO_LEFT_OVERRIDE = chr(0x202E)
+LONE_SURROGATE = chr(0xD800)
 VALID = {"rating": 5, "text": "A clear course.", "lang": "en", "turnstileToken": "token"}
 
 
@@ -247,3 +253,120 @@ def test_rejects_an_undocumented_list_query(client: TestClient, query: str, fiel
 
     assert_documented(response, URL, "get")
     assert field_reasons(response) == [(field, reason)]
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        ("Anna", "Anna"),
+        (f"  Anna\n\tMaria{NO_BREAK_SPACE} ", "Anna Maria"),
+        ("x" * 50, "x" * 50),
+        ("🧠" * 50, "🧠" * 50),
+        (f"{'ж' * 50}{' ' * 100}", "ж" * 50),
+        (f"{RIGHT_TO_LEFT_OVERRIDE}anna{ZERO_WIDTH_SPACE}", "anna"),
+        ("a|b:c", "a|b:c"),
+        ("<b>Anna</b>", "<b>Anna</b>"),
+        ("דוד", "דוד"),
+    ],
+)
+def test_accepts_a_name_inside_the_limit_and_stores_it_normalized(
+    client: TestClient, harness: Harness, name: str, stored: str
+) -> None:
+    assert_accepted_by_validation(client, name=name)
+
+    [review] = harness.store.reviews.values()
+    assert review.name == stored
+
+
+@pytest.mark.parametrize(
+    "name",
+    [None, "", "   ", NO_BREAK_SPACE, ZERO_WIDTH_SPACE, "\t\n", ZERO_WIDTH_JOINER, RIGHT_TO_LEFT_OVERRIDE],
+)
+def test_a_missing_null_or_blank_name_is_no_name(
+    client: TestClient, harness: Harness, name: str | None
+) -> None:
+    assert_accepted_by_validation(client, name=name)
+
+    [review] = harness.store.reviews.values()
+    assert review.name is None
+
+
+@pytest.mark.parametrize(("name", "stored"), [(LONE_SURROGATE, None), (f"An{LONE_SURROGATE}na", "Anna")])
+def test_a_lone_surrogate_in_a_name_is_removed_never_a_500(
+    client: TestClient, harness: Harness, name: str, stored: str | None
+) -> None:
+    response = client.post(URL, content=json.dumps({**VALID, "name": name}), headers=JSON_HEADERS)
+
+    assert response.status_code == HTTPStatus.ACCEPTED, response.text
+    [review] = harness.store.reviews.values()
+    assert review.name == stored
+
+
+def test_a_review_without_the_name_field_has_no_name(client: TestClient, harness: Harness) -> None:
+    assert_accepted_by_validation(client)
+
+    [review] = harness.store.reviews.values()
+    assert review.name is None
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        ("x" * 51, "too_long"),
+        ("🧠" * 51, "too_long"),
+        (f"{'x' * 25}\n{'x' * 25}", "too_long"),
+        ("example.com", "links_not_allowed"),
+        ("Anna t.me/anna", "links_not_allowed"),
+        (5, "invalid"),
+        (True, "invalid"),
+        (["Anna"], "invalid"),
+        ({"first": "Anna"}, "invalid"),
+    ],
+)
+def test_rejects_a_name_outside_the_rules(
+    client: TestClient, harness: Harness, name: object, reason: str
+) -> None:
+    assert submit(client, name=name) == [("name", reason)]
+    assert harness.store.reviews == {}
+
+
+@pytest.mark.parametrize(("name", "reason"), [("x" * 51, "too_long"), ("example.com", "links_not_allowed")])
+def test_reports_a_bad_name_together_with_the_other_fields(
+    client: TestClient, name: str, reason: str
+) -> None:
+    assert submit(client, text="short", name=name) == [("text", "too_short"), ("name", reason)]
+
+
+def test_the_name_field_is_case_sensitive(client: TestClient) -> None:
+    assert submit(client, Name="Anna") == [("Name", "unknown_field")]
+
+
+def test_a_repeated_name_key_is_refused_before_any_check(client: TestClient, harness: Harness) -> None:
+    content = json.dumps(VALID)[:-1] + ', "name": "Anna", "name": "Maria"}'
+
+    response = client.post(URL, content=content, headers=JSON_HEADERS)
+
+    assert field_reasons(response) == [("body", "invalid")]
+    assert harness.store.reviews == {}
+
+
+@pytest.mark.parametrize("name", ["private-author-name-" + "x" * 40, "private-author.com"])
+def test_never_echoes_the_submitted_name_in_a_validation_error(client: TestClient, name: str) -> None:
+    response = client.post(URL, json={**VALID, "name": name})
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert "private-author" not in response.text
+
+
+COMBINING_ACUTE = chr(0x0301)
+
+
+def test_doubled_joiners_between_combining_marks_never_store_more_than_four_in_a_row(
+    client: TestClient, harness: Harness
+) -> None:
+    name = f"x{COMBINING_ACUTE * 4}{ZERO_WIDTH_JOINER * 2}{COMBINING_ACUTE}"
+
+    assert_accepted_by_validation(client, name=name)
+
+    [review] = harness.store.reviews.values()
+    assert review.name == f"x{COMBINING_ACUTE * 4}"
