@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_TEST } from 'next/constants';
 import {
@@ -7,16 +7,7 @@ import {
 } from 'next/experimental/testing/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import nextConfig from '../../../next.config';
-import {
-  API_FORWARDED_PATH_PARAM,
-  API_FUNCTION_PATH,
-  API_PREFIX,
-  API_REWRITE_PARAM,
-  API_REWRITES,
-  LEGACY_REWRITES,
-  LOCAL_API_ORIGIN,
-  LOCAL_API_REWRITES,
-} from './routes';
+import { API_PREFIX, LEGACY_REWRITES, LOCAL_API_ORIGIN, LOCAL_API_REWRITES } from './routes';
 
 const BASE_URL = 'http://localhost';
 
@@ -36,21 +27,13 @@ const DEPLOYED_CASES = DEPLOYED_PHASES.flatMap((phase) =>
   NODE_ENVIRONMENTS.map((environment) => [phase, environment] as const),
 );
 
-const FUNCTION_URL = `${BASE_URL}${API_FUNCTION_PATH}`;
-
-const REWRITTEN: ReadonlyArray<readonly [string, string]> = [
-  ['/api', `${FUNCTION_URL}?__path=`],
-  ['/api/health', `${FUNCTION_URL}?__path=health`],
-  ['/api/openapi.json', `${FUNCTION_URL}?__path=openapi.json`],
-  ['/api/docs', `${FUNCTION_URL}?__path=docs`],
-  ['/api/reviews?lang=ru&limit=5', `${FUNCTION_URL}?lang=ru&limit=5&__path=reviews`],
-  ['/api/unknown/deeply/nested', `${FUNCTION_URL}?__path=unknown%2Fdeeply%2Fnested`],
-  ['/api/health.py', `${FUNCTION_URL}?__path=health.py`],
-  ['/api/reviews?__path=health', `${FUNCTION_URL}?__path=reviews`],
-  ['/api/stats?x=1&__path=bust&y=2', `${FUNCTION_URL}?x=1&__path=stats&y=2`],
-  ['/api/stats?__api_path=x', `${FUNCTION_URL}?__api_path=x&__path=stats`],
-  ['/api/stats?__api_path=x&__api_path=y', `${FUNCTION_URL}?__api_path=x%2Cy&__path=stats`],
-  ['/api/stats?__path=a&__api_path=b', `${FUNCTION_URL}?__path=stats&__api_path=b`],
+const LEFT_TO_VERCEL_SERVICES: readonly string[] = [
+  '/api',
+  '/api/health',
+  '/api/reviews?lang=ru',
+  '/api/stats',
+  '/api/unknown/deeply/nested',
+  '/api/index?__path=reviews',
 ];
 
 const NOT_REWRITTEN_TO_THE_API: readonly string[] = [
@@ -79,22 +62,15 @@ afterEach(() => {
 });
 
 describe('deployed API routing', () => {
-  it.each(REWRITTEN)('sends %s to the single function', async (url, destination) => {
-    expect(await rewrittenUrl(url)).toBe(destination);
-  });
+  it.each(LEFT_TO_VERCEL_SERVICES)(
+    'leaves %s to Vercel Services, which sends it to the backend with its own path',
+    async (url) => {
+      expect(await rewrittenUrl(url)).toBeNull();
+    },
+  );
 
   it.each(NOT_REWRITTEN_TO_THE_API)('leaves %s alone', async (url) => {
     expect(await rewrittenUrl(url)).toBeNull();
-  });
-
-  it('names a function file that exists, and no other Python file that would become one', async () => {
-    const files = await readdir(join(process.cwd(), ...BACKEND_PACKAGE, 'api'), {
-      recursive: true,
-    });
-
-    expect(files.filter((file) => file.endsWith('.py'))).toEqual([
-      `${API_FUNCTION_PATH.slice(API_PREFIX.length + 1)}.py`,
-    ]);
   });
 
   it('agrees with the backend on the prefix', async () => {
@@ -110,32 +86,8 @@ describe('deployed API routing', () => {
   });
 });
 
-describe('rewrite parameter names', () => {
-  it('names the catch-all parameter with a reserved name, never one the API accepts', () => {
-    const catchAll = API_REWRITES.find(({ source }) => source.includes(':'));
-
-    expect(catchAll?.source).toBe(`${API_PREFIX}/:${API_REWRITE_PARAM}*`);
-    expect(API_REWRITE_PARAM).toMatch(/^__/);
-    expect(API_REWRITE_PARAM).not.toBe(API_FORWARDED_PATH_PARAM);
-  });
-
-  it.each(API_REWRITES)(
-    'leaks no parameter of $source except the two the API strips',
-    ({ source, destination }) => {
-      const sourceNames = [...source.matchAll(/:(\w+)/g)].map(([, name]) => name);
-      const queryNames = [...new URL(destination, BASE_URL).searchParams.keys()];
-
-      expect(
-        [...sourceNames, ...queryNames].filter(
-          (name) => name !== API_REWRITE_PARAM && name !== API_FORWARDED_PATH_PARAM,
-        ),
-      ).toEqual([]);
-    },
-  );
-});
-
 describe('local API proxy', () => {
-  it('replaces the function rewrites under next dev with NODE_ENV=development', async () => {
+  it('proxies the API to make run under next dev with NODE_ENV=development', async () => {
     vi.stubEnv('NODE_ENV', 'development');
 
     const { rewrites } = await loadConfig(PHASE_DEVELOPMENT_SERVER);
@@ -173,7 +125,7 @@ describe('local API proxy', () => {
 
       const { rewrites } = await loadConfig(PHASE_DEVELOPMENT_SERVER);
 
-      expect(rewrites).toEqual([...LEGACY_REWRITES, ...API_REWRITES]);
+      expect(rewrites).toEqual([...LEGACY_REWRITES]);
     },
   );
 
@@ -184,7 +136,7 @@ describe('local API proxy', () => {
 
       const { rewrites } = await loadConfig(phase);
 
-      expect(rewrites).toEqual([...LEGACY_REWRITES, ...API_REWRITES]);
+      expect(rewrites).toEqual([...LEGACY_REWRITES]);
       expect(JSON.stringify(rewrites)).not.toMatch(/:\/\/|127\.0\.0\.1|localhost|8000/);
     },
   );
@@ -200,7 +152,7 @@ describe('local API proxy', () => {
     },
   );
 
-  it('changes nothing but the API rewrites between next dev with and without it', async () => {
+  it('changes nothing but the API proxy between next dev with and without it', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     const withProxy = await loadConfig(PHASE_DEVELOPMENT_SERVER);
     vi.stubEnv('NODE_ENV', 'production');
