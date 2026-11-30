@@ -13,6 +13,7 @@ describe('useReviewForm', () => {
 
     act(() => {
       result.current.changeRating(5);
+      result.current.changeName('Анна');
       result.current.changeText('Отличный курс, всё понятно.');
       result.current.changeToken('token-1');
     });

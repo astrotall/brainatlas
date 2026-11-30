@@ -10,6 +10,7 @@ import type { SubmitReviewHandler } from '../model/review-draft';
 import { SubmitReview } from './submit-review';
 
 const VALID_TEXT = 'Отличный курс, всё понятно.';
+const VALID_NAME = 'Анна';
 const SITE_KEY = '1x00000000000000000000AA';
 
 let issued = 0;
@@ -34,7 +35,10 @@ const renderForm = (onSubmit: SubmitReviewHandler): void => {
   );
 };
 
-const fill = async (stars: number | null, text: string): Promise<void> => {
+const fill = async (stars: number | null, text: string, name = VALID_NAME): Promise<void> => {
+  if (name !== '') {
+    await userEvent.type(screen.getByLabelText(i18n.t('review:form.name')), name);
+  }
   if (stars !== null) {
     await userEvent.click(
       screen.getByRole('button', { name: i18n.t('rating.value', { count: stars }) }),
@@ -100,6 +104,7 @@ describe('SubmitReview', () => {
 
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
       rating: 5,
+      name: VALID_NAME,
       text: VALID_TEXT,
       lang: LOCALE.EN,
       turnstileToken: 'token-1',
@@ -260,5 +265,53 @@ describe('SubmitReview without a usable Turnstile check', () => {
 
     expect(screen.getByText(i18n.t('review:form.closed'))).toBeInTheDocument();
     expect(screen.queryByRole('form')).toBeNull();
+  });
+});
+
+describe('SubmitReview author name', () => {
+  it('asks for a name before sending and marks only the name field invalid', async () => {
+    const onSubmit = vi.fn<SubmitReviewHandler>();
+    renderForm(onSubmit);
+
+    await fill(5, VALID_TEXT, '   ');
+    await send();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('review:errors.nameMissing'));
+    const name = screen.getByLabelText(i18n.t('review:form.name'));
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(i18n.t('review:errors.nameMissing'));
+    expect(screen.getByLabelText(i18n.t('review:form.text'))).toHaveAttribute(
+      'aria-invalid',
+      'false',
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends the name trimmed, with inner whitespace runs collapsed', async () => {
+    const onSubmit = vi.fn<SubmitReviewHandler>().mockResolvedValue();
+    renderForm(onSubmit);
+
+    await fill(5, VALID_TEXT, '  Анна   Мария ');
+    await send();
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Анна Мария' }));
+  });
+
+  it('points a link the server refused in the name at the name field', async () => {
+    const refused = new ApiError(422, API_ERROR_CODE.VALIDATION_FAILED, [
+      { field: 'name', reason: 'links_not_allowed' },
+    ]);
+    renderForm(vi.fn<SubmitReviewHandler>().mockRejectedValue(refused));
+
+    await fill(5, VALID_TEXT, 'site.example');
+    await send();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('review:errors.nameLinksNotAllowed'),
+    );
+    expect(screen.getByLabelText(i18n.t('review:form.name'))).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
   });
 });

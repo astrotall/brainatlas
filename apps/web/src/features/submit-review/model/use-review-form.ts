@@ -15,6 +15,7 @@ interface IssuedToken {
 
 export interface ReviewFormState {
   rating: number;
+  name: string;
   text: string;
   error: ReviewError | null;
   failure: SubmitFailure | null;
@@ -23,6 +24,7 @@ export interface ReviewFormState {
   hasToken: boolean;
   turnstileRound: number;
   changeRating: (rating: number) => void;
+  changeName: (name: string) => void;
   changeText: (text: string) => void;
   changeToken: (token: string | null) => void;
   submit: () => void;
@@ -31,6 +33,7 @@ export interface ReviewFormState {
 
 export const useReviewForm = (onSubmit: SubmitReviewHandler, lang: Locale): ReviewFormState => {
   const [rating, setRating] = useState(EMPTY_RATING);
+  const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [token, setToken] = useState<IssuedToken | null>(null);
   const [isEditedSinceSubmit, setIsEditedSinceSubmit] = useState(false);
@@ -42,6 +45,7 @@ export const useReviewForm = (onSubmit: SubmitReviewHandler, lang: Locale): Revi
 
   return {
     rating,
+    name,
     text,
     error: isEditedSinceSubmit ? null : result.error,
     failure: isEditedSinceSubmit ? null : result.failure,
@@ -51,6 +55,10 @@ export const useReviewForm = (onSubmit: SubmitReviewHandler, lang: Locale): Revi
     turnstileRound: result.attempts,
     changeRating: (value) => {
       setRating(value);
+      setIsEditedSinceSubmit(true);
+    },
+    changeName: (value) => {
+      setName(value);
       setIsEditedSinceSubmit(true);
     },
     changeText: (value) => {
@@ -64,11 +72,12 @@ export const useReviewForm = (onSubmit: SubmitReviewHandler, lang: Locale): Revi
       setIsEditedSinceSubmit(false);
       dispatch({
         kind: FORM_INTENT.SUBMIT,
-        input: { rating, text, turnstileToken: currentToken },
+        input: { rating, name, text, turnstileToken: currentToken },
       });
     },
     reset: () => {
       setRating(EMPTY_RATING);
+      setName('');
       setText('');
       setIsEditedSinceSubmit(false);
       startTransition(() => {

@@ -7,7 +7,7 @@ import { Panel } from '@/shared/ui';
 import { SUBMIT_STATUS } from '../model/review-draft';
 import type { SubmitReviewHandler } from '../model/review-draft';
 import { useReviewForm } from '../model/use-review-form';
-import { reviewErrorMessage } from './error-message';
+import { reviewErrorField, reviewErrorMessage } from './error-message';
 import { ReviewForm } from './review-form';
 import type { ReviewFormLabels } from './review-form';
 import { ReviewSent } from './review-sent';
@@ -46,6 +46,8 @@ export const SubmitReview = ({ onSubmit, siteKey }: SubmitReviewProps): ReactNod
   const labels: ReviewFormLabels = {
     form: t('form.label'),
     rating: t('form.rating'),
+    name: t('form.name'),
+    namePlaceholder: t('form.namePlaceholder'),
     text: t('form.text'),
     placeholder: t('form.placeholder'),
     submit: form.isPending ? t('form.submitting') : t('form.submit'),
@@ -56,8 +58,10 @@ export const SubmitReview = ({ onSubmit, siteKey }: SubmitReviewProps): ReactNod
     <ReviewForm
       labels={labels}
       rating={form.rating}
+      name={form.name}
       text={form.text}
       errorMessage={reviewErrorMessage(t, form.error, form.failure)}
+      errorField={reviewErrorField(form.error, form.failure)}
       isSubmitting={form.isPending}
       isSubmitBlocked={!form.hasToken}
       turnstile={
@@ -70,6 +74,7 @@ export const SubmitReview = ({ onSubmit, siteKey }: SubmitReviewProps): ReactNod
         />
       }
       onRatingChange={form.changeRating}
+      onNameChange={form.changeName}
       onTextChange={form.changeText}
       onSubmit={form.submit}
     />

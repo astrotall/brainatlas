@@ -17,6 +17,25 @@ describe('toSubmitFailure', () => {
     expect(toSubmitFailure(validation('text', reason)).kind).toBe(kind);
   });
 
+  it.each([
+    ['required', SUBMIT_FAILURE.NAME_MISSING],
+    ['links_not_allowed', SUBMIT_FAILURE.NAME_LINKS],
+    ['too_long', SUBMIT_FAILURE.NAME_TOO_LONG],
+    ['invalid', SUBMIT_FAILURE.UNAVAILABLE],
+    ['toString', SUBMIT_FAILURE.UNAVAILABLE],
+  ])('maps a name error with reason %s', (reason, kind) => {
+    expect(toSubmitFailure(validation('name', reason)).kind).toBe(kind);
+  });
+
+  it('reports a link in the text before one in the name', () => {
+    const both = new ApiError(422, API_ERROR_CODE.VALIDATION_FAILED, [
+      { field: 'text', reason: 'links_not_allowed' },
+      { field: 'name', reason: 'links_not_allowed' },
+    ]);
+
+    expect(toSubmitFailure(both).kind).toBe(SUBMIT_FAILURE.LINKS);
+  });
+
   it('ignores reasons reported on other fields', () => {
     expect(toSubmitFailure(validation('rating', 'too_short')).kind).toBe(
       SUBMIT_FAILURE.UNAVAILABLE,

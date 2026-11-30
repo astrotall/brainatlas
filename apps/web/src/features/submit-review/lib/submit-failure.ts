@@ -2,6 +2,9 @@ import { API_ERROR_CODE, ApiError } from '@/shared/api';
 
 export const SUBMIT_FAILURE = {
   LINKS: 'links',
+  NAME_MISSING: 'nameMissing',
+  NAME_LINKS: 'nameLinks',
+  NAME_TOO_LONG: 'nameTooLong',
   TOO_SHORT: 'tooShort',
   TOO_LONG: 'tooLong',
   TURNSTILE: 'turnstile',
@@ -17,6 +20,7 @@ export interface SubmitFailure {
 }
 
 const TEXT_FIELD = 'text';
+const NAME_FIELD = 'name';
 const SECONDS_PER_MINUTE = 60;
 
 const TEXT_REASON_FAILURE: ReadonlyMap<string, SubmitFailureKind> = new Map([
@@ -36,10 +40,21 @@ const failure = (
 const toMinutes = (seconds: number | null): number | null =>
   seconds === null ? null : Math.max(1, Math.ceil(seconds / SECONDS_PER_MINUTE));
 
-const textFailure = (error: ApiError): SubmitFailureKind => {
-  const reasons = error.fields
-    .filter((field) => field.field === TEXT_FIELD)
-    .map((field) => TEXT_REASON_FAILURE.get(field.reason));
+const NAME_REASON_FAILURE: ReadonlyMap<string, SubmitFailureKind> = new Map([
+  ['required', SUBMIT_FAILURE.NAME_MISSING],
+  ['links_not_allowed', SUBMIT_FAILURE.NAME_LINKS],
+  ['too_long', SUBMIT_FAILURE.NAME_TOO_LONG],
+]);
+
+const FIELD_REASON_FAILURE: ReadonlyMap<string, ReadonlyMap<string, SubmitFailureKind>> = new Map([
+  [TEXT_FIELD, TEXT_REASON_FAILURE],
+  [NAME_FIELD, NAME_REASON_FAILURE],
+]);
+
+const validationFailure = (error: ApiError): SubmitFailureKind => {
+  const reasons = error.fields.map((field) =>
+    FIELD_REASON_FAILURE.get(field.field)?.get(field.reason),
+  );
   return reasons.find((reason) => reason !== undefined) ?? SUBMIT_FAILURE.UNAVAILABLE;
 };
 
@@ -48,7 +63,7 @@ export const toSubmitFailure = (error: unknown): SubmitFailure => {
     return failure(SUBMIT_FAILURE.UNAVAILABLE);
   }
   if (error.code === API_ERROR_CODE.VALIDATION_FAILED) {
-    return failure(textFailure(error));
+    return failure(validationFailure(error));
   }
   if (error.code === API_ERROR_CODE.TURNSTILE_FAILED) {
     return failure(SUBMIT_FAILURE.TURNSTILE);
