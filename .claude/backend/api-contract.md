@@ -37,7 +37,9 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 | `GET`  | `/api/openapi.json`     | implemented                     | BRA-6  | the schema                     | 405                     |
 | `POST` | `/api/telegram/webhook` | implemented (not in the schema) | BRA-7  | empty `200`                    | 404, 405, 422, 503      |
 
-Every `GET` also answers `HEAD` with the same status and headers and an empty body. Any other
+Every `GET` also answers `HEAD` with the same status and headers and an empty body; the `200` of
+the two cached `GET`s is answered without a store read and without `Content-Length` (see
+"`HEAD` (BRA-38)"). Any other
 path under `/api` is `404 not_found`; a known path with the wrong method is
 `405 method_not_allowed` with an `Allow` header listing the methods it accepts (`HEAD` included
 wherever `GET` is). Trailing slashes are not redirected: `/api/health/` is `404`. The path is
@@ -390,6 +392,37 @@ CDN. The CDN does cache `GET`: `x-vercel-cache: HIT` with an `age` that grows up
 A `HEAD` request is not served from that cache (`MISS`, `age: 0`), so check caching with `GET`
 (`curl -s -o /dev/null -D -`), not `curl -I`.
 
+### `HEAD` (BRA-38)
+
+Vercel never serves `HEAD` from the `GET` cache entry (production, BRA-33: `MISS`, `age: 0`,
+three times in a row right after a `GET` `HIT`), so every `HEAD` reaches the function. A `HEAD`
+on `/api/reviews` or `/api/stats` therefore costs **0 Redis commands**, whatever the query:
+
+| Request                                                              | `GET`                                       | `HEAD`                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
+| canonical (`/api/reviews?lang=ru`, `?lang=en`, `/api/stats`)         | `200`, JSON, cache policy, `Content-Length` | `200`, the same headers **without `Content-Length`**, empty body, no store read |
+| non-canonical query or `%` in the path (`lang=r%75`, `/api/stat%73`) | `308` to the canonical URL, `no-store`      | the same, empty body                                                            |
+| invalid query (`lang=de`, repeated, unknown, any query on stats)     | `422` envelope, `no-store`                  | the same status and headers, empty body                                         |
+| unknown path, trailing slash, wrong method                           | `404` / `405`                               | the same, empty body                                                            |
+| configuration missing                                                | `503`, `no-store`                           | the same, empty body                                                            |
+| Redis down                                                           | `503`, `no-store`                           | **`200`** with the cache policy, empty body                                     |
+
+- The query is validated, and a non-canonical URL redirected, exactly as for `GET`: the
+  `HEAD` answer is decided only after every check has passed, and only the store read is skipped.
+- **`Content-Length` is omitted** on the two cached `200`s. RFC 9110 §8.6 forbids a value that
+  differs from the length the `GET` would send, and that length (the list, the digits of the
+  counts) is only known after the read; `0` would be wrong. §9.3.2 allows omitting a field whose
+  value is determined only while generating the content. Every other `HEAD` keeps the exact
+  `Content-Length` of its `GET`.
+- **Redis down is the one deliberate difference.** `HEAD` reports the resource and its headers,
+  not the store's health; through the CDN a `GET` hides an outage behind `stale-if-error` as well.
+- **Monitors must not use `HEAD /api/reviews` or `HEAD /api/stats` to watch Redis**: they answer
+  `200` during an outage. Use `GET /api/health` to watch that the function is up; it never touches
+  Redis either, so watch the store itself in the Upstash console. There is no endpoint that
+  reports Redis health, on purpose: a probe that reads the store would spend the command budget.
+- `HEAD` is not declared in `openapi.json` (FastAPI never declares it for a `GET` route); this
+  section is its contract.
+
 The lifetimes (BRA-28) follow from how often the data changes and from the Redis budget:
 
 - **Freshness.** A review approved now is visible to every visitor within **`s-maxage` +
@@ -411,8 +444,8 @@ The lifetimes (BRA-28) follow from how often the data changes and from the Redis
   is wired.
 - **Cache keys** (BRA-31): two for the list (`?lang=ru`, `?lang=en`) and one for the stats. Every
   other spelling is `308`, `404` or `422`, all `no-store`. The URL variants, what the function
-  answers for each, what production showed and the known gaps (`HEAD` is never cached, BRA-38) are
-  in `engineering-guide.md` → "Cache keys".
+  answers for each, what production showed and the known gaps are in `engineering-guide.md` →
+  "Cache keys". `HEAD` is never cached and costs no Redis command (BRA-38, "`HEAD` (BRA-38)").
 
 Every API response also carries `X-Content-Type-Options: nosniff`, and the site-wide security
 headers from `next.config.ts` apply to `/api/*` like any other path. The CSP is not loosened for

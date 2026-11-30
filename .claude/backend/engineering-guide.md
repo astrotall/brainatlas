@@ -404,8 +404,18 @@ Outermost first: `ApplyResponseDefaults` (`Cache-Control: no-store` unless the r
 `LimitBodySize` (16 KiB, 64 KiB for `/api/telegram/webhook`, whose
 updates can carry a 4096-character message; rejects before parsing). `LimitBodySize` applies only
 to a request that fully matches a route (path and method); any other request goes on with its body
-unread, so the router answers `404` / `405` as it would for a small body (BRA-20). HEAD runs the GET route
-and drops the body, so headers and status are identical.
+unread, so the router answers `404` / `405` as it would for a small body (BRA-20). `AnswerHeadAsGet`
+runs a `HEAD` through the `GET` route, so validation, `308`, `404`, `405`, `422` and `503` are
+identical, and drops the body. It also marks the request in a copy of `scope["state"]`
+(`transport/head.py`, `answers_head`): after every check has passed, `list_reviews` and
+`read_stats` answer a marked request with `head_answer` (status, `Content-Type` and
+`Cache-Control` of the `GET`, no `Content-Length`) instead of reading the store (BRA-38). Vercel
+never serves `HEAD` from the cache, so a store read on `HEAD` would be an uncapped per-request
+cost. Rejected: `405` for `HEAD` (RFC 9110 §9.1 requires it of a general-purpose server; it breaks
+link checkers and monitors), an in-process cache (still a read per instance and per cold start,
+plus a second staleness window), and separate `@router.head` routes (the dependency list would be
+duplicated and could drift, letting a `HEAD` skip a check). The contract, including why
+`Content-Length` is omitted, is in `api-contract.md` → "`HEAD` (BRA-38)".
 
 ## Resilience
 
@@ -632,6 +642,7 @@ before, never more.
 | `GET /api/reviews`, nothing approved                         |               2 |                      3 |                       3 |
 | `GET /api/reviews`, first read after the deploy (migration)  |               — | `n + 4 + ⌈n/128⌉` once |               unchanged |
 | `308` / `422` on a non-canonical or invalid query            |               0 |                      0 |                       0 |
+| `HEAD /api/reviews` / `HEAD /api/stats`, any query, uncached |           2 / 3 |                  2 / 3 |          **0** (BRA-38) |
 | submit: `claim_token` + `acquire_windows` + `create_review`  |           16–19 |              **11–14** |               unchanged |
 | — typical (client's first review of the hour, global exists) | 2 + 12 + 4 = 18 |     2 + 7 + 4 = **13** |                      13 |
 | — refused by the rate limit, after the claim                 |         2 + 2–4 |                  2 + 2 |               unchanged |
@@ -745,8 +756,10 @@ the budget, and it is fixed:
 | everything else    |          0 |                         — |  `no-store`, nothing is cached |
 
 The 3 keys hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What
-this depends on" in "Routing `/api/*` to one app"). They leave out `HEAD`: Vercel does not serve
-`HEAD` from the cache (BRA-38, below), so it is not a cache key but a per-request cost.
+this depends on" in "Routing `/api/*` to one app"). `HEAD` is never served from the cache, so it
+reaches the function on every request, but it costs 0 commands (BRA-38) and adds nothing to these
+figures. Before BRA-38 it ran the read, 2 commands for the list and 3 for the stats, without a cap:
+about 6 `HEAD`s a minute for a month (`6 × 1,440 × 30` ≈ 259K requests, × 2) used up the 500K plan.
 
 **Before BRA-33**, on Services, per region and month, with the path spellings Vercel does not
 normalise (each letter of `reviews` and `stats` plain or `%XX`; their hex codes are digits only, so
@@ -783,22 +796,22 @@ month per region at the maximum size, ≈ 40 GB realistic.
 and `HEAD` on the ASGI scope itself, so no client library normalises the path first. The last
 column is what production showed (BRA-33, `https://brainatlas-ebon.vercel.app`, Vercel Services):
 
-| Variant                            | Example                                                                     | Function answers                       | Cacheable         | Production                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------- | -------------------------------------- | ----------------- | ------------------------------------------------------------------- |
-| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                  | yes: 3            | `HIT` on repeats                                                    |
-| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)            | no                | never reaches the function: the CDN normalises the query first      |
-| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)            | no                | was `200 MISS` per spelling; to be checked after the deploy         |
-| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33) | no                | `422` `no-store` (`__path=x`)                                       |
-| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                         | no                | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
-| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)       | no                | `404` `no-store`                                                    |
-| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                  | no                | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
-| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                  | no                | `404` `no-store`                                                    |
-| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                  | no                | not probed                                                          |
-| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                  | no                | `308` from Vercel to the single-slash URL                           |
-| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                  | no                | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
-| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                  | no                | not probed                                                          |
-| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body                   | —                 | **never cached**: `MISS`, age 0, every time (BRA-38)                |
-| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header      | one entry per URL | not probed                                                          |
+| Variant                            | Example                                                                     | Function answers                                                                                  | Cacheable         | Production                                                           |
+| ---------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------- |
+| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                                                                             | yes: 3            | `HIT` on repeats                                                     |
+| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)                                                                       | no                | never reaches the function: the CDN normalises the query first       |
+| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)                                                                       | no                | was `200 MISS` per spelling; to be checked after the deploy          |
+| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                | `422` `no-store` (`__path=x`)                                        |
+| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                                                                                    | no                | was `200 MISS`; `/api/index?lang=ru` already `404`                   |
+| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)                                                                  | no                | `404` `no-store`                                                     |
+| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                                                                             | no                | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404            |
+| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                                                                             | no                | `404` `no-store`                                                     |
+| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                                                                             | no                | not probed                                                           |
+| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                                                                             | no                | `308` from Vercel to the single-slash URL                            |
+| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                                                                             | no                | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404`  |
+| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                                                                             | no                | not probed                                                           |
+| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | —                 | **never cached**: `MISS`, age 0, every time; 0 commands since BRA-38 |
+| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header                                                                 | one entry per URL | not probed                                                           |
 
 **Verified on Vercel (BRA-33):** the CDN normalises the query before its cache lookup and before
 the function (`?lang=ru&`, `?lang=r%75` and `_%5Fpath` share the entry of the plain spelling) but
@@ -811,11 +824,10 @@ function; `/api/index*` is reachable from outside.
 
 **Known gaps:**
 
-- **`HEAD` is never cached (BRA-38).** Vercel answered every `HEAD` on a canonical URL with
-  `x-vercel-cache: MISS` and age 0, also right after a `HIT` for the `GET`, so each `HEAD` reaches
-  the function and runs the Redis read: 2 commands for the list, 3 for the stats, per request and
-  without a cap. About 6 such requests a minute for a month use up the 500K plan. It is **not in any
-  figure of this guide**, which counts cache revalidations only; BRA-38 owns the fix.
+- **A `HEAD` flood still invokes the function (BRA-45).** `HEAD` costs no Redis command since
+  BRA-38, but Vercel never caches it, so every `HEAD` is a function invocation against the Hobby
+  allowance, without a cap in the repo. BRA-45 owns the mitigation: a Vercel Firewall rate limit on
+  `/api/*`, configured in the dashboard.
 - **Encoded paths depend on the runtime** (see "What this depends on"): if a deploy shows
   `/api/%72eviews?lang=ru` answering `200`, gap 2 of BRA-33 is open again at ≈ 1.75M a month per
   region.
