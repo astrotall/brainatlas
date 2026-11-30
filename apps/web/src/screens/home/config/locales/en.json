@@ -114,7 +114,10 @@
     "loading": "Loading reviews…",
     "empty": "No reviews yet. Yours could be the first.",
     "failed": "Could not load the reviews.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "showMore_one": "Show {{count}} more review",
+    "showMore_other": "Show {{count}} more reviews",
+    "showLess": "Show fewer reviews"
   },
   "team": {
     "title": "Team",

@@ -1,3 +1,5 @@
+import { BRAND_COLOR } from '@/shared/config';
+import type { BrandColor } from '@/shared/config';
 import type ru from './locales/ru.json';
 
 export const LIBRARY_GROUP = {
@@ -10,6 +12,13 @@ export const LIBRARY_GROUP = {
 export type LibraryGroupId = (typeof LIBRARY_GROUP)[keyof typeof LIBRARY_GROUP];
 
 export const LIBRARY_GROUP_IDS: readonly LibraryGroupId[] = Object.values(LIBRARY_GROUP);
+
+export const LIBRARY_GROUP_COLOR: Readonly<Record<LibraryGroupId, BrandColor>> = {
+  [LIBRARY_GROUP.ATLASES]: BRAND_COLOR.BLUE,
+  [LIBRARY_GROUP.ARTICLES]: BRAND_COLOR.VIOLET,
+  [LIBRARY_GROUP.VIDEOS]: BRAND_COLOR.RED,
+  [LIBRARY_GROUP.LIBRARIES]: BRAND_COLOR.GREEN,
+};
 
 export const SOURCE_KIND = {
   DATABASE: 'database',

@@ -22,7 +22,7 @@
     },
     "turnstile": {
       "title": "Cloudflare Turnstile check",
-      "text": "The review form is protected by Cloudflare Turnstile. To tell people from bots, Cloudflare processes technical data from your browser under its own privacy policy. The Turnstile script loads only on the home page, where the form is."
+      "text": "The review form is protected by Cloudflare Turnstile. To tell people from bots, Cloudflare processes technical data from your browser under its own privacy policy. The Turnstile script loads only on the home page, and only once you scroll to the form: if you never reach it, Cloudflare receives nothing."
     },
     "hosting": {
       "title": "Hosting",

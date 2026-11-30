@@ -21,7 +21,7 @@ export const ScrollToTopButton = (): ReactNode => {
       aria-label={t('scrollToTop')}
       title={t('scrollToTop')}
       onClick={scrollToTop}
-      className="fixed right-5 bottom-5 z-50 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border border-line bg-card text-ink hover:bg-accent hover:text-on-accent md:right-8 md:bottom-8"
+      className="fixed right-5 bottom-5 z-50 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border border-muted/60 bg-card text-ink hover:bg-accent hover:text-on-accent md:right-8 md:bottom-8"
     >
       <Icon name={ICON.ARROW_UP} className="h-5 w-5" />
     </button>

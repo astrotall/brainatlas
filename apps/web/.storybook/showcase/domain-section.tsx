@@ -5,7 +5,7 @@ import { TopicList } from '../../src/entities/topic';
 import { SubmitReview } from '../../src/features/submit-review';
 import { ResourceGroup } from '../../src/entities/library';
 import { TeamMemberCard } from '../../src/screens/home';
-import { BRAND_COLORS, TURNSTILE_TEST_SITE_KEY } from '../../src/shared/config';
+import { BRAND_COLOR, BRAND_COLORS, TURNSTILE_TEST_SITE_KEY } from '../../src/shared/config';
 import { ShowcaseItem } from './showcase-item';
 import { ShowcaseSection } from './showcase-section';
 
@@ -60,7 +60,12 @@ export const DomainSection = (): ReactNode => {
           <SubmitReview onSubmit={sendAfterDelay} siteKey={TURNSTILE_TEST_SITE_KEY} />
         </ShowcaseItem>
         <ShowcaseItem name="entities/library · ResourceGroup">
-          <ResourceGroup title="Атласы и базы данных" tag="START HERE" links={LINKS} />
+          <ResourceGroup
+            title="Атласы и базы данных"
+            tag="START HERE"
+            color={BRAND_COLOR.BLUE}
+            links={LINKS}
+          />
         </ShowcaseItem>
         <ShowcaseItem name="screens/home · TeamMemberCard">
           <div className="grid grid-cols-2 gap-6">

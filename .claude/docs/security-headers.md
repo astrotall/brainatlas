@@ -46,7 +46,9 @@ and only on the routes below.
 
 The reviews form on the home page renders the Turnstile widget, the human check in front of every
 write. Its script comes from `https://challenges.cloudflare.com` and the widget runs in an iframe
-from the same origin, so the routes that host the form get that one origin in two directives:
+from the same origin, so the routes that host the form get that one origin in two directives. The
+script is injected only when the form's widget comes within 200px of the screen (`onceVisible` in
+`shared/lib`), so a visitor who never scrolls to the form never contacts Cloudflare:
 
 | Directive    | Sources on the Turnstile routes                            |
 | ------------ | ---------------------------------------------------------- |

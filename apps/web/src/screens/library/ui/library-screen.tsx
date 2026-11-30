@@ -11,6 +11,7 @@ import {
   filterLibrary,
   LIBRARY_GROUP_IDS,
   LIBRARY_GROUPS,
+  LIBRARY_GROUP_COLOR,
   ResourceGroup,
   sourceSearchText,
   useSourceLinks,
@@ -83,6 +84,7 @@ export const LibraryScreen = (): ReactNode => {
                   key={group.id}
                   title={t(`groups.${group.id}.title`)}
                   tag={t(`groups.${group.id}.tag`)}
+                  color={LIBRARY_GROUP_COLOR[group.id]}
                   links={toLinks(group.sources)}
                 />
               ))}
