@@ -83,7 +83,7 @@ relative to `apps/backend/`, and every `make` target runs there. `.claude/…` i
 
 The two apps meet in two places only: the OpenAPI contract (`.claude/backend/openapi.json`, written
 by `make openapi`, read by `pnpm api:generate`) and `apps/web/src/shared/config/api-rewrites.test.ts`,
-which reads `apps/backend` to keep the function file and the `/api` prefix in step.
+which reads `apps/backend` to keep the `/api` prefix in step.
 
 ## Deployment
 
@@ -112,8 +112,8 @@ itself still links to `index.html`. `/robots.txt` and `/sitemap.xml` are generat
 `SITE_URL` in `src/shared/config/site.ts`: the `SITE_URL` variable, else Vercel's
 `VERCEL_PROJECT_PRODUCTION_URL`, else localhost. Every variable the build reads is listed in
 `turbo.json` → `build.env`; Turborepo's strict mode hides any other from the build. Rewrites and redirects are defined once in
-`src/shared/config/routes.ts`, next to the `/api/*` rewrite to the Python function and the
-dev-only proxy to `make run`. Security headers and cache rules
+`src/shared/config/routes.ts`, next to the dev-only proxy of `/api/*` to `make run`. In production Next
+never touches `/api`: Vercel Services sends it to the backend with its original path. Security headers and cache rules
 are set by `headers()` in `next.config.ts`; every new file in `public/` needs a cache policy (see
 the security headers guide).
 

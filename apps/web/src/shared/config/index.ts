@@ -14,13 +14,9 @@ export {
 } from './public-files';
 export type { PublicFile } from './public-files';
 export {
-  API_FORWARDED_PATH_PARAM,
-  API_FUNCTION_PATH,
   API_PATH,
   ATLAS_EMBED_URL,
   API_PREFIX,
-  API_REWRITE_PARAM,
-  API_REWRITES,
   buildRewrites,
   LEGACY_REDIRECTS,
   LEGACY_REWRITES,
