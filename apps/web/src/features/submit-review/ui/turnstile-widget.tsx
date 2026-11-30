@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { onceVisible } from '@/shared/lib';
 import { loadTurnstile } from '../lib/turnstile-script';
 
 const AUTO_THEME = 'auto';
+const LOAD_AHEAD_MARGIN = '200px';
 
 export interface TurnstileWidgetProps {
   siteKey: string;
@@ -34,36 +36,41 @@ export const TurnstileWidget = ({
       onTokenRef.current(null);
     };
 
-    loadTurnstile()
-      .then((api) => {
-        const container = containerRef.current;
-        if (!isActive || container === null) {
-          return;
-        }
-        const widgetId = api.render(container, {
-          sitekey: siteKey,
-          language,
-          theme: AUTO_THEME,
-          callback: (token) => {
-            onTokenRef.current(token);
-          },
-          'expired-callback': forget,
-          'error-callback': forget,
+    const load = (): void => {
+      void loadTurnstile()
+        .then((api) => {
+          const container = containerRef.current;
+          if (!isActive || container === null) {
+            return;
+          }
+          const widgetId = api.render(container, {
+            sitekey: siteKey,
+            language,
+            theme: AUTO_THEME,
+            callback: (token) => {
+              onTokenRef.current(token);
+            },
+            'expired-callback': forget,
+            'error-callback': forget,
+          });
+          if (typeof widgetId === 'string') {
+            remove = () => {
+              api.remove(widgetId);
+            };
+          }
+        })
+        .catch(() => {
+          if (isActive) {
+            setIsFailed(true);
+          }
         });
-        if (typeof widgetId === 'string') {
-          remove = () => {
-            api.remove(widgetId);
-          };
-        }
-      })
-      .catch(() => {
-        if (isActive) {
-          setIsFailed(true);
-        }
-      });
+    };
+    const container = containerRef.current;
+    const stopWaiting = container === null ? null : onceVisible(container, load, LOAD_AHEAD_MARGIN);
 
     return () => {
       isActive = false;
+      stopWaiting?.();
       remove?.();
       forget();
     };
