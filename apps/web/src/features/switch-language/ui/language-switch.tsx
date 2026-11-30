@@ -8,6 +8,7 @@ import { classNames } from '@/shared/lib';
 import { SegmentedControl } from '@/shared/ui';
 import type { SegmentedOption } from '@/shared/ui';
 import { useLanguageStore } from '../model/language-store';
+import { Flag } from './flag';
 
 export const LanguageSwitch = (): ReactNode => {
   const { t } = useTranslation('common');
@@ -16,8 +17,8 @@ export const LanguageSwitch = (): ReactNode => {
   const setLocale = useLanguageStore((state) => state.setLocale);
 
   const options: readonly SegmentedOption<Locale>[] = [
-    { value: LOCALE.RU, label: t('language.ruShort'), ariaLabel: t('language.ru') },
-    { value: LOCALE.EN, label: t('language.enShort'), ariaLabel: t('language.en') },
+    { value: LOCALE.RU, label: <Flag locale={LOCALE.RU} />, ariaLabel: t('language.ru') },
+    { value: LOCALE.EN, label: <Flag locale={LOCALE.EN} />, ariaLabel: t('language.en') },
   ];
 
   return (

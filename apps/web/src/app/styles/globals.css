@@ -55,6 +55,15 @@
   --color-logo-green: #34d399;
   --color-logo-blue: #4c7dff;
   --color-logo-violet: #b56cff;
+  --color-sun: #ffc53d;
+  --color-sun-ray: #ff9f1c;
+  --color-moon: #ffd75e;
+  --color-moon-star: #b56cff;
+  --color-flag-white: #ffffff;
+  --color-flag-blue: #0039a6;
+  --color-flag-red: #d52b1e;
+  --color-flag-navy: #012169;
+  --color-flag-crimson: #c8102e;
   --aspect-atlas: 880 / 632;
 
   --text-giant: 7.5rem;

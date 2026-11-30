@@ -11,6 +11,7 @@ export type ButtonVariant = (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT]
 export const BUTTON_SIZE = {
   MEDIUM: 'medium',
   SMALL: 'small',
+  ICON: 'icon',
 } as const;
 
 export type ButtonSize = (typeof BUTTON_SIZE)[keyof typeof BUTTON_SIZE];
@@ -28,6 +29,7 @@ const VARIANT_CLASS: Readonly<Record<ButtonVariant, string>> = {
 const SIZE_CLASS: Readonly<Record<ButtonSize, string>> = {
   [BUTTON_SIZE.MEDIUM]: 'min-h-13 px-7 text-body',
   [BUTTON_SIZE.SMALL]: 'min-h-11 px-4 text-fine',
+  [BUTTON_SIZE.ICON]: 'h-11 w-11 flex-none',
 };
 
 export interface ButtonStyleOptions {

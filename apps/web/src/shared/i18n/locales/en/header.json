@@ -6,5 +6,9 @@
     "atlas": "3D atlas",
     "library": "Library",
     "reviews": "Reviews"
+  },
+  "menu": {
+    "open": "Open the menu",
+    "close": "Close the menu"
   }
 }

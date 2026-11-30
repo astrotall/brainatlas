@@ -1,0 +1,97 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { I18nextProvider } from 'react-i18next';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LOCALE, SECTION_ID, toSectionAnchor } from '@/shared/config';
+import { i18n } from '@/shared/i18n';
+import { NAV_KEY } from '../config/nav-items';
+import { SiteHeader } from './site-header';
+
+const t = i18n.getFixedT(DEFAULT_LOCALE, 'header');
+
+const renderHeader = (): void => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <SiteHeader isHome activeItem={NAV_KEY.LIBRARY} />
+    </I18nextProvider>,
+  );
+};
+
+const menuButton = (): HTMLElement =>
+  screen.getByRole('button', { name: new RegExp(`${t('menu.open')}|${t('menu.close')}`, 'u') });
+
+const menuPanel = (): HTMLElement => {
+  const menu = document.getElementById(menuButton().getAttribute('aria-controls') ?? '');
+  if (menu === null) {
+    throw new Error('menu is not rendered');
+  }
+  return menu;
+};
+
+const expectClosed = (menu: HTMLElement): void => {
+  expect(menu).toHaveAttribute('aria-hidden', 'true');
+  expect(menu).toHaveAttribute('inert');
+  expect(menuButton()).toHaveAttribute('aria-expanded', 'false');
+};
+
+const openMenu = async (): Promise<HTMLElement> => {
+  await userEvent.click(menuButton());
+  return menuPanel();
+};
+
+describe('SiteHeader menu', () => {
+  it('keeps the phone menu closed until the button is pressed', () => {
+    renderHeader();
+
+    expectClosed(menuPanel());
+    expect(menuButton()).toHaveAccessibleName(t('menu.open'));
+    expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  });
+
+  it('opens with every section, the active one marked, and the switches', async () => {
+    renderHeader();
+    const menu = await openMenu();
+
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'true');
+    expect(menu).toHaveAttribute('aria-hidden', 'false');
+    expect(menu).not.toHaveAttribute('inert');
+    expect(screen.getAllByRole('navigation')).toHaveLength(2);
+    expect(menuButton()).toHaveAccessibleName(t('menu.close'));
+    const links = within(menu).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(
+      Object.values(NAV_KEY).map((key) => t(`nav.${key}`)),
+    );
+    expect(within(menu).getByRole('link', { name: t('nav.library') })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(
+      within(menu).getByRole('group', { name: i18n.t('common:language.label') }),
+    ).toBeVisible();
+    expect(
+      within(menu).getByRole('button', { name: i18n.t('common:theme.toDark') }),
+    ).toBeInTheDocument();
+  });
+
+  it('closes when a section is chosen, so the anchor is not covered', async () => {
+    renderHeader();
+    const menu = await openMenu();
+    const reviews = within(menu).getByRole('link', { name: t('nav.reviews') });
+
+    expect(reviews).toHaveAttribute('href', toSectionAnchor(SECTION_ID.REVIEWS));
+    await userEvent.click(reviews);
+    expectClosed(menu);
+  });
+
+  it('closes on Escape and on a second press of the button', async () => {
+    renderHeader();
+    const menu = await openMenu();
+
+    await userEvent.keyboard('{Escape}');
+    expectClosed(menu);
+
+    await openMenu();
+    await userEvent.click(menuButton());
+    expectClosed(menu);
+  });
+});

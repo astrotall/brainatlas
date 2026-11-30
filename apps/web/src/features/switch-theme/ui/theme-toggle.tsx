@@ -6,6 +6,7 @@ import { THEME } from '@/shared/config';
 import { classNames } from '@/shared/lib';
 import { Button, BUTTON_SIZE, BUTTON_VARIANT } from '@/shared/ui';
 import { useThemeStore } from '../model/theme-store';
+import { ThemeIcon } from './theme-icon';
 
 export const ThemeToggle = (): ReactNode => {
   const { t } = useTranslation('common');
@@ -17,13 +18,13 @@ export const ThemeToggle = (): ReactNode => {
 
   return (
     <Button
-      variant={BUTTON_VARIANT.OUTLINE}
-      size={BUTTON_SIZE.SMALL}
+      variant={BUTTON_VARIANT.GHOST}
+      size={BUTTON_SIZE.ICON}
       aria-label={isDark ? t('theme.toLight') : t('theme.toDark')}
       onClick={toggleTheme}
       className={classNames(!hasHydrated && 'invisible')}
     >
-      {isDark ? t('theme.light') : t('theme.dark')}
+      <ThemeIcon isDark={isDark} />
     </Button>
   );
 };

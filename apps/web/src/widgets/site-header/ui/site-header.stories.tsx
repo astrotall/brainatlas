@@ -14,3 +14,8 @@ type Story = StoryObj<typeof meta>;
 export const Home: Story = { args: { isHome: true } };
 
 export const InnerPage: Story = { args: { isHome: false, activeItem: NAV_KEY.ATLAS } };
+
+export const Phone: Story = {
+  args: { isHome: true },
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+};
