@@ -15,10 +15,10 @@ from neuroctivity.config import Settings
 from neuroctivity.main import create_app
 from neuroctivity.transport.errors import RouteNotImplementedError
 from neuroctivity.transport.middleware import MAX_BODY_BYTES
-from neuroctivity.transport.reviews import ReviewEndpoints
+from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing
 from neuroctivity.transport.visits import VisitEndpoints
 from tests.application.test_visits import DownCounter
-from tests.fakes import CLIENT_ADDRESS, Harness
+from tests.fakes import CLIENT_ADDRESS, CURSORS, Harness
 from tests.transport.openapi import assert_error
 from tests.transport.test_reviews_flow import DownStore
 
@@ -155,7 +155,9 @@ def broken_endpoints(state: str) -> tuple[ReviewEndpoints, VisitEndpoints]:
     if state == "unconfigured":
         return replace(reviews, listing=None), replace(visits, stats=None)
     down = ReadVisitStats(DownCounter(), harness.clock)
-    return replace(reviews, listing=ListReviews(DownStore())), replace(visits, stats=down)
+    return replace(reviews, listing=ReviewListing(ListReviews(DownStore()), CURSORS)), replace(
+        visits, stats=down
+    )
 
 
 @pytest.mark.parametrize("state", ["unconfigured", "store down"])

@@ -21,10 +21,11 @@ from neuroctivity.infrastructure.redis_store import (
 )
 from neuroctivity.infrastructure.upstash import BoundedScriptRunner
 from neuroctivity.main import create_app
-from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
+from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing, vercel_client_address
 from neuroctivity.transport.visits import VisitEndpoints
 from tests.fakes import (
     CLIENT_SECRET,
+    CURSORS,
     GENEROUS,
     VISIT_LIMITS,
     Clock,
@@ -77,7 +78,7 @@ def client_over(
     )
     effects = SubmissionEffects(store=store, notifier=RecordingNotifier(), clock=Clock(), new_id=IdFactory())
     reviews = ReviewEndpoints(
-        listing=ListReviews(store),
+        listing=ReviewListing(ListReviews(store), CURSORS),
         submit=SubmitReview(guards, effects),
         read_client_address=vercel_client_address,
     )

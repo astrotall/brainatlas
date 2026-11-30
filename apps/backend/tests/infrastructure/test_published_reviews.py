@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, other_language
+from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, other_language, to_milliseconds
 from neuroctivity.infrastructure import redis_scripts
 from neuroctivity.infrastructure.redis_scripts import APPROVE_REVIEW, LIST_APPROVED, PUBLISHED_MEMBER, Script
 from neuroctivity.infrastructure.redis_store import (
@@ -20,7 +20,6 @@ from neuroctivity.infrastructure.redis_store import (
     parse_listing,
     parse_published,
     parse_published_member,
-    to_milliseconds,
 )
 from tests.fakes import T0
 from tests.legacy_scripts import LEGACY_APPROVE_REVIEW, LEGACY_LIST_APPROVED
@@ -94,7 +93,7 @@ def legacy_list(runner: FakeRedisRunner, limit: int) -> list[StoredReview]:
 
 
 def listed(runner: FakeRedisRunner, limit: int = 50) -> list[StoredReview]:
-    return list(asyncio.run(store_for(runner).list_approved(limit)))
+    return list(asyncio.run(store_for(runner).list_approved(limit)).reviews)
 
 
 def projection_size(runner: FakeRedisRunner) -> int:
@@ -446,6 +445,7 @@ WRITE_COMMAND = re.compile(r"'(HSET|HDEL|DEL|EXPIRE|ZADD|ZREM|SET|INCR|HINCRBY|P
 WRITING_SCRIPTS = {
     "create_review",
     "list_approved",
+    "list_approved_after",
     "acquire_windows",
     "claim_token",
     "approve_review",

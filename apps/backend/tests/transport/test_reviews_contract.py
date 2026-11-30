@@ -221,7 +221,7 @@ def test_accepts_a_documented_list_query(client: TestClient, query: str) -> None
     response = client.get(f"{URL}?{query}")
 
     assert response.status_code == HTTPStatus.OK, response.text
-    assert response.json() == {"items": []}
+    assert response.json() == {"items": [], "nextCursor": None}
     assert (
         response.headers["cache-control"]
         == "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"

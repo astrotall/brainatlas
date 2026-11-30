@@ -336,7 +336,7 @@ def test_reject_removes_the_review_and_its_text_for_good() -> None:
 
     assert asyncio.run(harness.store.lookup(REVIEW.id)) is ReviewStatus.REJECTED
     assert asyncio.run(harness.store.list_pending(10)).total == 0
-    assert asyncio.run(harness.store.list_approved(10)) == []
+    assert asyncio.run(harness.store.list_approved(10)).reviews == []
     assert harness.chat.notices() == [Notice.REJECTED]
     assert harness.chat.named("show_verdict") == [(CARD, Verdict(REVIEW.id, ReviewStatus.REJECTED))]
 

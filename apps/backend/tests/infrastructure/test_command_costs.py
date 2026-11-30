@@ -12,9 +12,18 @@ from neuroctivity.application.reviews import ListReviews
 from neuroctivity.application.visits import ReadVisitStats
 from neuroctivity.config import Settings
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.review import (
+    REVIEW_PAGE_SIZE,
+    Language,
+    ReviewPosition,
+    ReviewStatus,
+    StoredReview,
+    position_of,
+    to_milliseconds,
+)
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_store import (
+    TIE_ALLOWANCE,
     RedisKeys,
     RedisPromptBook,
     RedisRateLimiter,
@@ -24,9 +33,10 @@ from neuroctivity.infrastructure.redis_store import (
     RedisVisitCounter,
 )
 from neuroctivity.main import create_app
-from neuroctivity.transport.reviews import ReviewEndpoints, vercel_client_address
+from neuroctivity.transport.review_cursor import ReviewCursors
+from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing, vercel_client_address
 from neuroctivity.transport.visits import VisitEndpoints
-from tests.fakes import T0
+from tests.fakes import CURSORS, T0
 from tests.legacy_scripts import (
     LEGACY_ACQUIRE_WINDOWS,
     LEGACY_APPROVE_REVIEW,
@@ -53,6 +63,10 @@ def pending(number: int) -> StoredReview:
 
 def store_for(runner: CountingRedisRunner) -> RedisReviewStore:
     return RedisReviewStore(runner, KEYS, 60)
+
+
+def listing_for(runner: CountingRedisRunner) -> ReviewListing:
+    return ReviewListing(ListReviews(store_for(runner)), CURSORS)
 
 
 def with_approved(runner: CountingRedisRunner, count: int) -> None:
@@ -100,13 +114,13 @@ def test_a_list_revalidation_costs_two_commands_whatever_the_number_of_reviews(
     assert list_cost(runner, limit) == 2
 
 
-def test_a_list_page_costs_two_commands_and_holds_the_fifty_newest() -> None:
+def test_a_list_page_costs_two_commands_and_holds_the_six_newest() -> None:
     runner = CountingRedisRunner()
     with_approved(runner, 300)
 
-    listed = asyncio.run(ListReviews(store_for(runner))(Language.EN))
+    page = asyncio.run(ListReviews(store_for(runner))(Language.EN))
 
-    assert [review.id.int for review in listed] == list(range(300, 250, -1))
+    assert [review.id.int for review in page.reviews] == list(range(300, 294, -1))
     assert runner.take() == [("list_approved", 2)]
 
 
@@ -114,7 +128,7 @@ def test_every_former_limit_costs_no_command_and_each_of_the_two_keys_costs_two(
     runner = CountingRedisRunner()
     with_approved(runner, 60)
     endpoints = ReviewEndpoints(
-        listing=ListReviews(store_for(runner)), submit=None, read_client_address=vercel_client_address
+        listing=listing_for(runner), submit=None, read_client_address=vercel_client_address
     )
     client = TestClient(create_app(Settings(), endpoints), follow_redirects=False)
 
@@ -139,7 +153,7 @@ def test_every_percent_encoded_path_costs_no_command_and_the_three_keys_cost_two
     runner = CountingRedisRunner()
     with_approved(runner, 60)
     reviews = ReviewEndpoints(
-        listing=ListReviews(store_for(runner)), submit=None, read_client_address=vercel_client_address
+        listing=listing_for(runner), submit=None, read_client_address=vercel_client_address
     )
     counter = RedisVisitCounter(runner, KEYS)
     asyncio.run(counter.record(COST_SEQUENCE[0]))
@@ -170,7 +184,7 @@ def test_every_percent_encoded_path_costs_no_command_and_the_three_keys_cost_two
 def cached_endpoints_client(runner: CountingRedisRunner) -> TestClient:
     with_approved(runner, 60)
     reviews = ReviewEndpoints(
-        listing=ListReviews(store_for(runner)), submit=None, read_client_address=vercel_client_address
+        listing=listing_for(runner), submit=None, read_client_address=vercel_client_address
     )
     counter = RedisVisitCounter(runner, KEYS)
     asyncio.run(counter.record(COST_SEQUENCE[0]))
@@ -375,7 +389,7 @@ def test_a_name_costs_no_command_on_submit_approve_list_or_rebuild() -> None:
     assert list_cost(runner) == 2
     runner.redis.delete(KEYS.published())
     assert list_cost(runner) == 3 + 4 + 1
-    assert [review.name for review in asyncio.run(store.list_approved(50))] == [None, NAME, NAME]
+    assert [review.name for review in asyncio.run(store.list_approved(50)).reviews] == [None, NAME, NAME]
 
 
 def test_a_reject_of_a_named_review_costs_eleven() -> None:
@@ -506,3 +520,103 @@ def test_pending_costs_three_plus_one_per_card_and_one_more_per_orphan_removed(
 
     assert page.total == again.total == pending_count - orphans
     assert runner.take() == [("list_pending", cost), ("list_pending", cost - 2 * orphans)]
+
+
+def cursor_cost(runner: CountingRedisRunner, after: ReviewPosition) -> int:
+    asyncio.run(store_for(runner).list_approved(REVIEW_PAGE_SIZE, after))
+    [(name, cost)] = runner.take()
+    assert name == "list_approved_after"
+    return cost
+
+
+def position_of_number(number: int) -> ReviewPosition:
+    return position_of(pending(number))
+
+
+@pytest.mark.parametrize(("approved", "number"), [(7, 2), (13, 8), (13, 2), (300, 295), (300, 7)])
+def test_a_cursor_page_costs_two_commands_like_the_first_page(approved: int, number: int) -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, approved)
+
+    assert cursor_cost(runner, position_of_number(number)) == 2
+    assert list_cost(runner, REVIEW_PAGE_SIZE) == 2
+
+
+def test_a_cursor_page_after_ties_within_the_allowance_still_costs_two() -> None:
+    runner = CountingRedisRunner()
+    store = store_for(runner)
+    for number in range(1, TIE_ALLOWANCE + 10):
+        asyncio.run(store.add_pending(replace(pending(number), created_at=T0)))
+        asyncio.run(store.approve(UUID(int=number), Language.EN, "Good course."))
+    runner.take()
+
+    assert cursor_cost(runner, ReviewPosition(to_milliseconds(T0), UUID(int=TIE_ALLOWANCE + 9))) == 2
+    assert cursor_cost(runner, ReviewPosition(to_milliseconds(T0), UUID(int=10))) == 2
+
+
+def test_more_shown_ties_than_the_allowance_cost_four() -> None:
+    runner = CountingRedisRunner()
+    store = store_for(runner)
+    for number in range(1, TIE_ALLOWANCE + 10):
+        asyncio.run(store.add_pending(replace(pending(number), created_at=T0)))
+        asyncio.run(store.approve(UUID(int=number), Language.EN, "Good course."))
+    runner.take()
+
+    assert cursor_cost(runner, ReviewPosition(to_milliseconds(T0), UUID(int=3))) == 4
+
+
+def test_a_cursor_with_nothing_after_it_costs_two_or_three_when_its_own_review_is_gone() -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, 7)
+
+    assert cursor_cost(runner, position_of_number(1)) == 2
+    assert cursor_cost(runner, ReviewPosition(position_of_number(1).created_ms - 1, UUID(int=1))) == 3
+
+
+@pytest.mark.parametrize(("approved", "rebuild"), [(7, 7 + 5 + 1), (128, 128 + 5 + 1), (129, 129 + 5 + 2)])
+def test_a_cursor_read_after_the_rollback_delete_rebuilds_once_then_costs_two(
+    approved: int, rebuild: int
+) -> None:
+    runner = CountingRedisRunner()
+    with_approved(runner, approved)
+    runner.redis.delete(KEYS.published())
+
+    assert cursor_cost(runner, position_of_number(approved - 5)) == rebuild
+    assert cursor_cost(runner, position_of_number(approved - 5)) == 2
+
+
+def test_a_cursor_read_on_an_empty_store_costs_four() -> None:
+    runner = CountingRedisRunner()
+
+    assert cursor_cost(runner, position_of_number(1)) == 4
+
+
+def pages_client(runner: CountingRedisRunner) -> TestClient:
+    with_approved(runner, 13)
+    endpoints = ReviewEndpoints(
+        listing=listing_for(runner), submit=None, read_client_address=vercel_client_address
+    )
+    return TestClient(create_app(Settings(), endpoints), follow_redirects=False)
+
+
+def test_a_forged_cursor_and_a_head_on_any_page_cost_no_command() -> None:
+    runner = CountingRedisRunner()
+    client = pages_client(runner)
+    valid = CURSORS.encode(position_of_number(8))
+    forged = [
+        *(valid[:index] + ("A" if valid[index] != "A" else "B") + valid[index + 1 :] for index in range(52)),
+        *(ReviewCursors(bytes([value]) * 32).encode(position_of_number(8)) for value in range(128, 228)),
+    ]
+
+    for method in ("GET", "HEAD"):
+        assert {
+            client.request(method, f"/api/reviews?cursor={cursor}&lang=ru").status_code for cursor in forged
+        } == {422}
+    assert {client.head(f"/api/reviews?cursor={valid}&lang={lang}").status_code for lang in ("ru", "en")} == {
+        200
+    }
+    assert client.head(f"/api/reviews?lang=ru&cursor={valid}").status_code == 308
+    assert runner.take() == []
+
+    assert client.get(f"/api/reviews?cursor={valid}&lang=en").status_code == 200
+    assert runner.take() == [("list_approved_after", 2)]

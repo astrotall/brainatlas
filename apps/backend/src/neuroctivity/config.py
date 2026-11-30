@@ -80,6 +80,11 @@ class Settings(BaseSettings):
     client_hash_secret: Annotated[SecretStr | None, Field(min_length=MIN_HASH_SECRET_LENGTH)] = None
     client_ip_source: ClientIpSource = ClientIpSource.VERCEL
 
+    review_cursor_secret: Annotated[SecretStr | None, Field(min_length=MIN_HASH_SECRET_LENGTH)] = None
+    review_cursor_previous_secret: Annotated[SecretStr | None, Field(min_length=MIN_HASH_SECRET_LENGTH)] = (
+        None
+    )
+
     review_limit_per_hour: Annotated[int, Field(ge=1)] = DEFAULT_REVIEWS_PER_HOUR
     review_limit_per_day: Annotated[int, Field(ge=1)] = DEFAULT_REVIEWS_PER_DAY
     review_global_limit_per_day: Annotated[int, Field(ge=1)] = DEFAULT_GLOBAL_REVIEWS_PER_DAY

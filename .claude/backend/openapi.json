@@ -224,17 +224,31 @@
         "additionalProperties": false,
         "properties": {
           "items": {
-            "description": "Approved reviews only, newest first, at most 50",
+            "description": "Approved reviews only, newest first, at most 6",
             "items": {
               "$ref": "#/components/schemas/Review"
             },
-            "maxItems": 50,
+            "maxItems": 6,
             "title": "Items",
             "type": "array"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{52}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cursor of the next page, or null when nothing follows this page",
+            "title": "Nextcursor"
           }
         },
         "required": [
-          "items"
+          "items",
+          "nextCursor"
         ],
         "title": "ReviewList",
         "type": "object"
@@ -312,6 +326,17 @@
       "get": {
         "operationId": "list_reviews",
         "parameters": [
+          {
+            "description": "Opaque, signed by the server: the nextCursor of the previous page, sent back unchanged. Valid in both languages. Absent for the first page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{52}$",
+              "title": "Cursor",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "lang",

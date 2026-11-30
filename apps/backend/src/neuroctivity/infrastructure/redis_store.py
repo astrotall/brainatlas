@@ -7,6 +7,7 @@ from uuid import UUID
 
 from neuroctivity.application.errors import DamagedRecordError, Dependency, DependencyUnavailableError
 from neuroctivity.application.ports import (
+    ApprovedPage,
     MessageRef,
     PendingReviews,
     PromptEntry,
@@ -19,10 +20,13 @@ from neuroctivity.domain.review import (
     MAX_NAME_LENGTH,
     MAX_RATING,
     MAX_TEXT_LENGTH,
+    MILLISECONDS,
     MIN_RATING,
     Language,
+    ReviewPosition,
     ReviewStatus,
     StoredReview,
+    to_milliseconds,
 )
 from neuroctivity.domain.visit import VISIT_WINDOW_SECONDS, next_visit_day
 from neuroctivity.infrastructure.redis_scripts import (
@@ -31,6 +35,7 @@ from neuroctivity.infrastructure.redis_scripts import (
     CLAIM_TOKEN,
     CREATE_REVIEW,
     LIST_APPROVED,
+    LIST_APPROVED_AFTER,
     LIST_PENDING,
     READ_HASH,
     READ_VISIT_STATS,
@@ -40,7 +45,6 @@ from neuroctivity.infrastructure.redis_scripts import (
     Script,
 )
 
-MILLISECONDS = 1000
 VISITOR_UNIT = 2**32
 VISIT_OUTCOMES = {
     1: VisitOutcome.COUNTED,
@@ -60,6 +64,7 @@ MEMBER_LAYOUTS = {len(layout): layout for layout in (MEMBER_FIELDS, LEGACY_MEMBE
 MEMBER_SEPARATOR = b"|"
 LENGTH_SEPARATOR = b":"
 DAMAGED_REVIEW_REASON = "review_record_malformed"
+TIE_ALLOWANCE = 32
 
 logger = logging.getLogger(__name__)
 
@@ -113,10 +118,6 @@ def as_fields(value: object) -> dict[str, str]:
         message = "odd number of hash fields"
         raise MalformedRecordError(message)
     return dict(zip(flat[::2], flat[1::2], strict=True))
-
-
-def to_milliseconds(moment: datetime) -> int:
-    return round(moment.timestamp() * MILLISECONDS)
 
 
 def from_milliseconds(milliseconds: int) -> datetime:
@@ -207,14 +208,54 @@ def parse_published_member(member: object) -> StoredReview:
         raise MalformedRecordError(type(error).__name__) from error
 
 
-def parse_published(answer: object) -> list[StoredReview]:
+def parse_published(members: Sequence[object]) -> list[StoredReview]:
     reviews: list[StoredReview] = []
-    for member in as_list(answer):
+    for member in members:
         try:
             reviews.append(parse_published_member(member))
         except MalformedRecordError as error:
             logger.warning("review_record_skipped", extra={"error": str(error)[:32]})
     return reviews
+
+
+def member_prefix(review_id: UUID) -> str:
+    text = str(review_id)
+    return f"{len(text)}{LENGTH_SEPARATOR.decode()}{text}"
+
+
+def as_score(value: object) -> int:
+    try:
+        score = float(as_text(value))
+    except ValueError as error:
+        raise MalformedRecordError(type(error).__name__) from error
+    if not score.is_integer():
+        raise MalformedRecordError(str(score)[:16])
+    return int(score)
+
+
+def member_position(member: object, score: object) -> ReviewPosition:
+    length, separator, rest = as_bytes(member).partition(LENGTH_SEPARATOR)
+    if not separator or not length.isdigit():
+        message = "member id"
+        raise MalformedRecordError(message)
+    try:
+        return ReviewPosition(as_score(score), UUID(rest[: int(length)].decode()))
+    except ValueError as error:
+        raise MalformedRecordError(type(error).__name__) from error
+
+
+def parse_page(answer: object) -> ApprovedPage:
+    more, *rows = as_list(answer)
+    if len(rows) % 2:
+        message = "odd number of page rows"
+        raise MalformedRecordError(message)
+    reviews = parse_published(rows[::2])
+    if not as_int(more):
+        return ApprovedPage(reviews=reviews, next=None)
+    if not rows:
+        message = "more rows without a page"
+        raise MalformedRecordError(message)
+    return ApprovedPage(reviews=reviews, next=member_position(rows[-2], rows[-1]))
 
 
 class RedisKeys:
@@ -346,12 +387,16 @@ class RedisReviewStore:
         if type(answer) is not int or answer != 1:
             raise DependencyUnavailableError(Dependency.STORE)
 
-    async def list_approved(self, limit: int) -> list[StoredReview]:
+    async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage:
         keys = [self._keys.published(), self._keys.index(ReviewStatus.APPROVED)]
-        args = [str(limit), self._keys.review(), *MEMBER_FIELDS]
-        answer = await self._runner.run(LIST_APPROVED, keys, args)
+        rebuild = [self._keys.review(), *MEMBER_FIELDS]
+        if after is None:
+            answer = await self._runner.run(LIST_APPROVED, keys, [str(limit), *rebuild])
+        else:
+            position = [str(after.created_ms), member_prefix(after.id), str(TIE_ALLOWANCE)]
+            answer = await self._runner.run(LIST_APPROVED_AFTER, keys, [str(limit), *position, *rebuild])
         try:
-            return parse_published(answer)
+            return parse_page(answer)
         except MalformedRecordError as error:
             logger.warning("review_listing_malformed", extra={"error": str(error)[:32]})
             raise DependencyUnavailableError(Dependency.STORE) from error

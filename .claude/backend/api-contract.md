@@ -30,7 +30,7 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 | Method | Path                    | Status                          | Ticket | Success                        | Errors                  |
 | ------ | ----------------------- | ------------------------------- | ------ | ------------------------------ | ----------------------- |
 | `GET`  | `/api/health`           | implemented                     | BRA-1  | `200 {"status": "ok"}`         | 405, 500                |
-| `GET`  | `/api/reviews`          | implemented                     | BRA-6  | `200 ReviewList`               | 308, 422, 503, 500      |
+| `GET`  | `/api/reviews`          | implemented, paged (BRA-46)     | BRA-6  | `200 ReviewList`               | 308, 422, 503, 500      |
 | `POST` | `/api/reviews`          | implemented                     | BRA-6  | `202 {"status": "pending"}`    | 403, 422, 429, 503, 500 |
 | `POST` | `/api/visit`            | implemented                     | BRA-8  | `204`, no body                 | 422, 429, 503, 500      |
 | `GET`  | `/api/stats`            | implemented                     | BRA-8  | `200 {"today": n, "total": n}` | 308, 422, 503, 500      |
@@ -54,21 +54,22 @@ firewall answers `429` itself, before the function: plain text, not the error en
 
 ## Reviews
 
-### `GET /api/reviews?lang=ru|en`
+### `GET /api/reviews?lang=ru|en` and `GET /api/reviews?cursor=<c>&lang=ru|en` (BRA-46)
 
-| Parameter | Required | Values                              |
-| --------- | -------- | ----------------------------------- |
-| `lang`    | yes      | `ru`, `en` — the language to return |
+| Parameter | Required | Values                                                                                |
+| --------- | -------- | ------------------------------------------------------------------------------------- |
+| `cursor`  | no       | the `nextCursor` of the previous page, sent back unchanged; absent for the first page |
+| `lang`    | yes      | `ru`, `en` — the language to return                                                   |
 
-There is no page size parameter (BRA-31): the answer is always the **50** newest approved reviews,
-fewer when fewer are approved (`maxItems: 50` in the schema). A client that shows fewer cuts the
-list itself. That keeps the list at two cache keys, one per language; a `limit` would make each
-value its own CDN entry and its own Redis read.
+The list is paged by a cursor. The first page is the **6** newest approved reviews
+(`maxItems: 6`); `nextCursor` names the page after it, and `null` means nothing follows. The
+client sends `?lang=<l>` for the first page and `?cursor=<nextCursor>&lang=<l>` for each next
+one, **in that order** (alphabetical, see "Canonical query form").
 
-An unknown parameter, `limit` included, is `422 unknown_field`, and any parameter given twice is
-`422 invalid`: a query the contract does not describe cannot be used to bust the cache. A valid
-query written in any but its canonical form is `308` to the canonical URL; see "Canonical query
-form". The client sends exactly `?lang=ru` or `?lang=en`.
+There is still no page size parameter (BRA-31): the size is fixed, so every page has exactly one
+URL and stays one CDN entry. An unknown parameter, `limit` included, is `422 unknown_field`, and
+any parameter given twice is `422 invalid`: a query the contract does not describe cannot be used
+to bust the cache. A valid query in any but its canonical form is `308` to the canonical URL.
 
 ```json
 {
@@ -82,9 +83,54 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
       "createdAt": "2026-11-28T09:15:00Z",
       "name": "Анна"
     }
-  ]
+  ],
+  "nextCursor": "AQGiIW-6IAtvfB5KPU8unIt6bV5POiFmaNB_I2CduDMgTV2P3zv6"
 }
 ```
+
+**Order and stable pages.** Newest first by `createdAt` (milliseconds); reviews with the same
+millisecond are ordered by id, descending (the lowercase UUID text). A page is the 6 reviews
+**strictly after** the position (`createdAt`, id) of the previous page's last review, so:
+
+- a page boundary never skips or repeats a review, ties included;
+- approving a review never moves an existing review: a newly approved review older than a page's
+  cursor appears on that page, one newer than it is not shown to a walk already past it;
+- a walk can never show a review twice, even when the CDN mixes fresh and cached pages, because
+  every page starts strictly after the last position shown;
+- a review is missed by a walk only if it was approved after the cached copy of the page that
+  would hold it was made (at most 30 minutes for the first page and 2 days for the others; see
+  "Headers and caching").
+
+**The cursor** is opaque to the client: 52 characters of unpadded base64url (`[A-Za-z0-9_-]`),
+signed by the server. It holds a version, the last review's `createdAt` in milliseconds and its
+id, and an HMAC-SHA256 tag (truncated to 128 bits) under `REVIEW_CURSOR_SECRET`. It does not hold
+the language, so the same cursor works for `ru` and `en` and both languages share their page
+boundaries. It continues from its position even if the review it names has been removed. The
+client must never build, parse or modify one.
+
+| Request                                                                                                 | Answer                                                                 |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `?lang=ru`, `?lang=en`                                                                                  | `200`, at most 6 items, `nextCursor` a string or `null`                |
+| `?cursor=<c>&lang=<l>`, `c` signed by the server                                                        | `200`, the up to 6 reviews after the position; `[]` and `null` if none |
+| last page, including a full page of 6                                                                   | `nextCursor: null` exactly when no 7th review follows                  |
+| a cursor from the other language                                                                        | `200`, the same reviews in the requested language                      |
+| a cursor signed with `REVIEW_CURSOR_PREVIOUS_SECRET` (during a rotation)                                | `200`; its `nextCursor` is signed with the current secret              |
+| `cursor` empty, bare, not 52 of `[A-Za-z0-9_-]`, tampered, other secret or environment, unknown version | `422`, field `cursor`, reason `invalid`                                |
+| `cursor` given twice (any spelling)                                                                     | `422`, field `cursor`, reason `invalid`                                |
+| `?cursor=<c>` without `lang`                                                                            | `422`, field `lang`, reason `missing`                                  |
+| `Cursor=…`, `limit=…`, `__path=…`, any other name, with or without a cursor                             | `422`, reason `unknown_field`                                          |
+| a valid cursor in another order, with empty segments, an encoded name, value or path                    | `308` to `/api/reviews?cursor=<c>&lang=<l>`                            |
+| an invalid cursor in any spelling                                                                       | `422`, never a `308`: a forged cursor is never echoed in a `Location`  |
+| the list not configured (`REVIEW_CURSOR_SECRET` or storage missing)                                     | `503 service_unavailable`; with a cursor before it is judged           |
+
+The order of the checks: the query's shape (`422`), then, when a cursor is given, the
+configuration (`503`) and its signature (`422`), then the canonical form (`308`), then the
+configuration for a request without a cursor (`503`), then the read. A request without a cursor
+therefore keeps the BRA-26 behaviour: a bad URL is `308` or `422` even when the list is not
+configured.
+
+Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be served for up to
+30 minutes after the deploy; a client treats a missing `nextCursor` as `null`.
 
 - Approved reviews only, newest first. A pending or rejected review is never in the list, in any
   language.
@@ -98,7 +144,6 @@ form". The client sends exactly `?lang=ru` or `?lang=en`.
   additive: a client that does not know the field still parses the item. Since BRA-42 every new
   review has a name, but reviews submitted before BRA-40, or with a blank name before BRA-42, have
   none and stay listed without it, so the field stays optional here while the request requires it.
-- The list is wrapped in `items` so a cursor can be added later without a breaking change.
 - Render `text` and `name` as plain text, never as HTML or Markdown.
 
 ### `POST /api/reviews`
@@ -295,16 +340,16 @@ page itself is unaffected. `Retry-After` is the seconds until the hour ends.
   `308` to `/api/stats`. Missing storage
   configuration or a Redis failure is `503`, never cached (`no-store`).
 
-## Canonical query form (BRA-26)
+## Canonical query form (BRA-26, BRA-46)
 
 The CDN keys the two cached `GET`s on the raw URL, so each spelling of one request would be its
 own cache entry and its own Redis read. Each endpoint therefore answers `200` for exactly **one**
 URL: its path spelled without any percent-encoding (BRA-33) and one query form:
 
-| Endpoint           | Canonical query                                      |
-| ------------------ | ---------------------------------------------------- |
-| `GET /api/reviews` | `lang=ru` or `lang=en`; plain lowercase, no encoding |
-| `GET /api/stats`   | none (no `?`)                                        |
+| Endpoint           | Canonical query                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/reviews` | first page: `lang=ru` or `lang=en`; later pages: `cursor=<c>&lang=<l>` in that order (BRA-46); no encoding |
+| `GET /api/stats`   | none (no `?`)                                                                                              |
 
 The rule: a query that **was answered `200`** before BRA-26 but is not canonical now gets `308`;
 a query that **was `422`** stays `422`. Nothing new is accepted. The one deliberate exception is
@@ -322,6 +367,9 @@ have changed what the request meant, and the `422` costs no Redis call either.
 | unknown parameter, `__path` and `__api_path` included | `x=1`, `__path=reviews`, `__api_path=x`                            | `422` (`unknown_field`)                                              | never dropped silently (BRA-27); ordinary names since BRA-33   |
 | the removed `limit`, any value (BRA-31)               | `limit=5`, `limit=50`, `limit=`                                    | `422` (`unknown_field`)                                              | no longer in the contract                                      |
 | empty or invalid value                                | `lang=`, `lang=de`, `lang`                                         | `422` (`invalid`)                                                    | invalid                                                        |
+| valid cursor, lang first (BRA-46)                     | `lang=ru&cursor=<c>`                                               | `308` → `?cursor=<c>&lang=ru`                                        | same meaning; the canonical order is alphabetical              |
+| valid cursor, encoded letter, name or path (BRA-46)   | `cursor=%41…`, `c%75rsor=<c>`, `/api/%72eviews?cursor=<c>&lang=ru` | `308` → `?cursor=<c>&lang=ru`                                        | decodes to exactly one meaning                                 |
+| invalid cursor in any spelling (BRA-46)               | `lang=ru&cursor=AAAA…`, `cursor=` , `cursor`, `Cursor=<c>`         | `422` (`invalid` / `unknown_field`)                                  | judged before the redirect; a forged value is never echoed     |
 
 - The query is validated first: a percent-encoded path with an invalid query
   (`/api/%72eviews?lang=RU`) is the normal `422`, never a redirect. A valid one gets a **single**
@@ -331,8 +379,12 @@ have changed what the request meant, and the `422` costs no Redis call either.
   route, never from the request), `Cache-Control: no-store`, and is answered **before any Redis
   call**. `HEAD` gets the same. It is `no-store` because the CDN caches `308`, and a cached
   redirect would be a second entry for the same request.
-- The canonical URL uses only `[a-z/]` in its path, `[a-z0-9=&]` in its query and the parameters
-  in alphabetical order, so no layer that encodes or sorts it can turn it into another redirect.
+- The canonical URL uses only `[a-z/]` in its path, `[a-z0-9=&]` in its query apart from the
+  cursor value, and the parameters in alphabetical order (`cursor` before `lang`, BRA-46), so no
+  layer that encodes or sorts it can turn it into another redirect. The cursor value adds
+  `[A-Z_-]`: all RFC 3986 unreserved characters, which no conforming layer percent-encodes, and
+  base64url is case-sensitive, so a layer that changed the case would get a `422`, not a loop.
+  The `Location` of a cursor redirect carries the cursor only after its signature has been checked.
   It never contains a `%`, so the path check can never redirect a canonical URL to itself, whatever
   the runtime puts into `raw_path`.
 - A client should send the canonical form directly; a `308` costs one extra round trip.
@@ -389,12 +441,13 @@ and private-use characters, as Python's `str.isprintable()` defines them. `limit
 
 ## Headers and caching
 
-| Response                     | `Cache-Control`                                                           |
-| ---------------------------- | ------------------------------------------------------------------------- |
-| `GET /api/reviews` `200`     | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800` |
-| `GET /api/stats` `200`       | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400`  |
-| the canonical-query `308`    | `no-store`                                                                |
-| everything else, every error | `no-store`                                                                |
+| Response                                         | `Cache-Control`                                                               |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `GET /api/reviews` `200`, first page (no cursor) | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800`     |
+| `GET /api/reviews` `200`, a page after a cursor  | `public, s-maxage=86400, stale-while-revalidate=86400, stale-if-error=604800` |
+| `GET /api/stats` `200`                           | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400`      |
+| the canonical-query `308`                        | `no-store`                                                                    |
+| everything else, every error                     | `no-store`                                                                    |
 
 These are the headers the function sends. Vercel's CDN consumes the shared-cache directives and
 forwards only `Cache-Control: public` to the browser (observed in production with Vercel Services),
@@ -412,14 +465,14 @@ production now (BRA-45) the two cached reads answer `HEAD` from a separate entry
 with its own `age`), while `HEAD /api/health` stays `MISS`. A `HEAD` that reaches the function on
 `/api/reviews` or `/api/stats` costs **0 Redis commands**, whatever the query:
 
-| Request                                                              | `GET`                                       | `HEAD`                                                                          |
-| -------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
-| canonical (`/api/reviews?lang=ru`, `?lang=en`, `/api/stats`)         | `200`, JSON, cache policy, `Content-Length` | `200`, the same headers **without `Content-Length`**, empty body, no store read |
-| non-canonical query or `%` in the path (`lang=r%75`, `/api/stat%73`) | `308` to the canonical URL, `no-store`      | the same, empty body                                                            |
-| invalid query (`lang=de`, repeated, unknown, any query on stats)     | `422` envelope, `no-store`                  | the same status and headers, empty body                                         |
-| unknown path, trailing slash, wrong method                           | `404` / `405`                               | the same, empty body                                                            |
-| configuration missing                                                | `503`, `no-store`                           | the same, empty body                                                            |
-| Redis down                                                           | `503`, `no-store`                           | **`200`** with the cache policy, empty body                                     |
+| Request                                                                                                   | `GET`                                       | `HEAD`                                                                          |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
+| canonical (`/api/reviews?lang=ru`, `?lang=en`, `?cursor=<c>&lang=<l>` with a signed cursor, `/api/stats`) | `200`, JSON, cache policy, `Content-Length` | `200`, the same headers **without `Content-Length`**, empty body, no store read |
+| non-canonical query or `%` in the path (`lang=r%75`, `/api/stat%73`)                                      | `308` to the canonical URL, `no-store`      | the same, empty body                                                            |
+| invalid query (`lang=de`, repeated, unknown, a forged or malformed cursor, any query on stats)            | `422` envelope, `no-store`                  | the same status and headers, empty body                                         |
+| unknown path, trailing slash, wrong method                                                                | `404` / `405`                               | the same, empty body                                                            |
+| configuration missing                                                                                     | `503`, `no-store`                           | the same, empty body                                                            |
+| Redis down                                                                                                | `503`, `no-store`                           | **`200`** with the cache policy, empty body                                     |
 
 - The query is validated, and a non-canonical URL redirected, exactly as for `GET`: the
   `HEAD` answer is decided only after every check has passed, and only the store read is skipped.
@@ -439,10 +492,20 @@ with its own `age`), while `HEAD /api/health` stays `MISS`. A `HEAD` that reache
 
 The lifetimes (BRA-28) follow from how often the data changes and from the Redis budget:
 
-- **Freshness.** A review approved now is visible to every visitor within **`s-maxage` +
-  `stale-while-revalidate` = 30 minutes** at most, usually within 15 plus the time to the next
-  request. A moderator decides every review by hand, so it already waits much longer than that.
-  The stats are at most 30 minutes old in the same way.
+- **Freshness.** A review approved now that lands on the first page is visible to every visitor
+  within **`s-maxage` + `stale-while-revalidate` = 30 minutes** at most, usually within 15 plus
+  the time to the next request. A moderator decides every review by hand, so it already waits much
+  longer than that. The stats are at most 30 minutes old in the same way.
+- **Pages after a cursor (BRA-46) are cached for a day** (`s-maxage=86400`,
+  `stale-while-revalidate=86400`). A page is cut from an absolute position, so it changes only
+  when a review older than its cursor is approved (moderation late on an old submission) or a
+  review is removed by hand. The trade-off, accepted: **a late-approved review that lands below
+  the first page can take up to 2 days to show up there**, and an **urgent takedown of an approved
+  review needs a manual purge of the CDN cache** (Vercel dashboard → the project's caches; not
+  verified on Hobby), or it stays on its cached page for up to 2 days (7 with `stale-if-error`).
+  Why a day and not 15 minutes: every page of every language is its own cache key, and with 15
+  minutes the worst case at 1,000 approved reviews is about 1.9M Redis commands a month from one
+  region; with a day it is about 40K. The numbers are in `engineering-guide.md` → "Cache keys".
 - **Cost.** Each cache key revalidates at most once per `s-maxage` per CDN region: at most 96 a
   day per language (192 for both) and 96 for the stats, against 1,440 and 288 before. The Redis
   and bandwidth arithmetic is in `engineering-guide.md` → "Command budget".
@@ -456,8 +519,11 @@ The lifetimes (BRA-28) follow from how often the data changes and from the Redis
   account or team, not to one endpoint, so a leaked function environment would hand over the
   account. There is no Python `invalidateByTag`, and it cannot be checked until the monorepo deploy
   is wired.
-- **Cache keys** (BRA-31): two for the list (`?lang=ru`, `?lang=en`) and one for the stats. Every
-  other spelling is `308`, `404` or `422`, all `no-store`. The URL variants, what the function
+- **Cache keys** (BRA-31, BRA-46): two first pages (`?lang=ru`, `?lang=en`), one key per signed
+  cursor and language for the later pages, and one for the stats. Only the server can sign a
+  cursor, and it signs only the positions of approved reviews, so the later pages are bounded by
+  the approved reviews × 2 languages. Every other spelling is `308`, `404` or `422`, all
+  `no-store`. The URL variants, what the function
   answers for each, what production showed and the known gaps are in `engineering-guide.md` → "Cache
   keys". `HEAD` is cached apart from `GET` and costs no Redis command in the function ("`HEAD`
   (BRA-38)").

@@ -449,24 +449,67 @@ would be duplicated and could drift, letting a `HEAD` skip a check). The contrac
 
 Names only; `.env.example` lists them, values live in Vercel.
 
-| Variable                                                                       | Required for         | Notes                                                                                                                |
-| ------------------------------------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                           | reviews, visits      | from the Upstash database page                                                                                       |
-| `REDIS_KEY_PREFIX`                                                             | reviews, visits      | `[a-z0-9][a-z0-9:_-]{0,39}`; e.g. `prod`, `preview`: one free database, separate data                                |
-| `TURNSTILE_SECRET_KEY`                                                         | `POST`               | a Cloudflare test secret is refused when `VERCEL_ENV=production`                                                     |
-| `TURNSTILE_HOSTNAMES`                                                          | optional             | comma list; when set, the token's hostname must be listed. Leave it empty with test keys (they answer `example.com`) |
-| `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on | `false` only for previews on test keys; refused in production                                                        |
-| `CLIENT_HASH_SECRET`                                                           | both `POST`s         | at least 32 characters, random; rotating it resets every rate bucket and recounts today's visitors                   |
-| `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional             | defaults 3, 10, 200; each at least 1                                                                                 |
-| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional             | defaults 900, 120; each 1 to 1,000,000; per address and clock hour                                                   |
-| `STORAGE_BACKEND`                                                              | optional             | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                       |
-| `CLIENT_IP_SOURCE`                                                             | optional             | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                  |
-| `API_DOCS_ENABLED`                                                             | local only           | never set on Vercel                                                                                                  |
-| `LOG_LEVEL`                                                                    | optional             | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"             |
-| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                |
-| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                  |
-| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderator's own user id (private chat with the bot)                                              |
-| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act; today only the moderator's id                                                 |
+| Variable                                                                       | Required for         | Notes                                                                                                                           |
+| ------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                           | reviews, visits      | from the Upstash database page                                                                                                  |
+| `REDIS_KEY_PREFIX`                                                             | reviews, visits      | `[a-z0-9][a-z0-9:_-]{0,39}`; e.g. `prod`, `preview`: one free database, separate data                                           |
+| `TURNSTILE_SECRET_KEY`                                                         | `POST`               | a Cloudflare test secret is refused when `VERCEL_ENV=production`                                                                |
+| `TURNSTILE_HOSTNAMES`                                                          | optional             | comma list; when set, the token's hostname must be listed. Leave it empty with test keys (they answer `example.com`)            |
+| `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on | `false` only for previews on test keys; refused in production                                                                   |
+| `CLIENT_HASH_SECRET`                                                           | both `POST`s         | at least 32 characters, random; rotating it resets every rate bucket and recounts today's visitors                              |
+| `REVIEW_CURSOR_SECRET`                                                         | `GET /api/reviews`   | at least 32 characters, random (`openssl rand -hex 32`); signs the list cursors (BRA-46); must differ from `CLIENT_HASH_SECRET` |
+| `REVIEW_CURSOR_PREVIOUS_SECRET`                                                | optional             | at least 32 characters; set only during a rotation, cursors signed with it are still read (see "Cursor secret")                 |
+| `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional             | defaults 3, 10, 200; each at least 1                                                                                            |
+| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional             | defaults 900, 120; each 1 to 1,000,000; per address and clock hour                                                              |
+| `STORAGE_BACKEND`                                                              | optional             | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                                  |
+| `CLIENT_IP_SOURCE`                                                             | optional             | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                             |
+| `API_DOCS_ENABLED`                                                             | local only           | never set on Vercel                                                                                                             |
+| `LOG_LEVEL`                                                                    | optional             | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"                        |
+| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                           |
+| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                             |
+| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderator's own user id (private chat with the bot)                                                         |
+| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act; today only the moderator's id                                                            |
+
+A missing `REVIEW_CURSOR_SECRET`, or either cursor secret equal to `CLIENT_HASH_SECRET`, disables
+only the list: `GET` and `HEAD /api/reviews` answer `503 service_unavailable` and the variable
+names are logged (`review_configuration_missing`, never the value); `POST /api/reviews` is not
+affected (BRA-46 decision). The equality is checked with `hmac.compare_digest`, so the two
+secrets stay domain-separated even if an operator pastes the same value twice; the cursor MAC also
+prefixes its input with the label `neuroctivity/review-cursor/v1`.
+
+### Cursor secret (BRA-46)
+
+The list cursor (`api-contract.md` → `GET /api/reviews`) is signed with `REVIEW_CURSOR_SECRET`,
+so a client can only send back positions the server issued: a forged or tampered cursor is a
+`422` before any Redis call, and the later pages are bounded by the approved reviews × 2 languages
+(see "Cache keys"). The codec is `transport/review_cursor.py`: version byte, 6 bytes of
+milliseconds, 16 bytes of id, 16 bytes of `HMAC-SHA256(secret, label ‖ payload)`; 39 bytes are
+exactly 52 base64url characters, so every accepted string has one byte form and needs no
+re-encoding check. Tags are compared with `hmac.compare_digest`, against the current secret and
+then the previous one.
+
+- **Where it lives.** Vercel → Project → Settings → Environment Variables, type **Sensitive**,
+  with **different values for Production and Preview** (a preview cursor must not open
+  production pages). Add it **before** the deploy that needs it: without it the list is `503`.
+  Generate it on your own machine and paste it straight into the dashboard (or pipe
+  `openssl rand -hex 32` into `vercel env add REVIEW_CURSOR_SECRET production`); never write it to
+  a file in the repository, never print it in a log or a terminal you share. `make run` generates
+  a random one per run, so local cursors die with the server.
+- **Planned rotation.** Set `REVIEW_CURSOR_PREVIOUS_SECRET` to the old value and
+  `REVIEW_CURSOR_SECRET` to a new one, then redeploy (Vercel reads variables at deploy time).
+  New cursors use the new secret; old ones keep working. Keep the previous secret **at least 7
+  days**: that covers a cached later page (`s-maxage` + `stale-while-revalidate` = 2 days) and
+  `stale-if-error` (7 days) serving responses that carry old cursors. Then remove it and redeploy.
+  While both are set a position can have two cursors, so the later-page cache keys can double.
+- **Emergency rotation** (the secret leaked: anyone could sign positions and grow the cache keys
+  again). Set only a new `REVIEW_CURSOR_SECRET`, no previous one, and redeploy. Every old cursor
+  that is not already cached is a `422` at once; cached pages keep being served until they expire
+  (their content is public anyway), and a cached first page hands out old cursors for up to 30
+  minutes, so infinite scroll fails on its second page until then. Purge the CDN cache by hand if
+  that matters (not verified on Hobby). A browser tab holding an old cursor gets `422` once the
+  previous secret is gone; the client restarts from the first page.
+- **Not verified:** whether a Vercel deployment purges the CDN cache; the runbook assumes it does
+  not.
 
 Missing Telegram variables never block reviews: submissions are accepted and stored, the
 webhook answers `503`, and the names are logged (decision BRA-7). Settings errors never echo the
@@ -578,9 +621,25 @@ character: lengths are bytes, so nothing is escaped.
 The hashes and `reviews:approved` stay the **source of truth** (moderation, rollback, rebuild).
 The projection is derived from them and can be deleted at any time:
 
-- **Read:** `ZREVRANGE` on the projection. Empty → build it from `reviews:approved` and one `HMGET`
-  per review (`ZADD` in batches of 128), then read. With no approved review at all, nothing is
-  built.
+- **Read, first page:** `ZREVRANGE 0 6 WITHSCORES` on the projection (`list_approved`). Empty →
+  build it from `reviews:approved` and one `HMGET` per review (`ZADD` in batches of 128), then
+  read. With no approved review at all, nothing is built. The script returns a flag and at most 6
+  members with their scores; the 7th member only sets the flag (`nextCursor` not `null`) and is
+  never sent over REST.
+- **Read, a page after a cursor (BRA-46):** `list_approved_after` gets the cursor's score and
+  `36:<id>` and runs **one** `ZREVRANGEBYSCORE <score> -inf WITHSCORES LIMIT 0 (7 + 32)`. It skips
+  the leading members with the same score whose id is at or above the cursor's (already shown),
+  comparing bytes with `string.byte`, not Lua's `<`, which uses `strcoll` and so the locale. Ties
+  are ordered by member bytes in Redis, and every member starts with `36:<id>`, so (score, id)
+  descending is exactly the set's own order. More than 32 shown ties in one millisecond (not
+  reachable under Turnstile and the daily cap) take the overflow path: count the ties with
+  `ZREVRANGEBYSCORE <score> <score>`, then `LIMIT skip 7`. Nothing at or below the score and no
+  projection (`EXISTS` = 0, after the rollback `DEL`) → rebuild as above, then read again. The
+  ticket's `ZCOUNT` design was dropped: it would cost 3 commands a page, this one costs 2.
+- **The next cursor** is the position (score, id) of the page's 6th member, read from its score
+  and its first field only, so a damaged member at the end of a page is skipped but still moves
+  the walk on; one whose id cannot be read fails the read (`503`). `memory.py` orders by the same
+  (milliseconds, id) and gives the same pages, checked by a seeded random walk on both stores.
 - **Approve** writes the old layout exactly as before (so old code keeps working) **and** the
   projection, then compares `ZCARD` of both sets. Approved reviews are never removed (see the
   state machine), so equal sizes mean equal content; when they differ the projection is deleted
@@ -618,6 +677,11 @@ The projection is derived from them and can be deleted at any time:
   tombstone until the 30-day TTL ends (that version deletes only the fields it knows).
 - **Rolling forward again**: step 4 as before; the rebuild brings the names back.
 
+**BRA-46 (pages) adds nothing to the runbook.** The member format and the keys are unchanged, so
+there is **no storage migration and no `DEL` step**, neither after the deploy nor on a rollback.
+**Rollback** = redeploy the previous version: it reads the same projection, answers a cursor URL
+with `422 unknown_field` and ignores the cursor secrets.
+
 **Follow-ups.** BRA-29 drops the legacy read path once the projection is the only reader, and
 replaces the six `HDEL`s of `reject_review` (five before BRA-40) with one.
 
@@ -628,7 +692,8 @@ revalidation, at 2–3 more commands per approve and a record-format migration l
 (old and new keys side by side, rebuilt from the source of truth, rollback by `DEL`). BRA-28 chose
 the longer cache instead: it cuts the month's bandwidth about 9×, the format change only 2×.
 **Trigger:** build it when the list bandwidth from the formula in "Command budget", for the fixed
-page of 50 at maximum review length, passes **5 GB a month** (half the plan). In one region it cannot:
+page at maximum review length, passes **5 GB a month** (half the plan). Since BRA-46 the page is 6
+members, not 50, so the figures below (written for 50) are about 8× too high for the first pages. In one region it cannot:
 revalidations are capped at the ceiling, which is 3.2 GB. It is passed at about **3× the list's
 reach**: 2–3 CDN regions serving the list around the clock, or 3× today's realistic revalidations
 in total across regions. More traffic in one region alone only moves the realistic figure towards
@@ -665,6 +730,24 @@ before, never more.
 | stats revalidations a day, per region, at most               |             288 |                    288 |                  **96** |
 | list cache keys any client can create (BRA-31 makes it 2)    |             200 |                    200 |                     200 |
 
+**BRA-46 (pages)** keeps every list read at the cost of the first page:
+
+| List read (BRA-46)                                                    |          Commands |
+| --------------------------------------------------------------------- | ----------------: |
+| first page (`list_approved`), n ≥ 1 / nothing approved                | 2 / 3 (unchanged) |
+| a page after a cursor (`list_approved_after`)                         |             **2** |
+| after a cursor, nothing follows, its own review still there           |                 2 |
+| after a cursor, nothing at or below its position                      |    3 (`+ EXISTS`) |
+| more than 32 shown ties in one millisecond (overflow path)            |                 4 |
+| a cursor read after the rollback `DEL`, once                          | `n + 5 + ⌈n/128⌉` |
+| a cursor read on an empty store                                       |                 4 |
+| a forged, tampered or malformed cursor, any spelling, `GET` or `HEAD` |             **0** |
+| `HEAD` on any page                                                    |                 0 |
+
+All asserted in `test_command_costs.py`. The first page (2), a cursor page (2) and the overflow
+path (4) were also measured with `INFO commandstats` on a local Redis 8.12 (BRA-46); nothing was
+measured on Upstash, where the live integration test (`test_upstash_live.py`) runs only on demand.
+
 BRA-40 adds one `HDEL` (the `name`) to `reject_review` and nothing anywhere else: a name costs no
 command on submit, approve, list or rebuild (it rides in the same `HSET` and `HMGET`), asserted in
 `test_command_costs.py`.
@@ -680,7 +763,9 @@ c_pv  = (c_first + (p − 1)·c_repeat) / p                  visit commands per 
 n     = (A / S) · (1 − e^(−λ·S)), at most 1440 / S         revalidations a day of one cache key
 λ     = P · f · share / A                                  requests a minute for that key
 bandwidth a month = 30 · R · Σ n_l · b
-Σ n_l = n_ru + n_en                                       one cache key per language (BRA-31)
+Σ n_l = n_ru + n_en + Σ n_page                           the two first pages (BRA-31), plus every
+                                                          later page requested (BRA-46): at most
+                                                          1 revalidation a day each
 ```
 
 | Symbol       | Meaning                                                      | Value used below              |
@@ -742,14 +827,17 @@ characters (200, BRA-40), and 36 bytes of length prefixes and separators.
 | ------------------------------------------- | -----------: | ---------------: | ---------------------: | --------------------: | ---------------------: |
 | 50 members of the maximum size (fixed page) |       415 KB |           553 KB |                ≈ 17 GB |          **≈ 1.9 GB** |               ≈ 3.2 GB |
 | 50 realistic members (≈ 1 KB each)          |        51 KB |            68 KB |               ≈ 2.1 GB |         **≈ 0.23 GB** |              ≈ 0.39 GB |
+| 6 members of the maximum size (BRA-46 page) |        50 KB |            66 KB |                      — |                     — |              ≈ 0.38 GB |
+| 6 realistic members (BRA-46 page)           |         6 KB |             8 KB |                      — |                     — |              ≈ 0.05 GB |
 
-The bytes per revalidation are what they were; BRA-28 cut how often it happens. Every case is
+The bytes per revalidation are what they were; BRA-28 cut how often it happens, and BRA-46 cut a
+page from 50 members to 6 (the 7th never leaves the script). Every case is
 under the 10 GB at one region. The script source goes with every `EVAL` too: about 1 KB for
 `list_approved` and about 0.8 KB for `record_visit`, which is sent with every visit call (about
 60K a month, ≈ 60 MB). What would cut the bytes themselves is in "Approved-list projection" →
 "Per-language projection".
 
-### Cache keys (BRA-31, BRA-33)
+### Cache keys (BRA-31, BRA-33, BRA-46)
 
 The CDN keys a cached answer on the URL, so every URL that gets a cacheable answer is an entry
 that revalidates on its own: at most once per `s-maxage` (15 minutes), so **96 times a day per
@@ -757,11 +845,36 @@ CDN region**, each time running the endpoint's Redis commands. Any client can re
 once per window in every region it can reach. The number of keys per endpoint is therefore part of
 the budget, and it is fixed:
 
-| Endpoint           | Cache keys | Commands per revalidation | Worst case a month, per region |
-| ------------------ | ---------: | ------------------------: | -----------------------------: |
-| `GET /api/reviews` |          2 |                         2 |     `2 × 96 × 2 × 30` = 11,520 |
-| `GET /api/stats`   |          1 |                         3 |      `1 × 96 × 3 × 30` = 8,640 |
-| everything else    |          0 |                         — |  `no-store`, nothing is cached |
+| Endpoint                                 |        Cache keys | Commands per revalidation |   Worst case a month, per region |
+| ---------------------------------------- | ----------------: | ------------------------: | -------------------------------: |
+| `GET /api/reviews`, first pages          |                 2 |                         2 |       `2 × 96 × 2 × 30` = 11,520 |
+| `GET /api/reviews`, later pages (BRA-46) | `2 × (⌈N/6⌉ − 1)` |                         2 | `keys × 1 × 2 × 30` = 60 per key |
+| `GET /api/stats`                         |                 1 |                         3 |        `1 × 96 × 3 × 30` = 8,640 |
+| everything else                          |                 0 |                         — |    `no-store`, nothing is cached |
+
+**Later pages (BRA-46).** `N` is the number of approved reviews. A later page is keyed by its
+signed cursor and the language, and only the server signs cursors, so a client cannot invent a
+key: a forged one is a `422` with no Redis call. The hot set is the current chain of pages,
+`⌈N/6⌉ − 1` per language. The hard bound is larger: approving an older review shifts every later
+boundary by one, so over time **any** approved review can end a page, and a cursor stays valid
+after its review is removed. The bound is therefore every review ever approved plus one, per
+language (doubled while a previous secret is set during a rotation).
+
+Worst case a month, one region, every page of both languages kept hot, list and stats together
+(today's figure before BRA-46: **20,160**); the rest of the worst-case budget is 370K of the 500K:
+
+|                                N approved | Pages per language |       Same policy as page 1 (900 s) | Later pages 6 h |   **Later pages 1 day (chosen)** |
+| ----------------------------------------: | -----------------: | ----------------------------------: | --------------: | -------------------------------: |
+|                                        50 |                  9 |        112,320 (482K in total, 96%) |          24,000 |                       **21,120** |
+|                                       200 |                 34 |       400,320 (770K, over the plan) |          36,000 |                       **24,120** |
+|                                     1,000 |                167 | **1,932,480** (3.9× the plan alone) |          99,840 |  **40,080** (410K in total, 82%) |
+| bound at 1,000 (every cursor ever issued) |                  — |                               11.5M |            500K | 140,160 (510K in total, 2% over) |
+
+With 15 minutes on every page the list was unaffordable from N ≈ 50; BRA-46 chose a day for the
+later pages (`api-contract.md` → "Headers and caching" has the freshness trade-off). Bandwidth at
+the maximum review size, N = 1,000, everything hot: ≈ 64 GB a month with 15 minutes, ≈ 1 GB with a
+day. A 7-day `s-maxage` would bring the hard bound at N = 1,000 to about 37K; not chosen, because
+a late approval would then take up to two weeks to show.
 
 The 3 keys hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What this
 depends on" in "Routing `/api/*` to one app"). `HEAD` has cache entries of its own (production,
@@ -787,41 +900,44 @@ The last row assumes, as observed, that Vercel keys each parameter order separat
 alone used up the 500K plan from one region.
 
 Before BRA-31, `limit` (1–100) made 200 list keys: `200 × 96 × 2 × 30` = **1,152,000** commands a
-month per region, more than twice the plan. Now the worst case for both cached endpoints is
-**20,160 a month per region**, `× R` for `R` regions. On top of the BRA-28 baseline without the
-cached endpoints (visits 360K at worst plus 10K for submits and moderation, 370K; 290K
-realistically), the 500K plan is exhausted at `(500K − 370K) / 20,160` ≈ **6.4 regions** in the
-worst case and about 10 realistically. An attacker who reaches **about 6 CDN regions** can
-therefore use up the plan. How many regions Vercel's CDN caches in, and whether one client can
+month per region, more than twice the plan. Before BRA-46 the worst case for both cached endpoints
+was **20,160 a month per region**; now it depends on N (table above): 21,120 at N = 50, 24,120 at
+200, 40,080 at 1,000, `× R` for `R` regions. On top of the BRA-28 baseline without the cached
+endpoints (visits 360K at worst plus 10K for submits and moderation, 370K; 290K realistically), the
+500K plan is exhausted at `(500K − 370K) / 21,120` ≈ **6.2 regions** at N = 50 and
+`130K / 40,080` ≈ **3.2 regions** at N = 1,000 in the worst case. An attacker who reaches **about
+3–6 CDN regions** can therefore use up the plan. How many regions Vercel's CDN caches in, and whether one client can
 reach several, is not verified.
 
 **Bandwidth under attack**, list only, per region: `2 × 96 × 30` = 5,760 revalidations a month of
-one fixed page: ≈ **3.2 GB** at the maximum member size (553 KB over REST), ≈ 0.39 GB at realistic
-size. At the maximum size the 10 GB plan is used up at about **3 regions**, before the command
-budget. Before BRA-31 each window returned `Σ 1..100` = 5,050 members per language: ≈ 314 GB a
-month per region at the maximum size, ≈ 40 GB realistic.
+the first pages: ≈ **0.38 GB** at the maximum member size (66 KB over REST since BRA-46; 3.2 GB with
+the former 50-member page), plus 30 a month per later page key (≈ 0.66 GB at N = 1,000). At the
+maximum size the 10 GB plan is therefore used up at about **24 regions** at N = 50 and **9 regions**
+at N = 1,000, after the command budget. Before BRA-31 each window returned `Σ 1..100` = 5,050
+members per language: ≈ 314 GB a month per region at the maximum size, ≈ 40 GB realistic.
 
 **Every way to make a distinct URL.** What the function answers, checked in
 `tests/transport/test_canonical_query.py`; the `404` and raw-path rows are pinned there for `GET`
 and `HEAD` on the ASGI scope itself, so no client library normalises the path first. The last
 column is what production showed (BRA-33, `https://brainatlas-ebon.vercel.app`, Vercel Services):
 
-| Variant                            | Example                                                                     | Function answers                                                                                  | Cacheable             | Production                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
-| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                                                                             | yes: 3                | `HIT` on repeats                                                    |
-| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)                                                                       | no                    | never reaches the function: the CDN normalises the query first      |
-| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)                                                                       | no                    | was `200 MISS` per spelling; to be checked after the deploy         |
-| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                    | `422` `no-store` (`__path=x`)                                       |
-| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                                                                                    | no                    | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
-| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)                                                                  | no                    | `404` `no-store`                                                    |
-| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                                                                             | no                    | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
-| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                                                                             | no                    | `404` `no-store`                                                    |
-| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                                                                             | no                    | not probed                                                          |
-| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                                                                             | no                    | `308` from Vercel to the single-slash URL                           |
-| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                                                                             | no                    | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
-| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                                                                             | no                    | not probed                                                          |
-| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | yes, apart from `GET` | `HIT` / `STALE` on the cached reads (BRA-45); `MISS` in BRA-33      |
-| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header                                                                 | one entry per URL     | not probed                                                          |
+| Variant                            | Example                                                                     | Function answers                                                                                  | Cacheable                               | Production                                                          |
+| ---------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------- |
+| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                                                                             | yes: 3                                  | `HIT` on repeats                                                    |
+| a later page (BRA-46)              | `/api/reviews?cursor=<signed>&lang=ru`                                      | `200`; forged, tampered or malformed cursor `422`; another order or spelling `308`                | yes: one per signed cursor and language | not yet probed (post-deploy checklist)                              |
+| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)                                                                       | no                                      | never reaches the function: the CDN normalises the query first      |
+| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)                                                                       | no                                      | was `200 MISS` per spelling; to be checked after the deploy         |
+| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                                      | `422` `no-store` (`__path=x`)                                       |
+| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                                                                                    | no                                      | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
+| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)                                                                  | no                                      | `404` `no-store`                                                    |
+| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                                                                             | no                                      | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
+| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                                                                             | no                                      | `404` `no-store`                                                    |
+| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                                                                             | no                                      | not probed                                                          |
+| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                                                                             | no                                      | `308` from Vercel to the single-slash URL                           |
+| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                                                                             | no                                      | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
+| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                                                                             | no                                      | not probed                                                          |
+| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | yes, apart from `GET`                   | `HIT` / `STALE` on the cached reads (BRA-45); `MISS` in BRA-33      |
+| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header                                                                 | one entry per URL                       | not probed                                                          |
 
 **Verified on Vercel (BRA-33):** the CDN normalises the query before its cache lookup and before
 the function (`?lang=ru&`, `?lang=r%75` and `_%5Fpath` share the entry of the plain spelling) but
@@ -833,6 +949,17 @@ resolves raw dot segments; Vercel strips `s-maxage`, so a cacheable answer shows
 function; `/api/index*` is reachable from outside.
 
 **Known gaps:**
+
+- **The later-page bound grows with history (BRA-46).** Every cursor ever issued stays valid, so
+  a patient client that walks after many approvals can keep up to N + 1 keys per language hot; at
+  N = 1,000 that is 140K a month per region, 2% over the plan together with the 370K baseline.
+  Rotating `REVIEW_CURSOR_SECRET` without a previous secret resets it.
+- **A leaked `REVIEW_CURSOR_SECRET` reopens the key space**: anyone can sign any position, and the
+  cursor pages are back to one Redis read per invented URL. Rotate it as an emergency (see
+  "Cursor secret").
+- **Late approvals and takedowns (BRA-46).** A review approved late, older than a later page's
+  cursor, is missing from that page for up to 2 days; an approved review removed by hand stays on
+  its cached page for as long unless the CDN cache is purged by hand (not verified on Hobby).
 
 - **Encoded paths depend on the runtime** (see "What this depends on"): if a deploy shows
   `/api/%72eviews?lang=ru` answering `200`, gap 2 of BRA-33 is open again at ≈ 1.75M a month per

@@ -18,6 +18,7 @@ from neuroctivity.domain.review import (
     REVIEW_PAGE_SIZE,
     Language,
     PublishedReview,
+    ReviewPosition,
     ReviewSubmission,
     StoredReview,
     new_pending_review,
@@ -78,11 +79,17 @@ class SubmitReview:
             logger.warning("moderation_notify_failed", extra={"review_id": str(review.id)})
 
 
+@dataclass(frozen=True, slots=True)
+class ReviewPage:
+    reviews: Sequence[PublishedReview]
+    next: ReviewPosition | None
+
+
 class ListReviews:
     def __init__(self, store: ReviewStore) -> None:
         self._store = store
 
-    async def __call__(self, lang: Language) -> Sequence[PublishedReview]:
-        reviews = await self._store.list_approved(REVIEW_PAGE_SIZE)
-        published = (publish(review, lang) for review in reviews)
-        return [review for review in published if review is not None]
+    async def __call__(self, lang: Language, after: ReviewPosition | None = None) -> ReviewPage:
+        page = await self._store.list_approved(REVIEW_PAGE_SIZE, after)
+        published = (publish(review, lang) for review in page.reviews)
+        return ReviewPage(reviews=[review for review in published if review is not None], next=page.next)

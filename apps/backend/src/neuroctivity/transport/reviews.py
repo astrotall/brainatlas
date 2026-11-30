@@ -15,7 +15,7 @@ from pydantic import (
     Field,
     model_validator,
 )
-from pydantic.json_schema import SkipJsonSchema
+from pydantic.json_schema import SkipJsonSchema, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
@@ -30,6 +30,7 @@ from neuroctivity.domain.review import (
     REVIEW_PAGE_SIZE,
     Language,
     PublishedReview,
+    ReviewPosition,
     ReviewStatus,
     ReviewSubmission,
     normalize_author_name,
@@ -42,6 +43,7 @@ from neuroctivity.transport.canonical_query import (
 )
 from neuroctivity.transport.errors import ErrorCode, FieldReason, error_responses
 from neuroctivity.transport.head import answers_head, head_answer
+from neuroctivity.transport.review_cursor import CURSOR_PATTERN, InvalidCursorError, ReviewCursors
 from neuroctivity.transport.strict_json import StrictJsonRoute
 from neuroctivity.transport.tags import Tag
 
@@ -49,7 +51,14 @@ REVIEWS_PATH = "/reviews"
 REVIEW_ENDPOINTS_STATE = "review_endpoints"
 MIN_TOKEN_LENGTH = 1
 MAX_TOKEN_LENGTH = 2048
-LIST_CACHE_CONTROL = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
+FIRST_PAGE_CACHE_CONTROL = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
+LATER_PAGE_CACHE_CONTROL = "public, s-maxage=86400, stale-while-revalidate=86400, stale-if-error=604800"
+CURSOR_FIELD = "cursor"
+CURSOR_DESCRIPTION = (
+    "Opaque, signed by the server: the nextCursor of the previous page, sent back unchanged. "
+    "Valid in both languages. Absent for the first page."
+)
+NEXT_CURSOR_DESCRIPTION = "Cursor of the next page, or null when nothing follows this page"
 VERCEL_FORWARDED_FOR = "x-vercel-forwarded-for"
 TEXT_DESCRIPTION = (
     "Counted in Unicode code points after normalization: trimmed, NFC, control and invisible "
@@ -80,8 +89,14 @@ def peer_client_address(request: Request) -> str | None:
 
 
 @dataclass(frozen=True, slots=True)
+class ReviewListing:
+    read: ListReviews
+    cursors: ReviewCursors
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewEndpoints:
-    listing: ListReviews | None
+    listing: ReviewListing | None
     submit: SubmitReview | None
     read_client_address: ClientAddressReader
 
@@ -129,6 +144,7 @@ AuthorName = Annotated[
     AfterValidator(reject_links),
 ]
 PublishedName = Annotated[str, Field(min_length=1, max_length=MAX_NAME_LENGTH)]
+CursorText = Annotated[str, Field(pattern=CURSOR_PATTERN)]
 
 
 class CreateReviewRequest(BaseModel):
@@ -189,7 +205,7 @@ class Review(BaseModel):
 
 
 class ReviewList(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, serialize_by_alias=True, validate_by_name=True)
 
     items: Annotated[
         list[Review],
@@ -198,12 +214,25 @@ class ReviewList(BaseModel):
             description=f"Approved reviews only, newest first, at most {REVIEW_PAGE_SIZE}",
         ),
     ]
+    next_cursor: Annotated[CursorText | None, Field(alias="nextCursor", description=NEXT_CURSOR_DESCRIPTION)]
 
 
 class ReviewListQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    cursor: Annotated[
+        CursorText | None,
+        WithJsonSchema({"type": "string", "pattern": CURSOR_PATTERN}),
+        Field(description=CURSOR_DESCRIPTION),
+    ] = None
     lang: Language
+
+
+@dataclass(frozen=True, slots=True)
+class ListRequest:
+    listing: ReviewListing
+    lang: Language
+    after: ReviewPosition | None
 
 
 def reject_repeated_query_parameters(request: Request) -> None:
@@ -216,14 +245,8 @@ def reject_repeated_query_parameters(request: Request) -> None:
 
 
 def canonical_list_query(query: ReviewListQuery) -> str:
-    return canonical_query([("lang", query.lang.value)])
-
-
-def canonical_review_list_query(
-    query: Annotated[ReviewListQuery, Query()], request: Request
-) -> ReviewListQuery:
-    require_canonical_url(request, REVIEWS_PATH, canonical_list_query(query))
-    return query
+    cursor = [] if query.cursor is None else [(CURSOR_FIELD, query.cursor)]
+    return canonical_query([*cursor, ("lang", query.lang.value)])
 
 
 def review_endpoints(request: Request) -> ReviewEndpoints:
@@ -237,6 +260,30 @@ def review_endpoints(request: Request) -> ReviewEndpoints:
 Endpoints = Annotated[ReviewEndpoints, Depends(review_endpoints)]
 
 
+def configured(listing: ReviewListing | None) -> ReviewListing:
+    if listing is None:
+        raise DependencyUnavailableError(Dependency.CONFIGURATION)
+    return listing
+
+
+def verified_position(listing: ReviewListing | None, cursor: str | None) -> ReviewPosition | None:
+    if cursor is None:
+        return None
+    try:
+        return configured(listing).cursors.decode(cursor)
+    except InvalidCursorError as error:
+        issue = {"type": FieldReason.INVALID.value, "loc": ("query", CURSOR_FIELD)}
+        raise RequestValidationError([issue]) from error
+
+
+def canonical_review_list_request(
+    query: Annotated[ReviewListQuery, Query()], endpoints: Endpoints, request: Request
+) -> ListRequest:
+    after = verified_position(endpoints.listing, query.cursor)
+    require_canonical_url(request, REVIEWS_PATH, canonical_list_query(query))
+    return ListRequest(listing=configured(endpoints.listing), lang=query.lang, after=after)
+
+
 @router.get(
     REVIEWS_PATH,
     response_model=ReviewList,
@@ -248,18 +295,17 @@ Endpoints = Annotated[ReviewEndpoints, Depends(review_endpoints)]
     },
 )
 async def list_reviews(
-    query: Annotated[ReviewListQuery, Depends(canonical_review_list_query)],
-    endpoints: Endpoints,
+    query: Annotated[ListRequest, Depends(canonical_review_list_request)],
     request: Request,
     response: Response,
 ) -> ReviewList | Response:
-    if endpoints.listing is None:
-        raise DependencyUnavailableError(Dependency.CONFIGURATION)
+    cache_control = FIRST_PAGE_CACHE_CONTROL if query.after is None else LATER_PAGE_CACHE_CONTROL
     if answers_head(request):
-        return head_answer(LIST_CACHE_CONTROL)
-    reviews = await endpoints.listing(query.lang)
-    response.headers["Cache-Control"] = LIST_CACHE_CONTROL
-    return ReviewList(items=[Review.of(review) for review in reviews])
+        return head_answer(cache_control)
+    page = await query.listing.read(query.lang, query.after)
+    response.headers["Cache-Control"] = cache_control
+    next_cursor = None if page.next is None else query.listing.cursors.encode(page.next)
+    return ReviewList(items=[Review.of(review) for review in page.reviews], next_cursor=next_cursor)
 
 
 @router.post(

@@ -2,7 +2,7 @@ import asyncio
 import os
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from upstash_redis.asyncio import Redis
@@ -57,7 +57,7 @@ def test_the_scripts_behave_the_same_on_real_upstash() -> None:
         try:
             store = RedisReviewStore(runner, keys, 60)
             await store.add_pending(review)
-            listed = await store.list_approved(10)
+            listed = list((await store.list_approved(10)).reviews)
             limiter = RedisRateLimiter(runner, keys)
             first = await limiter.acquire("client", windows, review.created_at)
             second = await limiter.acquire("client", windows, review.created_at)
@@ -137,10 +137,10 @@ def test_the_published_projection_builds_reads_and_heals_on_real_upstash() -> No
             for review in reviews:
                 await store.add_pending(review)
                 await store.approve(review.id, Language.EN, f"Translation | {review.rating}:")
-            first = list(await store.list_approved(10))
+            first = list((await store.list_approved(10)).reviews)
             async with Redis(url=URL, token=TOKEN, allow_telemetry=False) as redis:
                 await redis.delete(keys.published())
-            rebuilt = list(await store.list_approved(10))
+            rebuilt = list((await store.list_approved(10)).reviews)
             async with Redis(url=URL, token=TOKEN, allow_telemetry=False) as redis:
                 exists = await redis.exists(keys.published()) == 1
             return first, rebuilt, exists
@@ -161,3 +161,43 @@ def test_the_published_projection_builds_reads_and_heals_on_real_upstash() -> No
     assert first == expected
     assert rebuilt == first
     assert exists
+
+
+def test_a_cursor_walk_over_tied_reviews_returns_each_once_on_real_upstash() -> None:
+    prefix = f"dev:it-{uuid4().hex[:12]}"
+    keys = RedisKeys(prefix)
+    created = datetime.now(UTC).replace(microsecond=0)
+    reviews = [
+        StoredReview(
+            id=uuid4(),
+            rating=5,
+            text="Отличный курс про мозг.",
+            lang=Language.RU,
+            status=ReviewStatus.PENDING,
+            created_at=created + timedelta(seconds=number // 2),
+        )
+        for number in range(5)
+    ]
+
+    async def scenario() -> list[UUID]:
+        evaluate = UpstashEvaluate(URL, TOKEN)
+        try:
+            store = RedisReviewStore(BoundedScriptRunner(evaluate, timeout_seconds=5), keys, 60)
+            for review in reviews:
+                await store.add_pending(review)
+                await store.approve(review.id, Language.EN, "Translation.")
+            walked: list[UUID] = []
+            page = await store.list_approved(2)
+            walked.extend(review.id for review in page.reviews)
+            while page.next is not None:
+                page = await store.list_approved(2, page.next)
+                walked.extend(review.id for review in page.reviews)
+            return walked
+        finally:
+            await evaluate.aclose()
+            await remove_keys(prefix)
+
+    walked = asyncio.run(scenario())
+
+    newest_first = sorted(reviews, key=lambda review: (review.created_at, str(review.id)), reverse=True)
+    assert walked == [review.id for review in newest_first]

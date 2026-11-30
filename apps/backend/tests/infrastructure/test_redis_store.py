@@ -11,7 +11,7 @@ from neuroctivity.application.errors import Dependency, DependencyUnavailableErr
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit, VisitCounts, VisitOutcome
 from neuroctivity.config import MAX_VISIT_LIMIT_PER_HOUR
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
+from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, to_milliseconds
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_scripts import Script
 from neuroctivity.infrastructure.redis_store import (
@@ -25,7 +25,6 @@ from neuroctivity.infrastructure.redis_store import (
     RedisVisitCounter,
     as_text,
     parse_listing,
-    to_milliseconds,
 )
 from tests.fakes import T0
 from tests.legacy_scripts import legacy_window_key, record_legacy_visit
