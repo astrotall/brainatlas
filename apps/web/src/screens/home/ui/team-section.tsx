@@ -3,10 +3,11 @@
 import '../config/home-translations';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SECTION_ID } from '@/shared/config';
+import { SECTION_ID, toPublicPath } from '@/shared/config';
 import { Section, SectionHeading } from '@/shared/ui';
 import { TEAM, TEAM_CONTACT } from '../config/team';
 import type { TeamContact } from '../config/team';
+import { TeamAvatar } from './team-avatar';
 import { TeamMemberCard } from './team-member-card';
 import type { TeamMemberLink } from './team-member-card';
 
@@ -32,6 +33,7 @@ export const TeamSection = (): ReactNode => {
               name={t(`team.members.${member.id}`)}
               role={t('team.role')}
               color={member.color}
+              avatar={<TeamAvatar src={toPublicPath(member.avatar)} />}
               links={member.contacts.map(toLink)}
             />
           </li>

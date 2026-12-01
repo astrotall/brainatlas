@@ -141,7 +141,7 @@ console after editing the list: Chrome warns about names it does not recognise.
 Every new file must be registered in `PUBLIC_FILE` (`public-files.ts`) **and** given a policy in
 `PUBLIC_FILE_CACHE` (`cache-policy.ts`). An unregistered file fails the public-surface test; a
 registered file without a policy fails the typecheck. Unhashed files, such as
-`public/theme-init.js` and `public/locale-init.js`, get the moderate policy and never `immutable`,
+`public/theme-init.js`, `public/locale-init.js` and the `team-avatar-*.json` animations, get the moderate policy and never `immutable`,
 so a change to either reaches every visitor within the hour. Pages do not belong in
 `public/`: a new page is a Next.js route.
 

@@ -50,6 +50,7 @@ Do not revisit these without an explicit instruction from the user.
 | Validation      | Zod at every external boundary: API responses, `localStorage`, URL params                                                       |
 | i18n            | i18next + react-i18next, `ru` + `en`, set up in `src/shared/i18n`                                                               |
 | Tests           | Vitest; Testing Library + jsdom for `*.test.tsx`                                                                                |
+| Animation       | `lottie-web` (light SVG build, no `eval`) for the animated team avatars, imported on demand                                     |
 | Components      | `src/shared/ui`, documented in Storybook (`@storybook/nextjs-vite`, a11y addon)                                                 |
 | Backend         | Python 3.12, FastAPI, pydantic-settings, upstash-redis, httpx, uv (locked), ruff, mypy strict, import-linter, pytest, fakeredis |
 
@@ -98,7 +99,7 @@ is reported as unverified until a preview confirms it.
 
 ## Public surface
 
-`public/` holds the atlas, its preview image, the two licence texts, `theme-init.js` and `locale-init.js`, each
+`public/` holds the atlas, its preview image, the two licence texts, `theme-init.js`, `locale-init.js` and the three animated team avatars (`team-avatar-*.json`, Lottie, played with `lottie-web`'s light SVG build only when the Team section nears the screen), each
 registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`,
 `/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data` and `/privacy` are Next.js pages, in Russian; each has an
 English twin under `/en` (`/en`, `/en/workbook`, …), built statically from the same screens (`app/(ru)/` and `app/en/`, two root

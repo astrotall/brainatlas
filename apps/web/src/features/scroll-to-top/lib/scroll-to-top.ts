@@ -1,4 +1,4 @@
-import { REDUCED_MOTION_QUERY } from '../config/scroll-threshold';
+import { REDUCED_MOTION_QUERY } from '@/shared/config';
 
 const prefersReducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION_QUERY).matches;
