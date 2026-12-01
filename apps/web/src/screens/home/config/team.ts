@@ -39,13 +39,13 @@ export const TEAM: readonly TeamMember[] = [
   {
     id: TEAM_MEMBER.ILYA_KUDRYASHOV,
     color: BRAND_COLOR.RED,
-    avatar: PUBLIC_FILE.TEAM_AVATAR_DISGUISE,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_SUNGLASSES,
     contacts: [email('ilyakudrcorp@gmail.com')],
   },
   {
     id: TEAM_MEMBER.ALEXANDER_ZHAMKOCHYAN,
     color: BRAND_COLOR.AMBER,
-    avatar: PUBLIC_FILE.TEAM_AVATAR_GRIN,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_DISGUISE,
     contacts: [
       email('alexzham13@gmail.com'),
       {
@@ -58,7 +58,7 @@ export const TEAM: readonly TeamMember[] = [
   {
     id: TEAM_MEMBER.MARGARITA_FEDINA,
     color: BRAND_COLOR.GREEN,
-    avatar: PUBLIC_FILE.TEAM_AVATAR_SUNGLASSES,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_GRIN,
     contacts: [email('mafedina17@gmail.com')],
   },
 ];
