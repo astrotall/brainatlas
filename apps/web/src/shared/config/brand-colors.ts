@@ -4,6 +4,8 @@ export const BRAND_COLOR = {
   GREEN: 'green',
   BLUE: 'blue',
   VIOLET: 'violet',
+  TERRACOTTA: 'terracotta',
+  INDIGO: 'indigo',
 } as const;
 
 export type BrandColor = (typeof BRAND_COLOR)[keyof typeof BRAND_COLOR];

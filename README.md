@@ -56,7 +56,7 @@ Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLA
 
 ## What is public
 
-The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`, `/privacy`), each also under `/en`, and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts, `theme-init.js`, which applies the saved theme before the first paint, and `locale-init.js`, which picks the language before the first paint. `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
+The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`, `/privacy`), each also under `/en`, and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts, `theme-init.js`, which applies the saved theme before the first paint, `locale-init.js`, which picks the language before the first paint, and the three animated team avatars (`team-avatar-*.json`, Lottie). `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 

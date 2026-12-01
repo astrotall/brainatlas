@@ -17,7 +17,7 @@
     "note": "Сегодня — уникальные посетители за сутки по UTC, всего — их сумма по дням. Приблизительно, обновляется раз в полчаса. Без cookie и хранения IP."
   },
   "telegram": "Telegram-канал",
-  "madeBy": "Сделано в {{studio}}",
+  "madeBy": "Сделано в <studio>{{studio}}</studio>",
   "links": {
     "freesurfer": "Лицензия FreeSurfer",
     "atlasData": "Лицензии данных атласа",

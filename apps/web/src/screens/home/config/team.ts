@@ -1,5 +1,5 @@
-import { BRAND_COLOR } from '@/shared/config';
-import type { BrandColor } from '@/shared/config';
+import { BRAND_COLOR, PUBLIC_FILE } from '@/shared/config';
+import type { BrandColor, PublicFile } from '@/shared/config';
 
 export const TEAM_MEMBER = {
   ILYA_KUDRYASHOV: 'ilyaKudryashov',
@@ -25,6 +25,7 @@ export interface TeamContact {
 export interface TeamMember {
   id: TeamMemberId;
   color: BrandColor;
+  avatar: PublicFile;
   contacts: readonly TeamContact[];
 }
 
@@ -38,11 +39,13 @@ export const TEAM: readonly TeamMember[] = [
   {
     id: TEAM_MEMBER.ILYA_KUDRYASHOV,
     color: BRAND_COLOR.RED,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_DISGUISE,
     contacts: [email('ilyakudrcorp@gmail.com')],
   },
   {
     id: TEAM_MEMBER.ALEXANDER_ZHAMKOCHYAN,
     color: BRAND_COLOR.AMBER,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_GRIN,
     contacts: [
       email('alexzham13@gmail.com'),
       {
@@ -55,6 +58,7 @@ export const TEAM: readonly TeamMember[] = [
   {
     id: TEAM_MEMBER.MARGARITA_FEDINA,
     color: BRAND_COLOR.GREEN,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_SUNGLASSES,
     contacts: [email('mafedina17@gmail.com')],
   },
 ];

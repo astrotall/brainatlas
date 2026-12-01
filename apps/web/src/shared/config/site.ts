@@ -32,6 +32,7 @@ export const SITEMAP_PATH = '/sitemap.xml';
 
 export const SOCIAL_LINK = {
   TELEGRAM: 'https://t.me/weareconnectedd',
+  STUDIO_TELEGRAM: 'https://t.me/cerkoveztech',
 } as const;
 
 export const MADE_BY = 'Cerkovez Tech';

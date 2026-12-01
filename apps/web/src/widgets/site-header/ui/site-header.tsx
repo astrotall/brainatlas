@@ -59,19 +59,19 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
           isHome={isHome}
           activeItem={activeItem}
           className={classNames(
-            'hidden gap-8 md:flex',
+            'hidden gap-8 lg:flex',
             isFloating &&
               'fixed inset-x-0 top-3 mx-auto w-fit animate-float-in rounded-full border border-line bg-page px-7 shadow-lg motion-reduce:animate-none',
           )}
           linkClassName="text-nav"
         />
-        <div className="hidden items-center gap-2 md:flex">
+        <div className="hidden items-center gap-2 lg:flex">
           <LanguageSwitch />
           <ThemeToggle />
         </div>
         <div
           className={classNames(
-            'md:hidden',
+            'lg:hidden',
             isFloating &&
               'fixed top-3 right-5 animate-float-in rounded-full bg-page shadow-lg motion-reduce:animate-none',
           )}
