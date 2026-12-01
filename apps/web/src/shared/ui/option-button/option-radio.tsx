@@ -39,7 +39,7 @@ export const OptionRadio = ({
         checked={isChecked}
         disabled={isDisabled}
         onChange={onSelect}
-        className="h-4.5 w-4.5 flex-none accent-ink"
+        className="h-4.5 w-4.5 flex-none cursor-pointer rounded-full border-2 border-muted bg-card transition-[border] checked:border-5 checked:border-ink disabled:cursor-default"
       />
       <span>{label}</span>
     </span>{' '}
