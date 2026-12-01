@@ -10,6 +10,8 @@ const RING_CLASS: Readonly<Record<BrandColor, string>> = {
   [BRAND_COLOR.GREEN]: 'border-brand-green',
   [BRAND_COLOR.BLUE]: 'border-brand-blue',
   [BRAND_COLOR.VIOLET]: 'border-brand-violet',
+  [BRAND_COLOR.TERRACOTTA]: 'border-brand-terracotta',
+  [BRAND_COLOR.INDIGO]: 'border-brand-indigo',
 };
 
 export interface TeamMemberLink {

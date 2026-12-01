@@ -12,9 +12,11 @@
   --on-accent: #f5f6fb;
   --brand-red: #d6264a;
   --brand-amber: #c98200;
-  --brand-green: #0e9f6e;
+  --brand-green: #0b7f58;
   --brand-blue: #2f5bff;
   --brand-violet: #8b3dff;
+  --brand-terracotta: #b5523b;
+  --brand-indigo: #4f46b8;
 }
 
 .dark {
@@ -30,6 +32,8 @@
   --brand-green: #34d399;
   --brand-blue: #4c7dff;
   --brand-violet: #b56cff;
+  --brand-terracotta: #e8876f;
+  --brand-indigo: #9a92f0;
   color-scheme: dark;
 }
 
@@ -46,6 +50,8 @@
   --color-brand-green: var(--brand-green);
   --color-brand-blue: var(--brand-blue);
   --color-brand-violet: var(--brand-violet);
+  --color-brand-terracotta: var(--brand-terracotta);
+  --color-brand-indigo: var(--brand-indigo);
   --font-sans: var(--font-manrope), system-ui, sans-serif;
 }
 

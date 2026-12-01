@@ -51,6 +51,16 @@ const COLOR_CLASSES: Readonly<Record<BrandColor, ColorClasses>> = {
     dot: 'bg-brand-violet',
     decoration: 'decoration-brand-violet',
   },
+  [BRAND_COLOR.TERRACOTTA]: {
+    text: 'text-brand-terracotta',
+    dot: 'bg-brand-terracotta',
+    decoration: 'decoration-brand-terracotta',
+  },
+  [BRAND_COLOR.INDIGO]: {
+    text: 'text-brand-indigo',
+    dot: 'bg-brand-indigo',
+    decoration: 'decoration-brand-indigo',
+  },
 };
 
 export const ResourceGroup = ({ title, tag, color, links }: ResourceGroupProps): ReactNode => {
