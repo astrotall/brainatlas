@@ -27,7 +27,7 @@ export const MobileMenu = ({
     aria-hidden={!isOpen}
     inert={!isOpen}
     className={classNames(
-      'flex flex-col gap-4 border-line bg-page px-5 pb-5 transition-[opacity,translate,visibility] duration-200 ease-out motion-reduce:transition-none md:hidden',
+      'flex flex-col gap-4 border-line bg-page px-5 pb-5 transition-[opacity,translate,visibility] duration-200 ease-out motion-reduce:transition-none lg:hidden',
       isFloating
         ? 'fixed inset-x-3 top-17 rounded-panel border pt-1 shadow-lg'
         : 'absolute inset-x-0 top-full border-b',
