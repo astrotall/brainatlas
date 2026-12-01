@@ -8,6 +8,6 @@ export interface StatProps {
 export const Stat = ({ value, label }: StatProps): ReactNode => (
   <div className="flex flex-col gap-0.5">
     <span className="text-stat-sm font-extrabold tracking-title md:text-stat">{value}</span>
-    <span className="text-small text-muted">{label}</span>
+    <span className="text-small whitespace-pre-line text-muted">{label}</span>
   </div>
 );

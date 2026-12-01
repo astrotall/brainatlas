@@ -32,7 +32,7 @@ export const AtlasSection = (): ReactNode => {
     <Section id={SECTION_ID.ATLAS}>
       <div className="flex flex-wrap items-end justify-between gap-x-16 gap-y-8">
         <SectionHeading title={t('atlas.title')} intro={t('atlas.intro')} />
-        <div className="flex flex-wrap gap-x-10 gap-y-6">
+        <div className="flex flex-wrap gap-x-6 gap-y-4 sm:gap-x-10">
           {ATLAS_STATS.map((stat) => (
             <Stat key={stat.id} value={stat.value} label={t(`atlas.stats.${stat.id}`)} />
           ))}

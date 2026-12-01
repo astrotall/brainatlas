@@ -80,7 +80,7 @@
     "intro": "Rotate the model, pick structures and see how areas combine into pathways and functional systems.",
     "stats": {
       "structures": "structures",
-      "processes": "animated processes",
+      "processes": "animated\nprocesses",
       "neurotransmitters": "neurotransmitters"
     },
     "steps": {
