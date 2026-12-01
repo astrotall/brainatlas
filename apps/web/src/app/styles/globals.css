@@ -130,6 +130,10 @@
 }
 
 @layer base {
+  :where(button, input, select, textarea) {
+    appearance: none;
+  }
+
   html {
     background-color: var(--color-page);
     color: var(--color-ink);
