@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { useVisitStats } from '@/entities/visit';
 import {
   localePath,
@@ -60,7 +60,18 @@ export const SiteFooter = ({ isHome = false }: SiteFooterProps): ReactNode => {
             {t('telegram')}
           </TextLink>
         </div>
-        <p className="m-0 text-fine text-muted">{t('madeBy', { studio: MADE_BY })}</p>
+        <p className="m-0 text-fine text-muted">
+          <Trans
+            t={t}
+            i18nKey="madeBy"
+            values={{ studio: MADE_BY }}
+            components={{
+              studio: (
+                <TextLink href={SOCIAL_LINK.STUDIO_TELEGRAM} isExternal className="text-fine" />
+              ),
+            }}
+          />
+        </p>
       </div>
       <section
         aria-label={t('visits.label')}

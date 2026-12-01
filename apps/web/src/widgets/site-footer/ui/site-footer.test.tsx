@@ -90,7 +90,10 @@ describe('SiteFooter credits', () => {
     const telegram = screen.getByRole('link', { name: new RegExp(t('telegram'), 'u') });
     expect(telegram).toHaveAttribute('href', 'https://t.me/weareconnectedd');
     expect(telegram).toHaveAttribute('target', '_blank');
-    expect(screen.getByText(t('madeBy', { studio: 'Cerkovez Tech' }))).toBeInTheDocument();
+    const studio = screen.getByRole('link', { name: /Cerkovez Tech/u });
+    expect(studio).toHaveAttribute('href', 'https://t.me/cerkoveztech');
+    expect(studio).toHaveAttribute('target', '_blank');
+    expect(studio.closest('p')).toHaveTextContent(/^Сделано в Cerkovez Tech/u);
   });
 });
 

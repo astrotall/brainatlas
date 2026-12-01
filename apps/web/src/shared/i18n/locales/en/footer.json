@@ -17,7 +17,7 @@
     "note": "Today is unique visitors in the current UTC day; total is their sum over all days. Approximate, refreshed every half hour. No cookies, no stored IPs."
   },
   "telegram": "Telegram channel",
-  "madeBy": "Made by {{studio}}",
+  "madeBy": "Made by <studio>{{studio}}</studio>",
   "links": {
     "freesurfer": "FreeSurfer licence",
     "atlasData": "Atlas data licences",
