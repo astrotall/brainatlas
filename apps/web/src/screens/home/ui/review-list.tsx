@@ -8,6 +8,7 @@ import { ReviewCard, useReviews } from '@/entities/review';
 import { toLocale } from '@/shared/config';
 import { Button, BUTTON_VARIANT } from '@/shared/ui';
 import { REVIEW_SKELETONS, REVIEWS_SHOWN } from '../config/home-content';
+import { ReviewSkeleton } from './review-skeleton';
 import { ReviewsToggle } from './reviews-toggle';
 
 const SKELETON_KEYS = Array.from({ length: REVIEW_SKELETONS }, (_, index) => `skeleton-${index}`);
@@ -20,16 +21,12 @@ export const ReviewList = (): ReactNode => {
 
   if (reviews.isPending) {
     return (
-      <div className="flex flex-col gap-6">
-        <p role="status" className="m-0 text-small text-muted">
+      <div className="flex flex-col gap-10">
+        <p role="status" className="sr-only">
           {t('reviews.loading')}
         </p>
         {SKELETON_KEYS.map((key) => (
-          <div
-            key={key}
-            aria-hidden="true"
-            className="h-28 rounded-panel border border-line bg-card"
-          />
+          <ReviewSkeleton key={key} />
         ))}
       </div>
     );
