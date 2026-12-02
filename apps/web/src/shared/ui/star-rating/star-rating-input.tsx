@@ -3,6 +3,8 @@ import { Icon, ICON } from '../icon/icons';
 import { STAR_VALUES } from './star-rating-scale';
 
 export interface StarRatingInputProps {
+  id?: string;
+  describedBy?: string | undefined;
   label: string;
   value: number;
   getStarLabel: (star: number) => string;
@@ -10,12 +12,21 @@ export interface StarRatingInputProps {
 }
 
 export const StarRatingInput = ({
+  id,
+  describedBy,
   label,
   value,
   getStarLabel,
   onChange,
 }: StarRatingInputProps): ReactNode => (
-  <div role="group" aria-label={label} className="flex gap-1">
+  <div
+    id={id}
+    role="group"
+    tabIndex={-1}
+    aria-label={label}
+    aria-describedby={describedBy}
+    className="flex flex-wrap gap-1"
+  >
     {STAR_VALUES.map((star) => (
       <button
         key={star}
