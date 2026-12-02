@@ -1,10 +1,12 @@
-export const HOME_TOPIC_IDS = [
-  'neuron',
-  'synapses',
-  'anatomy',
-  'senses',
-  'memory',
-  'sleep',
+import { WORKBOOK_TOPIC } from '@/shared/config';
+
+export const HOME_TOPICS = [
+  { id: 'neuron', lesson: WORKBOOK_TOPIC.NEURON },
+  { id: 'synapses', lesson: WORKBOOK_TOPIC.SYNAPSE },
+  { id: 'anatomy', lesson: WORKBOOK_TOPIC.BRAIN_STRUCTURE },
+  { id: 'senses', lesson: WORKBOOK_TOPIC.SENSES },
+  { id: 'memory', lesson: WORKBOOK_TOPIC.MEMORY },
+  { id: 'sleep', lesson: WORKBOOK_TOPIC.SLEEP },
 ] as const;
 
 export const NEXT_TOPIC_IDS = [

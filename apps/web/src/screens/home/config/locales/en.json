@@ -17,6 +17,7 @@
   "map": {
     "title": "Build a map of knowledge, from a single cell to the whole brain",
     "intro": "Start with the basics or jump straight to a topic. Each section links structure, function and evidence.",
+    "openLesson": "Open the lesson",
     "disclaimer": "The materials help you review basics related to the Russian EGE in biology, as well as GCSE/IGCSE, IB and AP biology. This is an independent study resource, not an official question bank; check your preparation against the current syllabus and your teacher’s guidance.",
     "topics": {
       "neuron": {

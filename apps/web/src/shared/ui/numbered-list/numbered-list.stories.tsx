@@ -43,6 +43,25 @@ type Story = StoryObj<typeof meta>;
 
 export const Rows: Story = {};
 
+export const Links: Story = {
+  args: {
+    items: [
+      {
+        id: 'neuron',
+        title: 'Нейрон и электрический сигнал',
+        text: 'Части нейрона, потенциал действия, миелин и передача сигнала.',
+        link: { href: '#neuron', label: 'Открыть урок' },
+      },
+      {
+        id: 'synapse',
+        title: 'Синапсы и нейромедиаторы',
+        text: 'Как клетки обмениваются сигналами и меняют силу связей.',
+        link: { href: '#synapse', label: 'Открыть урок' },
+      },
+    ],
+  },
+};
+
 export const Steps: Story = {
   args: {
     layout: NUMBERED_LIST_LAYOUT.STEPS,

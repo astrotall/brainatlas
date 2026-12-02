@@ -38,6 +38,8 @@ export { STORAGE_KEY } from './storage-keys';
 export type { StorageKey } from './storage-keys';
 export { SECTION_ID, toSectionAnchor } from './sections';
 export type { SectionId } from './sections';
+export { toTopicAnchor, WORKBOOK_TOPIC, workbookTopicPath } from './workbook-topics';
+export type { WorkbookTopicId } from './workbook-topics';
 export { DARK_THEME_CLASS, DEFAULT_THEME, THEME, THEMES } from './theme';
 export type { Theme } from './theme';
 export { BRAND_COLOR, BRAND_COLORS } from './brand-colors';

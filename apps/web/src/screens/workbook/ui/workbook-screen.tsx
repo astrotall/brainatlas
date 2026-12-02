@@ -14,6 +14,7 @@ import {
   WORKBOOK_TOPICS,
 } from '@/entities/workbook';
 import { PageHeading, Panel, Section } from '@/shared/ui';
+import { useTopicAddress } from '../model/use-topic-address';
 import { LESSON_TITLE_ID, TopicLesson } from './topic-lesson';
 
 const SINGLE_COLUMN_QUERY = '(max-width: 767px)';
@@ -26,8 +27,8 @@ export const WorkbookScreen = (): ReactNode => {
   const { t } = useTranslation('workbook');
   const hasHydrated = useWorkbookStore((state) => state.hasHydrated);
   const activeTopicId = useWorkbookStore((state) => state.progress.currentTopic);
-  const selectTopic = useWorkbookStore((state) => state.selectTopic);
   const lessonRef = useRef<HTMLDivElement>(null);
+  const openTopic = useTopicAddress(lessonRef);
   const search = useTopicSearch();
   const activeTopic = WORKBOOK_TOPICS.find((topic) => topic.id === activeTopicId);
   const topics = search.shown.map((topic) => ({
@@ -56,7 +57,7 @@ export const WorkbookScreen = (): ReactNode => {
                 selectedId={hasHydrated ? activeTopicId : null}
                 onSelect={(topicId) => {
                   if (isWorkbookTopicId(topicId)) {
-                    selectTopic(topicId);
+                    openTopic(topicId);
                     lessonRef.current?.focus({ preventScroll: true });
                     if (isSingleColumn()) {
                       lessonRef.current?.scrollIntoView({ block: 'start' });
