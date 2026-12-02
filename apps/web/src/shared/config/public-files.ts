@@ -18,6 +18,6 @@ export type PublicFile = (typeof PUBLIC_FILE)[keyof typeof PUBLIC_FILE];
 
 export const PUBLIC_FILES: readonly PublicFile[] = Object.values(PUBLIC_FILE);
 
-export const ATLAS_SHA256 = '5b414cee3180490857669b3f280656a679b02d295f4580a92bc9a02e793c3ce0';
+export const ATLAS_SHA256 = '968705b9b75982b66fd13d3e4b5a77f27a7209a3ca1e3a47529fd00acba1e269';
 
 export const toPublicPath = (file: PublicFile): string => `/${file}`;
