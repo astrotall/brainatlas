@@ -1,3 +1,9 @@
+import { WORKBOOK_TOPIC } from '@/shared/config';
+import type { WorkbookTopicId } from '@/shared/config';
+
+export { WORKBOOK_TOPIC };
+export type { WorkbookTopicId };
+
 export const WORKBOOK_CATEGORY = {
   CELLS: 'cells',
   SYSTEMS: 'systems',
@@ -8,21 +14,6 @@ export const WORKBOOK_CATEGORY = {
 export type WorkbookCategoryId = (typeof WORKBOOK_CATEGORY)[keyof typeof WORKBOOK_CATEGORY];
 
 export const WORKBOOK_CATEGORIES: readonly WorkbookCategoryId[] = Object.values(WORKBOOK_CATEGORY);
-
-export const WORKBOOK_TOPIC = {
-  NEURON: 'neuron',
-  ACTION_POTENTIAL: 'action-potential',
-  SYNAPSE: 'synapse',
-  BRAIN_STRUCTURE: 'brain-structure',
-  SENSES: 'senses',
-  MOVEMENT: 'movement',
-  MEMORY: 'memory',
-  SLEEP: 'sleep',
-  HORMONES: 'hormones',
-  RESEARCH: 'research',
-} as const;
-
-export type WorkbookTopicId = (typeof WORKBOOK_TOPIC)[keyof typeof WORKBOOK_TOPIC];
 
 export const KEY_IDEA = {
   FIRST: 'k1',

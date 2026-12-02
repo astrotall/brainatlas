@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { LOCALES } from '@/shared/config';
+import { i18n } from '@/shared/i18n';
 import { LIBRARY_GROUP, LIBRARY_GROUPS } from '../config/library-sources';
 import { ALL_GROUPS, countSources, featuredLibrary, filterLibrary } from './filter-library';
 import type { LibraryFilter } from './filter-library';
@@ -20,11 +22,26 @@ describe('filterLibrary', () => {
   it.each([
     ['a Russian description word', 'сон', 'tedSleep'],
     ['an English description word', 'sleep', 'tedSleep'],
+    ['another form of a Russian word', 'память', 'memoryEngrams'],
+    ['two words apart', 'TED инсульт', 'tedStroke'],
     ['a kind', 'журнал', 'nature'],
     ['a host name', 'humanconnectome', 'connectome'],
     ['different case and spaces', '  TED ', 'tedStroke'],
   ])('finds a source by %s', (_case, query, id) => {
     expect(ids({ query, group: ALL_GROUPS })).toContain(id);
+  });
+
+  it.each(LOCALES)('finds every example the %s search field suggests', (locale) => {
+    const examples = i18n.getFixedT(locale, 'library')('page.search.placeholder');
+    const words = examples
+      .replace(/^[^:]*:/u, '')
+      .replace('…', '')
+      .split(',');
+
+    expect(words.length).toBeGreaterThan(1);
+    words.forEach((query) => {
+      expect(ids({ query, group: ALL_GROUPS }), query).not.toEqual([]);
+    });
   });
 
   it('limits to one group and drops groups left empty', () => {

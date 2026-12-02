@@ -67,6 +67,7 @@ export const reviewErrorMessage = (
 };
 
 export const REVIEW_FIELD = {
+  RATING: 'rating',
   NAME: 'name',
   TEXT: 'text',
 } as const;
@@ -96,6 +97,9 @@ export const reviewErrorField = (
   const reason = error ?? failure?.kind ?? null;
   if (reason === null) {
     return null;
+  }
+  if (reason === REVIEW_ERROR.RATING_MISSING) {
+    return REVIEW_FIELD.RATING;
   }
   if (NAME_ERRORS.includes(reason)) {
     return REVIEW_FIELD.NAME;

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ReactNode } from 'react';
 import { SiteFooter } from '@/widgets/site-footer';
 import { SiteHeader } from '@/widgets/site-header';
-import { PUBLIC_DIRECTORY } from '@/shared/config';
+import { PUBLIC_DIRECTORY, MAIN_CONTENT_ID } from '@/shared/config';
 import { LICENSE_DOCUMENT, licenseDocument } from '../config/license-documents';
 import type { LicenseDocumentId } from '../config/license-documents';
 import { parseLicenseText } from '../lib/parse-license-text';
@@ -16,7 +16,7 @@ const LicenseDocumentScreen = async ({ id }: { id: LicenseDocumentId }): Promise
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
-      <main className="flex-1">
+      <main id={MAIN_CONTENT_ID} className="flex-1">
         <LicenseDocumentContent document={document} blocks={parseLicenseText(text)} />
       </main>
       <SiteFooter />

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { classNames, formatOrdinal } from '@/shared/lib';
+import { TEXT_LINK_UNDERLINE, TextLink } from '../text-link/text-link';
 
 export const NUMBERED_LIST_LAYOUT = {
   ROWS: 'rows',
@@ -8,10 +9,16 @@ export const NUMBERED_LIST_LAYOUT = {
 
 export type NumberedListLayout = (typeof NUMBERED_LIST_LAYOUT)[keyof typeof NUMBERED_LIST_LAYOUT];
 
+export interface NumberedItemLink {
+  href: string;
+  label: string;
+}
+
 export interface NumberedItem {
   id: string;
   title: string;
   text: string;
+  link?: NumberedItemLink;
 }
 
 export interface NumberedListProps {
@@ -36,7 +43,7 @@ export const NumberedList = ({
         <li
           key={item.id}
           className={classNames(
-            'flex border-t border-line',
+            'relative flex border-t border-line',
             isSteps ? 'flex-col gap-2.5 py-6' : 'gap-5 py-7',
           )}
         >
@@ -56,6 +63,18 @@ export const NumberedList = ({
               {item.title}
             </h3>
             <p className="m-0 text-body text-muted">{item.text}</p>
+            {item.link === undefined ? null : (
+              <TextLink
+                href={item.link.href}
+                underline={TEXT_LINK_UNDERLINE.ALWAYS}
+                className="self-start after:absolute after:inset-0"
+              >
+                <span>
+                  {item.link.label}
+                  <span className="sr-only">: {item.title}</span> <span aria-hidden="true">→</span>
+                </span>
+              </TextLink>
+            )}
           </div>
         </li>
       ))}

@@ -6,7 +6,11 @@ import { TopicNotes } from '@/features/edit-topic-note';
 import { TopicQuiz } from '@/features/take-topic-quiz';
 import { bestScore, KEY_IDEAS, useWorkbookStore } from '@/entities/workbook';
 import type { WorkbookTopic } from '@/entities/workbook';
-import { Icon, ICON, Panel } from '@/shared/ui';
+import { atlasModePath } from '@/shared/config';
+import { BUTTON_VARIANT, ButtonLink, Icon, ICON, Panel } from '@/shared/ui';
+import { TOPIC_ATLAS_MODE } from '../config/topic-atlas';
+
+export const LESSON_TITLE_ID = 'lesson-title';
 
 export interface TopicLessonProps {
   topic: WorkbookTopic;
@@ -15,6 +19,7 @@ export interface TopicLessonProps {
 export const TopicLesson = ({ topic }: TopicLessonProps): ReactNode => {
   const { t } = useTranslation('workbook');
   const best = useWorkbookStore((state) => bestScore(state.progress, topic.id));
+  const atlasMode = TOPIC_ATLAS_MODE[topic.id];
   const key = `topics.${topic.id}` as const;
 
   return (
@@ -24,11 +29,24 @@ export const TopicLesson = ({ topic }: TopicLessonProps): ReactNode => {
           <span className="rounded-full border border-line px-3 py-1 text-fine font-bold">
             {t(`categories.${topic.category}`)}
           </span>
-          <span className="text-small text-muted">{t('lesson.best', { percent: best })}</span>
+          <span className="text-small text-muted">
+            {best === null ? t('lesson.notTaken') : t('lesson.best', { percent: best })}
+          </span>
         </div>
-        <h2 className="m-0 text-title-sm font-extrabold tracking-title">{t(`${key}.title`)}</h2>
+        <h2 id={LESSON_TITLE_ID} className="m-0 text-title-sm font-extrabold tracking-title">
+          {t(`${key}.title`)}
+        </h2>
         <p className="m-0 text-lead-sm text-muted">{t(`${key}.intro`)}</p>
         <p className="m-0 text-body">{t(`${key}.body`)}</p>
+        {atlasMode === undefined ? null : (
+          <ButtonLink
+            href={atlasModePath(atlasMode)}
+            variant={BUTTON_VARIANT.OUTLINE}
+            className="self-start"
+          >
+            {t('lesson.atlas')}
+          </ButtonLink>
+        )}
       </div>
       <div className="flex flex-col gap-3">
         <h3 className="m-0 text-heading font-extrabold tracking-heading">{t('lesson.keyIdeas')}</h3>

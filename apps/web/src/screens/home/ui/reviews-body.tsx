@@ -9,7 +9,7 @@ export const ReviewsBody = (): ReactNode => {
   const postReview = usePostReview();
 
   return (
-    <div className="grid items-start gap-10 md:grid-cols-[minmax(0,1fr)_26rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-10 md:grid-cols-[minmax(0,1fr)_26rem]">
       <ReviewList />
       <SubmitReview onSubmit={postReview} siteKey={TURNSTILE_SITE_KEY} />
     </div>

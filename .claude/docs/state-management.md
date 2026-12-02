@@ -77,6 +77,9 @@ The HTML is generated at build time, so the server cannot know a visitor's theme
   saved English, or who is outside the CIS with nothing saved, from a Russian page to its `/en`
   version before anything paints. Never read `localStorage` during render — the server output and
   the first client render must match.
+- The open workbook topic is also in the address: `#<topic id>`, written with `history.replaceState` and read by `useTopicAddress` (`screens/workbook`) on load and on `hashchange`. A known id wins over the saved `currentTopic`; an unknown one is ignored. The ids live in `WORKBOOK_TOPIC` (`shared/config`), so the home page links to lessons without loading the workbook texts. They are storage keys and public addresses: never rename one.
+- Workbook search only filters the list. It never changes the open lesson, the saved topic or the address.
+- A lesson links to the atlas through `?mode=` (`TOPIC_ATLAS_MODE` in `screens/workbook/config`); a test checks each mode against the atlas file. Topics with no fitting view have no link.
 - Randomised content (quiz order) renders only on the client, behind `useIsClient` from
   `shared/lib`, so the server HTML and the first client render match.
 - Components that depend on persisted client state render a stable placeholder until the store

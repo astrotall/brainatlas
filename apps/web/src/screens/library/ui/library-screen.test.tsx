@@ -49,7 +49,7 @@ describe('LibraryScreen', () => {
       LIBRARY_GROUP.VIDEOS,
     );
 
-    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
     expect(screen.getByRole('heading', { name: t('groups.videos.title') })).toBeInTheDocument();
   });
 

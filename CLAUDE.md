@@ -108,7 +108,7 @@ before it paints (see the i18n guide). Unknown URLs get the global not-found pag
 address for both languages. The retired
 URLs of the old pages (`/index`, `/index.html`, `/workbook.html`, `/kira.html`, and the atlas's old `/mozg-3d-atlas-2` and `/mozg-3d-atlas-2.html`) are permanent
 redirects to the new pages (`LEGACY_REDIRECTS`), so old links and bookmarks keep working; the atlas
-itself still links to `index.html`. `/robots.txt` and `/sitemap.xml` are generated at build time from `src/app/config/seo-routes.ts`
+itself still links to `index.html`. A workbook topic has an address, `/workbook#<topic id>` (`workbookTopicPath`); the home page links its topics there. `/robots.txt` and `/sitemap.xml` are generated at build time from `src/app/config/seo-routes.ts`
 (the sitemap lists the pages in both languages with `hreflang` alternates, and the atlas; the API is disallowed). Absolute URLs come from
 `SITE_URL` in `src/shared/config/site.ts`: the `SITE_URL` variable, else Vercel's
 `VERCEL_PROJECT_PRODUCTION_URL`, else localhost. Every variable the build reads is listed in

@@ -64,8 +64,8 @@ export const parseProgress = (raw: string | null): WorkbookProgress => {
 
 export const serializeProgress = (progress: WorkbookProgress): string => JSON.stringify(progress);
 
-export const bestScore = (progress: WorkbookProgress, topicId: WorkbookTopicId): number =>
-  progress.best[topicId] ?? 0;
+export const bestScore = (progress: WorkbookProgress, topicId: WorkbookTopicId): number | null =>
+  progress.best[topicId] ?? null;
 
 export const topicNote = (progress: WorkbookProgress, topicId: WorkbookTopicId): string =>
   progress.notes[topicId] ?? '';

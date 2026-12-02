@@ -16,6 +16,8 @@ const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=9';
 
 export const ATLAS_EMBED_URL = `${ROUTE.ATLAS}?${ATLAS_EMBED_QUERY}`;
 
+export const atlasModePath = (mode: string): string => `${ROUTE.ATLAS}?mode=${mode}`;
+
 export interface Rewrite {
   readonly source: string;
   readonly destination: string;

@@ -86,7 +86,7 @@ describe('parseProgress', () => {
 
 describe('progress readers', () => {
   it('reads zero and an empty note for a topic with nothing saved', () => {
-    expect(bestScore(EMPTY, WORKBOOK_TOPIC.MEMORY)).toBe(0);
+    expect(bestScore(EMPTY, WORKBOOK_TOPIC.MEMORY)).toBeNull();
     expect(topicNote(EMPTY, WORKBOOK_TOPIC.MEMORY)).toBe('');
   });
 });

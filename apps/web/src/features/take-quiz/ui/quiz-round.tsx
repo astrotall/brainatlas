@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Button, OptionButton, optionStatus, Panel } from '@/shared/ui';
 import type { QuizControls } from '../model/use-quiz';
 import { currentQuestion } from '../model/quiz-state';
+import { useStepFocus } from '../model/use-step-focus';
 import { QuizResult } from './quiz-result';
 
 export interface QuizRoundProps {
@@ -16,13 +17,15 @@ export const QuizRound = ({ quiz }: QuizRoundProps): ReactNode => {
   const { state } = quiz;
   const question = currentQuestion(state);
   const total = state.questions.length;
+  const headingRef = useStepFocus(state.isFinished ? total : state.index);
 
   if (state.isFinished || question === undefined) {
     return (
       <QuizResult
-        title={t('result.title')}
-        score={t('result.score', { score: state.score, total })}
-        retryLabel={t('result.retry')}
+        headingRef={headingRef}
+        score={state.score}
+        total={total}
+        mistakes={state.mistakes}
         onRetry={quiz.restart}
       />
     );
@@ -37,7 +40,11 @@ export const QuizRound = ({ quiz }: QuizRoundProps): ReactNode => {
       <span className="text-small font-bold text-muted">
         {t('progress', { current: state.index + 1, total })}
       </span>
-      <h2 className="m-0 text-heading-md font-extrabold tracking-heading">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="m-0 text-heading-md font-extrabold tracking-heading"
+      >
         {t(`questions.${question.id}.text`)}
       </h2>
       <div className="flex flex-col gap-3">

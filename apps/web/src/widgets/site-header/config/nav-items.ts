@@ -3,6 +3,8 @@ import type { Locale, SectionId } from '@/shared/config';
 
 export const NAV_KEY = {
   COURSE: 'course',
+  WORKBOOK: 'workbook',
+  QUIZ: 'quiz',
   ATLAS: 'atlas',
   LIBRARY: 'library',
   REVIEWS: 'reviews',
@@ -20,6 +22,8 @@ const homeSection = (section: SectionId): string => `${ROUTE.ROOT}${toSectionAnc
 
 const NAV_TARGETS: readonly NavTarget[] = [
   { key: NAV_KEY.COURSE, section: SECTION_ID.COURSE, pageHref: homeSection(SECTION_ID.COURSE) },
+  { key: NAV_KEY.WORKBOOK, pageHref: ROUTE.WORKBOOK },
+  { key: NAV_KEY.QUIZ, pageHref: ROUTE.KIRA },
   { key: NAV_KEY.ATLAS, section: SECTION_ID.ATLAS, pageHref: ROUTE.ATLAS },
   { key: NAV_KEY.LIBRARY, pageHref: ROUTE.LIBRARY },
   { key: NAV_KEY.REVIEWS, section: SECTION_ID.REVIEWS, pageHref: homeSection(SECTION_ID.REVIEWS) },

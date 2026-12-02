@@ -12,7 +12,10 @@ export interface ResourceLink {
   kind?: string;
 }
 
+export type ResourceGroupHeading = 'h2' | 'h3';
+
 export interface ResourceGroupProps {
+  heading?: ResourceGroupHeading;
   title: string;
   tag: string;
   color: BrandColor;
@@ -63,15 +66,23 @@ const COLOR_CLASSES: Readonly<Record<BrandColor, ColorClasses>> = {
   },
 };
 
-export const ResourceGroup = ({ title, tag, color, links }: ResourceGroupProps): ReactNode => {
+export const ResourceGroup = ({
+  heading: Heading = 'h3',
+  title,
+  tag,
+  color,
+  links,
+}: ResourceGroupProps): ReactNode => {
   const colors = COLOR_CLASSES[color];
 
   return (
     <section className="flex min-w-0 flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 border-b border-line pb-3.5">
-        <h3 className={classNames('m-0 text-heading font-extrabold tracking-heading', colors.text)}>
+        <Heading
+          className={classNames('m-0 text-heading font-extrabold tracking-heading', colors.text)}
+        >
           {title}
-        </h3>
+        </Heading>
         <span className={classNames('text-fine font-bold', colors.text)}>{tag}</span>
       </div>
       <ul className="m-0 flex list-none flex-col p-0">

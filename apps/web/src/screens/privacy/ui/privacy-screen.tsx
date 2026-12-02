@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { SiteFooter } from '@/widgets/site-footer';
 import { SiteHeader } from '@/widgets/site-header';
 import { formatDate } from '@/shared/lib';
+import { MAIN_CONTENT_ID } from '@/shared/config';
 import { PageHeading, Section, TextLink } from '@/shared/ui';
 import {
   PRIVACY_SECTIONS,
@@ -20,7 +21,7 @@ export const PrivacyScreen = (): ReactNode => {
     <div className="flex min-h-screen flex-col">
       <title>{t('meta.title')}</title>
       <SiteHeader />
-      <main className="flex-1">
+      <main id={MAIN_CONTENT_ID} className="flex-1">
         <Section>
           <PageHeading eyebrow={t('eyebrow')} title={t('title')} lead={t('lead')} />
           <p className="m-0 text-small text-muted">

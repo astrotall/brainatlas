@@ -17,6 +17,7 @@ import {
   useSourceLinks,
 } from '@/entities/library';
 import type { GroupFilter, LibraryFilter } from '@/entities/library';
+import { MAIN_CONTENT_ID } from '@/shared/config';
 import { PageHeading, Section, SelectField, TextField } from '@/shared/ui';
 
 const SEARCH_ID = 'library-search';
@@ -41,7 +42,7 @@ export const LibraryScreen = (): ReactNode => {
     <div className="flex min-h-screen flex-col">
       <title>{t('page.meta.title')}</title>
       <SiteHeader activeItem={NAV_KEY.LIBRARY} />
-      <main className="flex-1">
+      <main id={MAIN_CONTENT_ID} className="flex-1">
         <Section>
           <PageHeading
             eyebrow={t('page.eyebrow')}
@@ -82,6 +83,7 @@ export const LibraryScreen = (): ReactNode => {
               {groups.map((group) => (
                 <ResourceGroup
                   key={group.id}
+                  heading="h2"
                   title={t(`groups.${group.id}.title`)}
                   tag={t(`groups.${group.id}.tag`)}
                   color={LIBRARY_GROUP_COLOR[group.id]}

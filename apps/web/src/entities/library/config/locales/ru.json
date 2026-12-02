@@ -25,19 +25,19 @@
   "groups": {
     "atlases": {
       "title": "Атласы и базы данных",
-      "tag": "START HERE"
+      "tag": "НАЧНИ ЗДЕСЬ"
     },
     "articles": {
       "title": "Статьи и обзоры",
-      "tag": "ADVANCED"
+      "tag": "УГЛУБЛЁННО"
     },
     "videos": {
       "title": "Видео и лекции",
-      "tag": "WATCH & DISCUSS"
+      "tag": "СМОТРИ И ОБСУЖДАЙ"
     },
     "libraries": {
       "title": "Научные библиотеки",
-      "tag": "LOOK UP"
+      "tag": "НАЙДИ"
     }
   },
   "kinds": {
@@ -55,7 +55,7 @@
   "sources": {
     "allenBrainAtlas": {
       "label": "Allen Human Brain Atlas",
-      "description": "Экспрессия генов, МРТ и инструменты просмотра данных."
+      "description": "Атлас мозга человека: экспрессия генов, МРТ и инструменты просмотра данных."
     },
     "brainAtlases": {
       "label": "Human Brain Project · Brain Atlases",
@@ -75,31 +75,31 @@
     },
     "memoryEngrams": {
       "label": "Memory engrams · PMC10618102",
-      "description": "Обзор механизмов формирования и изменения памяти."
+      "description": "Обзор механизмов формирования и изменения памяти. 2023 год, на английском."
     },
     "pubmedRecord": {
       "label": "PubMed · PMID 26876924",
-      "description": "Библиографическая запись; используйте аннотацию и связанные материалы."
+      "description": "Библиографическая запись; используйте аннотацию и связанные материалы. 2017 год, на английском."
     },
     "memoryNetworks": {
       "label": "Memory across brain networks · PMC12945457",
-      "description": "Перспективы системной консолидации памяти."
+      "description": "Перспективы системной консолидации памяти. 2024 год, на английском."
     },
     "neuroplasticityReview": {
       "label": "Neuroplasticity review · PMC11234674",
-      "description": "Обзор исследований пластичности и опыта."
+      "description": "Обзор исследований пластичности и опыта. 2024 год, на английском."
     },
     "cerebralPlasticity": {
       "label": "Cerebral plasticity · PMC11852462",
-      "description": "Обзор молекулярных аспектов нейропластичности."
+      "description": "Обзор молекулярных аспектов нейропластичности. 2025 год, на английском."
     },
     "synapticPlasticity": {
       "label": "Synaptic plasticity · PMC9700665",
-      "description": "Механизмы и способы изучения синаптической пластичности."
+      "description": "Механизмы и способы изучения синаптической пластичности. 2023 год, на английском."
     },
     "mappingTheBrain": {
       "label": "Mapping the Brain · BrainFacts",
-      "description": "Вводный обзор строения мозга и основных областей."
+      "description": "Вводный обзор строения мозга и основных областей. На английском."
     },
     "youtubeNeuron": {
       "label": "ПостНаука · Устройство и работа мозга",

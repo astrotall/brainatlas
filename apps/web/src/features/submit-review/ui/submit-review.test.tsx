@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -313,5 +313,39 @@ describe('SubmitReview author name', () => {
       'aria-invalid',
       'true',
     );
+  });
+});
+
+describe('SubmitReview focus after a mistake', () => {
+  it('moves the focus to the rating again when the same mistake is sent twice', async () => {
+    renderForm(vi.fn<SubmitReviewHandler>());
+    const rating = screen.getByRole('group', { name: i18n.t('review:form.rating') });
+
+    await send();
+    await waitFor(() => {
+      expect(rating).toHaveFocus();
+    });
+    expect(rating).toHaveAccessibleDescription(i18n.t('review:errors.ratingMissing'));
+    await send();
+
+    await waitFor(() => {
+      expect(rating).toHaveFocus();
+    });
+  });
+
+  it('leaves the focus where the visitor types after correcting a mistake', async () => {
+    renderForm(vi.fn<SubmitReviewHandler>());
+
+    await fill(5, '');
+    await send();
+    const text = screen.getByLabelText(i18n.t('review:form.text'));
+    await waitFor(() => {
+      expect(text).toHaveFocus();
+    });
+    const name = screen.getByLabelText(i18n.t('review:form.name'));
+    await userEvent.type(name, '!');
+
+    expect(name).toHaveFocus();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

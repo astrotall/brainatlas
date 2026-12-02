@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { WorkbookTopicId } from '@/entities/workbook';
@@ -33,7 +34,14 @@ export const TopicQuiz = ({ topicId, random = Math.random }: TopicQuizProps): Re
   const { t } = useTranslation('workbook');
   const quiz = useTopicQuiz(topicId, random);
   const message = useResultMessage(quiz.result);
+  const resultRef = useRef<HTMLParagraphElement>(null);
   const { questions, answers, isChecked } = quiz.state;
+
+  useEffect(() => {
+    if (quiz.result !== null) {
+      resultRef.current?.focus();
+    }
+  }, [quiz.result]);
 
   return (
     <section
@@ -69,7 +77,7 @@ export const TopicQuiz = ({ topicId, random = Math.random }: TopicQuizProps): Re
           {t('topicQuiz.retry')}
         </Button>
       </div>
-      <p aria-live="polite" className="m-0 min-h-6 text-body font-bold">
+      <p ref={resultRef} tabIndex={-1} className="m-0 min-h-6 text-body font-bold">
         {message}
       </p>
     </section>

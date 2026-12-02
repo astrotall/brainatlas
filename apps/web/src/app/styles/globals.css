@@ -7,6 +7,7 @@
   --ink: #0b0d1e;
   --muted: #4a5072;
   --line: #d9dceb;
+  --control: #8188a8;
   --card: #ffffff;
   --accent: #0b0d1e;
   --on-accent: #f5f6fb;
@@ -24,6 +25,7 @@
   --ink: #f1f3ff;
   --muted: #9aa0c0;
   --line: #1e2238;
+  --control: #626890;
   --card: #0e1020;
   --accent: #edefff;
   --on-accent: #07080f;
@@ -42,6 +44,7 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-control: var(--control);
   --color-card: var(--card);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
@@ -146,7 +149,7 @@
     }
   }
 
-  :where(a, button, input, textarea, select):focus-visible {
+  :where(a, button, input, textarea, select, [tabindex]):focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 3px;
   }

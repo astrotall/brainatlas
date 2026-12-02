@@ -54,7 +54,7 @@ describe('TopicQuiz', () => {
       screen.getByText(
         `${t('topicQuiz.scoreUnanswered', { score: 1, total: 3, unanswered: 1 })} ${t('topicQuiz.saved')}`,
       ),
-    ).toBeInTheDocument();
+    ).toHaveFocus();
     expect(
       screen.getByText(t('topicQuiz.correct', { explanation: explanation(TOPIC_QUESTION.FIRST) })),
     ).toBeInTheDocument();
