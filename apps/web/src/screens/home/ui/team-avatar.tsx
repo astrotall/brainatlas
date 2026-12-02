@@ -1,16 +1,16 @@
 'use client';
 
-import type { AnimationItem } from 'lottie-web';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { REDUCED_MOTION_QUERY } from '@/shared/config';
+import { onceVisible } from '@/shared/lib';
+import { createEmojiPlayer } from '../lib/emoji-player';
 
 export interface TeamAvatarProps {
   src: string;
 }
 
-const LOAD_AHEAD_MARGIN = '200px';
-const STILL_FRAME = 0;
+const PREPARE_AHEAD_MARGIN = '150% 0px';
 
 const prefersStill = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION_QUERY).matches;
@@ -23,56 +23,17 @@ export const TeamAvatar = ({ src }: TeamAvatarProps): ReactNode => {
     if (container === null || typeof IntersectionObserver !== 'function') {
       return undefined;
     }
-    let isActive = true;
-    let isLoading = false;
-    let isVisible = false;
-    let animation: AnimationItem | null = null;
-    const isStill = prefersStill();
-
-    const load = async (): Promise<void> => {
-      isLoading = true;
-      const { default: lottie } = await import('lottie-web/build/player/lottie_light');
-      if (!isActive) {
-        return;
-      }
-      animation = lottie.loadAnimation({
-        container,
-        renderer: 'svg',
-        loop: true,
-        autoplay: !isStill && isVisible,
-        path: src,
-      });
-      if (isStill) {
-        animation.addEventListener('DOMLoaded', () => {
-          animation?.goToAndStop(STILL_FRAME, true);
-        });
-      }
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        isVisible = entries.some((entry) => entry.isIntersecting);
-        if (!isLoading && isVisible) {
-          void load();
-          return;
-        }
-        if (animation === null || isStill) {
-          return;
-        }
-        if (isVisible) {
-          animation.play();
-        } else {
-          animation.pause();
-        }
-      },
-      { rootMargin: LOAD_AHEAD_MARGIN },
-    );
+    const player = createEmojiPlayer({ container, src, isStill: prefersStill() });
+    const stopWaiting = onceVisible(container, player.prepare, PREPARE_AHEAD_MARGIN);
+    const observer = new IntersectionObserver((entries) => {
+      player.setVisible(entries.at(-1)?.isIntersecting ?? false);
+    });
     observer.observe(container);
 
     return () => {
-      isActive = false;
+      stopWaiting();
       observer.disconnect();
-      animation?.destroy();
+      player.destroy();
     };
   }, [src]);
 
