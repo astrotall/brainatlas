@@ -1,12 +1,19 @@
-import type { QuizOptionId, QuizQuestion } from '../config/quiz-questions';
+import type { QuizOptionId, QuizQuestion, QuizQuestionId } from '../config/quiz-questions';
 import { shuffle } from '@/shared/lib';
 import type { RandomSource } from '@/shared/lib';
+
+export interface QuizMistake {
+  questionId: QuizQuestionId;
+  selected: QuizOptionId;
+  correct: QuizOptionId;
+}
 
 export interface QuizState {
   questions: readonly QuizQuestion[];
   index: number;
   selected: QuizOptionId | null;
   score: number;
+  mistakes: readonly QuizMistake[];
   isFinished: boolean;
 }
 
@@ -32,6 +39,7 @@ export const createRound = (
   index: 0,
   selected: null,
   score: 0,
+  mistakes: [],
   isFinished: false,
 });
 
@@ -43,11 +51,18 @@ const advance = (state: QuizState): QuizState => {
   if (state.selected === null || question === undefined) {
     return state;
   }
-  const score = state.score + (state.selected === question.correct ? 1 : 0);
+  const { id: questionId, correct } = question;
+  const isCorrect = state.selected === correct;
+  const answered: QuizState = isCorrect
+    ? { ...state, score: state.score + 1 }
+    : {
+        ...state,
+        mistakes: [...state.mistakes, { questionId, selected: state.selected, correct }],
+      };
   const isLast = state.index + 1 >= state.questions.length;
   return isLast
-    ? { ...state, score, isFinished: true }
-    : { ...state, score, index: state.index + 1, selected: null };
+    ? { ...answered, isFinished: true }
+    : { ...answered, index: state.index + 1, selected: null };
 };
 
 export const quizReducer = (state: QuizState, action: QuizAction): QuizState => {

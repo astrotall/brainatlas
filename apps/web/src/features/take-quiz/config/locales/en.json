@@ -16,7 +16,13 @@
   "result": {
     "title": "Round complete!",
     "score": "Correct answers: {{score}} of {{total}}",
-    "retry": "Try again"
+    "retry": "Try again",
+    "openBook": "Open the workbook →",
+    "mistakes": {
+      "title": "Review your mistakes",
+      "selected": "Your answer: {{answer}}",
+      "correct": "Correct answer: {{answer}}"
+    }
   },
   "disclaimer": "The trainer is for reviewing study concepts. It does not assess ability and does not save answers or personal data.",
   "questions": {
