@@ -88,7 +88,7 @@ describe('WorkbookScreen', () => {
     expect(window.localStorage.getItem(STORAGE_KEY.WORKBOOK)).toBeNull();
   });
 
-  it('moves the focus to the lesson just chosen', async () => {
+  it('moves the focus to the lesson just chosen and links it to the atlas', async () => {
     renderScreen();
 
     await userEvent.click(
@@ -96,6 +96,10 @@ describe('WorkbookScreen', () => {
     );
 
     expect(screen.getByRole('region', { name: t('topics.memory.title') })).toHaveFocus();
+    expect(screen.getByRole('link', { name: t('lesson.atlas') })).toHaveAttribute(
+      'href',
+      '/atlas?mode=p:memory',
+    );
   });
 
   it('keeps the open lesson and says so when nothing matches', async () => {

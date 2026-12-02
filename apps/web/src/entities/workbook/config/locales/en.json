@@ -23,6 +23,7 @@
   "lesson": {
     "best": "Best score: {{percent}}%",
     "notTaken": "Test not taken yet",
+    "atlas": "See it in the 3D atlas →",
     "keyIdeas": "Key ideas",
     "examTitle": "Exam-course connection",
     "examNote": "Useful for revising the Russian EGE exam, GCSE/IGCSE, IB, and AP topics; this is project learning material, not an official question bank."

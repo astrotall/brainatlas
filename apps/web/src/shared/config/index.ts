@@ -17,6 +17,7 @@ export type { PublicFile } from './public-files';
 export {
   API_PATH,
   ATLAS_EMBED_URL,
+  atlasModePath,
   API_PREFIX,
   buildRewrites,
   LEGACY_REDIRECTS,
