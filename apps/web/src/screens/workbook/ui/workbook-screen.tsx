@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TopicFilters, useTopicSearch } from '@/features/search-topics';
 import { SiteFooter } from '@/widgets/site-footer';
-import { SiteHeader } from '@/widgets/site-header';
+import { NAV_KEY, SiteHeader } from '@/widgets/site-header';
 import { TopicList } from '@/entities/topic';
 import {
   isWorkbookTopicId,
@@ -40,7 +40,7 @@ export const WorkbookScreen = (): ReactNode => {
   return (
     <div className="flex min-h-screen flex-col">
       <title>{t('meta.title')}</title>
-      <SiteHeader />
+      <SiteHeader activeItem={NAV_KEY.WORKBOOK} />
       <main className="flex-1">
         <Section>
           <PageHeading eyebrow={t('eyebrow')} title={t('title')} lead={t('lead')} />

@@ -59,7 +59,7 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
           isHome={isHome}
           activeItem={activeItem}
           className={classNames(
-            'hidden gap-8 lg:flex',
+            'hidden gap-6 lg:flex xl:gap-8',
             isFloating &&
               'fixed inset-x-0 top-3 mx-auto w-fit animate-float-in rounded-full border border-line bg-page px-7 shadow-lg motion-reduce:animate-none',
           )}

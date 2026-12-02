@@ -3,6 +3,8 @@
   "nav": {
     "label": "Site sections",
     "course": "Topics",
+    "workbook": "Workbook",
+    "quiz": "Quiz",
     "atlas": "3D atlas",
     "library": "Library",
     "reviews": "Reviews"
