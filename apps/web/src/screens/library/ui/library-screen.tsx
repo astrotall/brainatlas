@@ -82,6 +82,7 @@ export const LibraryScreen = (): ReactNode => {
               {groups.map((group) => (
                 <ResourceGroup
                   key={group.id}
+                  heading="h2"
                   title={t(`groups.${group.id}.title`)}
                   tag={t(`groups.${group.id}.tag`)}
                   color={LIBRARY_GROUP_COLOR[group.id]}

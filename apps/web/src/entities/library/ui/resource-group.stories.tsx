@@ -7,7 +7,7 @@ const meta = {
   component: ResourceGroup,
   args: {
     title: 'Атласы и базы данных',
-    tag: 'START HERE',
+    tag: 'НАЧНИ ЗДЕСЬ',
     color: BRAND_COLOR.BLUE,
     links: [
       {
