@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SiteFooter } from '@/widgets/site-footer';
 import { SiteHeader } from '@/widgets/site-header';
-import { localePath, ROUTE } from '@/shared/config';
+import { localePath, ROUTE, MAIN_CONTENT_ID } from '@/shared/config';
 import { useLocale } from '@/shared/i18n';
 import { BUTTON_VARIANT, ButtonLink } from '@/shared/ui';
 import { NotFoundRings } from './not-found-rings';
@@ -17,7 +17,10 @@ export const NotFoundScreen = (): ReactNode => {
     <div className="flex min-h-screen flex-col">
       <title>{t('meta.title')}</title>
       <SiteHeader />
-      <main className="flex flex-1 flex-col items-center gap-5 px-5 py-16 text-center md:py-24">
+      <main
+        id={MAIN_CONTENT_ID}
+        className="flex flex-1 flex-col items-center gap-5 px-5 py-16 text-center md:py-24"
+      >
         <NotFoundRings />
         <span className="text-giant-sm font-extrabold tracking-title text-accent md:text-giant">
           {t('code')}

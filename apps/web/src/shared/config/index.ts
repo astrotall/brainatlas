@@ -37,7 +37,7 @@ export {
 export type { HeaderRule, ResponseHeader, SecurityHeadersOptions } from './security-headers';
 export { STORAGE_KEY } from './storage-keys';
 export type { StorageKey } from './storage-keys';
-export { SECTION_ID, toSectionAnchor } from './sections';
+export { MAIN_CONTENT_ID, SECTION_ID, toSectionAnchor } from './sections';
 export type { SectionId } from './sections';
 export { toTopicAnchor, WORKBOOK_TOPIC, workbookTopicPath } from './workbook-topics';
 export type { WorkbookTopicId } from './workbook-topics';

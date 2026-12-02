@@ -13,6 +13,7 @@ import {
   useWorkbookSync,
   WORKBOOK_TOPICS,
 } from '@/entities/workbook';
+import { MAIN_CONTENT_ID } from '@/shared/config';
 import { PageHeading, Panel, Section } from '@/shared/ui';
 import { useTopicAddress } from '../model/use-topic-address';
 import { LESSON_TITLE_ID, TopicLesson } from './topic-lesson';
@@ -41,7 +42,7 @@ export const WorkbookScreen = (): ReactNode => {
     <div className="flex min-h-screen flex-col">
       <title>{t('meta.title')}</title>
       <SiteHeader activeItem={NAV_KEY.WORKBOOK} />
-      <main className="flex-1">
+      <main id={MAIN_CONTENT_ID} className="flex-1">
         <Section>
           <PageHeading eyebrow={t('eyebrow')} title={t('title')} lead={t('lead')} />
           <div className="flex flex-col gap-3">

@@ -12,6 +12,7 @@ import { HEADER_FLOAT_OFFSET_PX, homeHref } from '../config/nav-items';
 import type { NavKey } from '../config/nav-items';
 import { MobileMenu } from './mobile-menu';
 import { NavLinks } from './nav-links';
+import { SkipLink } from './skip-link';
 
 export interface SiteHeaderProps {
   isHome?: boolean;
@@ -48,6 +49,7 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
 
   return (
     <header className="relative z-40 border-b border-line bg-page text-ink">
+      <SkipLink />
       <div className="flex items-center justify-between gap-4 px-5 py-3 md:px-12">
         <Logo
           href={homeHref(isHome, locale)}
