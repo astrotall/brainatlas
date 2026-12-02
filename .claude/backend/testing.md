@@ -509,6 +509,25 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
   counted, still listed (killed by "no `review_record_skipped` for an orphan"), its hash deleted
   instead of its index entry, a damaged hash removed too, or the whole index scanned.
 
+### Redis answers (BRA-37)
+
+- **Provider answer** (`test_upstash.py`, through a mocked HTTP transport, never a fake `Evaluate`):
+  the request, its timeouts and the decoded answer equal those of the official client; a non-ASCII
+  token fails the call, not the construction; a value or a body that is
+  not UTF-8, not base64, non-ASCII base64, `null`, a list, a string, no `result`, an object as the
+  result → a store failure with `operation` and the exception type, for a lookup, `/pending` and the
+  public list; a body that is not JSON and the quota reply → unreachable; other error replies → not.
+- **Programming errors stay visible:** `ZeroDivisionError`, `ValueError`, `AttributeError` and
+  `AssertionError` from the call itself, a request that cannot be encoded, and an error while
+  sending all escape.
+- **Mutation checks** (run by hand with `PYTHONDONTWRITEBYTECODE=1`: two mutants of the same size
+  written in one second otherwise share a stale `.pyc`; every one must turn a test red):
+  `ValueError` or `AttributeError` dropped from the decoding failures, or narrowed to
+  `UnicodeDecodeError`; `JSONDecodeError` not kept unreachable, or an undecodable answer made so; the
+  runner catching `Exception`, `ValueError`, `AttributeError` or `AssertionError`; the guard put
+  around the whole request; the key count, the keys, the telemetry flag or the base64 header changed; httpx's default
+  timeout; the headers passed to the client constructor.
+
 ### Visit counter (BRA-8)
 
 The `VisitCounter` cases run in the shared storage contract suite, over the memory adapter and the

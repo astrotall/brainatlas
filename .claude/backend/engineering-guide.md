@@ -530,13 +530,22 @@ or the production refusals cannot fire.
 
 ### Redis: client, keys and scripts
 
-The official `upstash-redis` client over Upstash's REST API: one HTTPS request per call. Its
-`httpx.AsyncClient` is created with the client and keeps connections alive, so `UpstashEvaluate`
+Upstash's REST API: one HTTPS request per call. `UpstashEvaluate` posts the `EVAL` command with its
+own `httpx.AsyncClient` and uses the official `upstash-redis` package for the headers
+(`make_headers`) and for decoding (`format_response`). It does not use the package's `Redis` client
+(BRA-37): that sends and decodes in one call, so catching a decoding error there would also hide a
+programming error made while sending. The headers go with each request, so a token that cannot be a
+header fails the Redis calls and not the start of the app. A test compares the request (method, URL,
+headers, body, timeouts) and the decoded answer with `Redis.eval`, so an upgrade of the package that changes either turns it red.
+
+The `httpx.AsyncClient` keeps connections alive, so `UpstashEvaluate`
 is built once per function instance by `wiring.py` and lives as long as it; code that owns a
-short-lived one (a live test) closes it with `aclose()` in the event loop that used it. Retries and telemetry are off and every call is cut
-off after 2 s (`BoundedScriptRunner`; the client itself has no timeout). Only the listed
-transport, decoding and Upstash errors become `503`; their text is never logged or returned, only
-the exception type. A programming error is not disguised as an outage.
+short-lived one (a live test) closes it with `aclose()` in the event loop that used it. There are no
+retries and no telemetry, and every call is cut off after 2 s (`BoundedScriptRunner`; the client
+itself has no timeout). Only the listed transport, decoding and Upstash errors become `503`; their text is never
+logged or returned, only the exception type. A programming error is not disguised as an outage:
+`ValueError` and `AttributeError` count as a failure only inside `decoded_answer`, never around the
+request or the runner.
 
 Every operation is **one Lua script** (`infrastructure/redis_scripts.py`), so it is atomic and one
 HTTPS round trip. It is **not** one billed command: Upstash bills `EVAL` as one command **plus one
@@ -554,9 +563,9 @@ the failure is handled (see "Logging"):
   JSON, or an Upstash reply that **starts with** `ERR max requests limit exceeded` or
   `ERR max daily request limit exceeded` (the quota replies; the text is matched, never logged).
 - **any other store failure** (`DependencyUnavailableError`): every other Redis error reply
-  (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`), a reply the client cannot decode, or an
-  answer of the wrong shape. These mean a bug or a broken configuration, so they stay `503`
-  everywhere.
+  (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`), a reply that cannot be decoded (not base64,
+  not UTF-8, JSON of another shape), or an answer of the wrong shape. These mean a bug, damaged data
+  or a broken configuration, so they stay `503` everywhere.
 
 Only the visit counter treats the two differently (it fails open on the first); every other caller
 sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailableError`.
