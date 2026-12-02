@@ -204,6 +204,7 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 - Tailwind utility classes only. Inline `style` objects only where Tailwind cannot express it.
 - Native form styling is off for every `button`, `input`, `select` and `textarea` (`appearance: none` under `:where` in the base layer of `globals.css`), so Safari draws them like Chrome. A control draws its own look instead: the select adds a chevron icon, the quiz radio is a ring that thickens when checked. A new native control needs its look written, not left to the browser.
 - Site search (workbook, library) goes through `matchesQuery` from `shared/lib`: every word must be found, and a Russian word of five letters or more is matched without its last vowel or soft sign, so «память» finds «памяти». Every example in a search placeholder must return something.
+- Choosing a workbook topic focuses the lesson region, checking a topic quiz focuses its result.
 - When a step replaces the control that had the focus (the quiz's next question, its result), the focus moves to the new heading (`useStepFocus` in `features/take-quiz`).
 - A form error is shown right under the field it names, linked to it with `aria-describedby`, and the focus moves to that field after the failed submit (`useErrorFocus` in `features/submit-review`). Only an error about no field stays above the submit button.
 - All colours, font sizes, radii and widths come from the tokens in

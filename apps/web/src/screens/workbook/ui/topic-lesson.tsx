@@ -8,6 +8,8 @@ import { bestScore, KEY_IDEAS, useWorkbookStore } from '@/entities/workbook';
 import type { WorkbookTopic } from '@/entities/workbook';
 import { Icon, ICON, Panel } from '@/shared/ui';
 
+export const LESSON_TITLE_ID = 'lesson-title';
+
 export interface TopicLessonProps {
   topic: WorkbookTopic;
 }
@@ -24,9 +26,13 @@ export const TopicLesson = ({ topic }: TopicLessonProps): ReactNode => {
           <span className="rounded-full border border-line px-3 py-1 text-fine font-bold">
             {t(`categories.${topic.category}`)}
           </span>
-          <span className="text-small text-muted">{t('lesson.best', { percent: best })}</span>
+          <span className="text-small text-muted">
+            {best === null ? t('lesson.notTaken') : t('lesson.best', { percent: best })}
+          </span>
         </div>
-        <h2 className="m-0 text-title-sm font-extrabold tracking-title">{t(`${key}.title`)}</h2>
+        <h2 id={LESSON_TITLE_ID} className="m-0 text-title-sm font-extrabold tracking-title">
+          {t(`${key}.title`)}
+        </h2>
         <p className="m-0 text-lead-sm text-muted">{t(`${key}.intro`)}</p>
         <p className="m-0 text-body">{t(`${key}.body`)}</p>
       </div>

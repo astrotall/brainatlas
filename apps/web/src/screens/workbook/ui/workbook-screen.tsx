@@ -14,7 +14,7 @@ import {
   WORKBOOK_TOPICS,
 } from '@/entities/workbook';
 import { PageHeading, Panel, Section } from '@/shared/ui';
-import { TopicLesson } from './topic-lesson';
+import { LESSON_TITLE_ID, TopicLesson } from './topic-lesson';
 
 const SINGLE_COLUMN_QUERY = '(max-width: 767px)';
 
@@ -28,7 +28,7 @@ export const WorkbookScreen = (): ReactNode => {
   const activeTopicId = useWorkbookStore((state) => state.progress.currentTopic);
   const selectTopic = useWorkbookStore((state) => state.selectTopic);
   const lessonRef = useRef<HTMLDivElement>(null);
-  const search = useTopicSearch({ activeTopicId, onActiveTopicHidden: selectTopic });
+  const search = useTopicSearch();
   const activeTopic = WORKBOOK_TOPICS.find((topic) => topic.id === activeTopicId);
   const topics = search.shown.map((topic) => ({
     id: topic.id,
@@ -57,6 +57,7 @@ export const WorkbookScreen = (): ReactNode => {
                 onSelect={(topicId) => {
                   if (isWorkbookTopicId(topicId)) {
                     selectTopic(topicId);
+                    lessonRef.current?.focus({ preventScroll: true });
                     if (isSingleColumn()) {
                       lessonRef.current?.scrollIntoView({ block: 'start' });
                     }
@@ -67,7 +68,12 @@ export const WorkbookScreen = (): ReactNode => {
                 <p className="m-0 text-small text-muted">{t('list.empty')}</p>
               ) : null}
             </Panel>
-            <div ref={lessonRef} className="min-w-0 scroll-mt-24">
+            <section
+              ref={lessonRef}
+              tabIndex={-1}
+              aria-labelledby={LESSON_TITLE_ID}
+              className="min-w-0 scroll-mt-24"
+            >
               {hasHydrated && activeTopic !== undefined ? (
                 <TopicLesson key={activeTopic.id} topic={activeTopic} />
               ) : (
@@ -76,7 +82,7 @@ export const WorkbookScreen = (): ReactNode => {
                   className="min-h-160 rounded-panel border border-line bg-card"
                 />
               )}
-            </div>
+            </section>
           </div>
         </Section>
       </main>

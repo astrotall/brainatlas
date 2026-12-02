@@ -56,7 +56,7 @@ export const useWorkbookStore = create<WorkbookState>()((set, get) => {
     },
     recordScore: (topicId, percent) => {
       const progress = current();
-      const best = Math.max(bestScore(progress, topicId), percent);
+      const best = Math.max(bestScore(progress, topicId) ?? 0, percent);
       return save({ ...progress, best: { ...progress.best, [topicId]: best } });
     },
   };

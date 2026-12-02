@@ -52,6 +52,13 @@ describe('WorkbookScreen', () => {
     expect(screen.getByText(t('lesson.best', { percent: 67 }))).toBeInTheDocument();
   });
 
+  it('says a test was not taken instead of showing an empty score', () => {
+    renderScreen();
+
+    expect(screen.getByText(t('lesson.notTaken'))).toBeInTheDocument();
+    expect(screen.queryByText(t('lesson.best', { percent: 0 }))).toBeNull();
+  });
+
   it('switches the lesson and remembers the choice', async () => {
     renderScreen();
 
@@ -65,7 +72,7 @@ describe('WorkbookScreen', () => {
     expect(savedTopic()).toBe(WORKBOOK_TOPIC.MEMORY);
   });
 
-  it('moves to the first match when the search hides the open topic', async () => {
+  it('keeps the open lesson and its saved choice while the search hides it', async () => {
     renderScreen();
 
     await userEvent.type(screen.getByLabelText(t('search.label')), 'synapses');
@@ -74,9 +81,19 @@ describe('WorkbookScreen', () => {
       screen.getByText(t('list.count', { shown: 1, total: WORKBOOK_TOPICS.length })),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: t('topics.synapse.title'), level: 2 }),
+      screen.getByRole('heading', { name: t('topics.neuron.title'), level: 2 }),
     ).toBeInTheDocument();
-    expect(savedTopic()).toBe(WORKBOOK_TOPIC.SYNAPSE);
+    expect(window.localStorage.getItem(STORAGE_KEY.WORKBOOK)).toBeNull();
+  });
+
+  it('moves the focus to the lesson just chosen', async () => {
+    renderScreen();
+
+    await userEvent.click(
+      within(topicList()).getByRole('button', { name: new RegExp(t('topics.memory.title'), 'u') }),
+    );
+
+    expect(screen.getByRole('region', { name: t('topics.memory.title') })).toHaveFocus();
   });
 
   it('keeps the open lesson and says so when nothing matches', async () => {
@@ -98,8 +115,5 @@ describe('WorkbookScreen', () => {
     await userEvent.selectOptions(screen.getByLabelText(t('filter.label')), 'biology');
 
     expect(within(topicList()).getAllByRole('button')).toHaveLength(2);
-    expect(
-      screen.getByRole('heading', { name: t('topics.hormones.title'), level: 2 }),
-    ).toBeInTheDocument();
   });
 });
