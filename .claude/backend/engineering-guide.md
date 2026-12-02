@@ -270,9 +270,13 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 
 ## Moderation through Telegram (BRA-7)
 
-One bot, one private chat: `TELEGRAM_MODERATION_CHAT_ID` is the moderator's own user id and
-`TELEGRAM_MODERATOR_IDS` lists who may act (today the same id). The code stays generic (a chat plus
+One bot, one group chat: `TELEGRAM_MODERATION_CHAT_ID` is the moderators' group and
+`TELEGRAM_MODERATOR_IDS` lists the users who may act in it. The code stays generic (a chat plus
 a user allowlist) but nothing group-specific is built; `/pending@BotName` is tolerated.
+
+**Upgrading the group to a supergroup changes its chat id.** Update `TELEGRAM_MODERATION_CHAT_ID` in
+Vercel afterwards and redeploy; until then new cards are not delivered to the group and every tap and
+message in it is ignored. `/pending` then re-sends the reviews submitted in between.
 
 1. **Card.** After a review is stored, `ModerationNotifier.review_submitted(review)` sends a card:
    rating, the author's name, original language, time, short id, the review text, and the buttons Approve / Reject
@@ -309,15 +313,28 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    `moderation_store_unavailable` with `operation: list_pending`. Accepted (BRA-37): only an index id
    with no hash was removed, so no data is lost, and reporting it later would need a stored counter.
 
-**Known gap: copied cards keep the text (BRA-34, follow-up).** Each `/pending` sends a fresh copy
+**Known gap: copied cards keep the text (BRA-34, open, deferred).** Each `/pending` sends a fresh copy
 of every pending card, and a card's message id is not stored. A reject edits only the card that was
-tapped, so the other copies keep the review text and their buttons. Impact is low: the text stays
-only in the moderator's own private chat, which already showed it, and a tap on a copy reads the
-current state and clears that copy. Since BRA-40 a copy also shows the author's name; that adds no
-copy and no reader, so the gap is the same in kind. The design recorded in BRA-34: one live card per review
-(`tg:card:{review}` swapped with `SET … GET` whenever a card is sent, the previous copy edited to a
-stub without text or buttons, the key taken with `GETDEL` on a decision), about +2 commands per
-submit, per card re-sent and per decision.
+tapped, so the other copies keep the review text, the author's name and their buttons, in a group
+that several people read. What limits it:
+
+- Extra copies exist only for reviews that a `/pending` re-sent.
+- A moderator's tap on any button of a leftover copy reads the current state and clears that copy,
+  also after the tombstone expired (`/help` says so;
+  `test_a_tap_on_a_second_copy_of_a_rejected_review_clears_that_copy`).
+- Turn on the group's auto-delete timer (one week). It also covers what no card tracking would: a
+  moderator's own translation message for a review rejected later. `/pending` restores a card that
+  expired while its review was waiting. Not verified: that the timer covers the bot's messages; it
+  does not touch messages sent before it was turned on.
+
+The card tracking recorded in BRA-34 (`tg:card:{review}` swapped with `SET … GET` whenever a card is
+sent, the previous copy edited to a stub, `GETDEL` on a decision) is not built. Its Redis cost is
+small (+2 commands per submit, per card re-sent and per decision), but a group allows a bot 20
+messages a minute (https://core.telegram.org/bots/faq) and a `/pending` of 10 cards would add up to
+10 edits to its 11 messages. Whether edits count is not documented; a refused edit would leave a copy
+with its text and no longer tracked. Cards sent before such a change could not be found either.
+Deleting instead of editing is limited to 48 hours by the Bot API. Reconsider it if `/pending`
+becomes routine or people other than moderators join the group.
 
 **Interrupted update: accepted, not fixed (BRA-23).** The `update_id` is claimed before the use
 case runs. If the function is killed mid-update (timeout, crash), Telegram retries the update and
@@ -481,8 +498,8 @@ Names only; `.env.example` lists them, values live in Vercel.
 | `LOG_LEVEL`                                                                    | optional             | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"                        |
 | `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                           |
 | `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                             |
-| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderator's own user id (private chat with the bot)                                                         |
-| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act; today only the moderator's id                                                            |
+| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderators' group; update it after an upgrade to a supergroup (the id changes)                              |
+| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act in the group                                                                              |
 
 A missing `REVIEW_CURSOR_SECRET`, or either cursor secret equal to `CLIENT_HASH_SECRET`, disables
 only the list: `GET` and `HEAD /api/reviews` answer `503 service_unavailable` and the variable

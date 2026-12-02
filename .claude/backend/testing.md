@@ -488,6 +488,8 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
 - **Orphan log (BRA-35):** a call that removed ids writes one `pending_orphan_removed` warning with
   the number removed, visible at the default level; a call that removed none writes nothing; a
   reply without both counts, or with a negative or non-integer one, fails closed and logs nothing.
+- **Leftover copies (BRA-34):** a tap on a second copy of a rejected review, with either button,
+  clears that copy and says "already rejected"; `/help` tells the moderator to do it.
 - **Identical translation (BRA-23):** the original exactly, in another case, with invisible
   characters and surrounding whitespace, with tabs for spaces → `SAME_AS_ORIGINAL`, still pending,
   card untouched, and the same prompt then accepts a real translation. A review of emoji, digits or
@@ -512,7 +514,7 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
   instead of its index entry, a damaged hash removed too, or the whole index scanned. For BRA-37
   also: a failed tap not answered, answered with another notice, or without the chat message; a
   message answered as a tap; the prompt announced before it is stored; a failed callback answer not
-  swallowed.
+  swallowed. For BRA-34: a settled tap leaving the copy as it was; the help line removed.
 
 ### Redis answers and damaged values (BRA-37)
 

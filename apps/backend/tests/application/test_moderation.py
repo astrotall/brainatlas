@@ -598,6 +598,20 @@ def test_a_prompt_that_was_not_stored_is_never_announced_and_the_tap_is_answered
     assert harness.store.reviews[str(REVIEW.id)].status is ReviewStatus.PENDING
 
 
+@pytest.mark.parametrize("decision", list(Decision))
+def test_a_tap_on_a_second_copy_of_a_rejected_review_clears_that_copy(decision: Decision) -> None:
+    harness = ModerationHarness()
+    harness.add(REVIEW)
+    copy = MessageRef(chat_id=CARD.chat_id, message_id=CARD.message_id + 1)
+    harness.tap(Decision.REJECT, REVIEW.id)
+
+    harness.tap(decision, REVIEW.id, card=copy)
+
+    rejected = Verdict(REVIEW.id, ReviewStatus.REJECTED)
+    assert harness.chat.named("show_verdict") == [(CARD, rejected), (copy, rejected)]
+    assert harness.chat.notices() == [Notice.REJECTED, Notice.ALREADY_REJECTED]
+
+
 class UnavailableLedger:
     async def claim(self, update_id: int) -> bool:
         del update_id
