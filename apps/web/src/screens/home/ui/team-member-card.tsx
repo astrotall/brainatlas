@@ -35,7 +35,7 @@ export const TeamMemberCard = ({
   avatar,
   links = [],
 }: TeamMemberCardProps): ReactNode => (
-  <div className="flex flex-col gap-1.5 border-t border-line pt-6">
+  <div className="flex min-w-0 flex-col gap-1.5 border-t border-line pt-6">
     {avatar ?? (
       <span
         aria-hidden="true"
@@ -48,7 +48,11 @@ export const TeamMemberCard = ({
       <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 text-small">
         {links.map((link) => (
           <li key={link.href}>
-            <TextLink href={link.href} isExternal={link.isExternal ?? false}>
+            <TextLink
+              href={link.href}
+              isExternal={link.isExternal ?? false}
+              className="max-w-full wrap-anywhere"
+            >
               {link.label}
             </TextLink>
           </li>
