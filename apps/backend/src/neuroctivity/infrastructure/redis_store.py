@@ -1,6 +1,7 @@
 import hashlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
@@ -18,6 +19,7 @@ from neuroctivity.application.ports import (
 from neuroctivity.domain.rate_limit import RateWindow, window_index, window_subject
 from neuroctivity.domain.review import (
     MAX_NAME_LENGTH,
+    MAX_POSITION_MILLISECONDS,
     MAX_RATING,
     MAX_TEXT_LENGTH,
     MILLISECONDS,
@@ -65,6 +67,8 @@ MEMBER_SEPARATOR = b"|"
 LENGTH_SEPARATOR = b":"
 DAMAGED_REVIEW_REASON = "review_record_malformed"
 TIE_ALLOWANCE = 32
+CONFIRMED = frozenset({1})
+CLAIM_ANSWERS = frozenset({0, 1})
 
 logger = logging.getLogger(__name__)
 
@@ -77,9 +81,20 @@ class MalformedRecordError(ValueError):
     pass
 
 
+@contextmanager
+def reading(script: Script) -> Iterator[None]:
+    try:
+        yield
+    except (KeyError, ValueError) as error:
+        raise DependencyUnavailableError(Dependency.STORE, script.name, type(error).__name__) from error
+
+
 def as_text(value: object) -> str:
     if isinstance(value, bytes):
-        return value.decode()
+        try:
+            return value.decode()
+        except UnicodeDecodeError as error:
+            raise MalformedRecordError(type(error).__name__) from error
     if isinstance(value, str):
         return value
     message = f"expected a string, got {type(value).__name__}"
@@ -105,6 +120,12 @@ def as_int(value: object) -> int:
     return int(text)
 
 
+def as_expected(value: object, expected: frozenset[int]) -> int:
+    if type(value) is not int or value not in expected:
+        raise MalformedRecordError(type(value).__name__)
+    return value
+
+
 def as_list(value: object) -> list[object]:
     if not isinstance(value, list):
         raise MalformedRecordError(type(value).__name__)
@@ -121,6 +142,9 @@ def as_fields(value: object) -> dict[str, str]:
 
 
 def from_milliseconds(milliseconds: int) -> datetime:
+    if not 0 <= milliseconds <= MAX_POSITION_MILLISECONDS:
+        message = "time outside the stored range"
+        raise MalformedRecordError(message)
     return datetime.fromtimestamp(milliseconds / MILLISECONDS, UTC)
 
 
@@ -295,11 +319,8 @@ class RedisKeys:
 
 
 def parse_status(answer: object) -> ReviewStatus | None:
-    try:
-        text = as_text(answer)
-        return ReviewStatus(text) if text else None
-    except (MalformedRecordError, ValueError) as error:
-        raise DependencyUnavailableError(Dependency.STORE) from error
+    text = as_text(answer)
+    return ReviewStatus(text) if text else None
 
 
 def parse_lookup(review_id: UUID, answer: object) -> StoredReview | ReviewStatus | None:
@@ -317,13 +338,11 @@ def parse_lookup(review_id: UUID, answer: object) -> StoredReview | ReviewStatus
 
 
 def parse_pending(answer: object) -> PendingReviews:
-    try:
-        items = as_list(answer)
-        total, removed = (as_int(item) for item in items[:2])
-    except ValueError as error:
-        raise DependencyUnavailableError(Dependency.STORE) from error
+    items = as_list(answer)
+    total, removed = (as_int(item) for item in items[:2])
     if total < 0 or removed < 0:
-        raise DependencyUnavailableError(Dependency.STORE)
+        message = "negative pending count"
+        raise MalformedRecordError(message)
     if removed:
         logger.warning("pending_orphan_removed", extra={"count": removed})
     reviews = [review for review in parse_listing(items[2:]) if review.status is ReviewStatus.PENDING]
@@ -331,38 +350,25 @@ def parse_pending(answer: object) -> PendingReviews:
 
 
 def parse_prompt(answer: object) -> PromptEntry | None:
-    try:
-        fields = as_fields(answer)
-        if not fields:
-            return None
-        card = MessageRef(chat_id=as_int(fields["card_chat"]), message_id=as_int(fields["card_message"]))
-        return PromptEntry(review_id=UUID(fields["review"]), card=card)
-    except (MalformedRecordError, KeyError, ValueError) as error:
-        raise DependencyUnavailableError(Dependency.STORE) from error
-
-
-def parse_visit_outcome(answer: object) -> VisitOutcome:
-    try:
-        return VISIT_OUTCOMES[as_int(answer)]
-    except (MalformedRecordError, KeyError) as error:
-        raise DependencyUnavailableError(Dependency.STORE) from error
+    fields = as_fields(answer)
+    if not fields:
+        return None
+    card = MessageRef(chat_id=as_int(fields["card_chat"]), message_id=as_int(fields["card_message"]))
+    return PromptEntry(review_id=UUID(fields["review"]), card=card)
 
 
 def parse_visit_counts(answer: object) -> VisitCounts:
-    try:
-        today, total = (as_int(item) for item in as_list(answer))
-    except (MalformedRecordError, ValueError) as error:
-        raise DependencyUnavailableError(Dependency.STORE) from error
+    today, total = (as_int(item) for item in as_list(answer))
     if not 0 <= today <= total:
-        raise DependencyUnavailableError(Dependency.STORE)
+        message = "visit counts out of order"
+        raise MalformedRecordError(message)
     return VisitCounts(today=today, total=total)
 
 
 async def claim_once(runner: ScriptRunner, key: str, ttl_seconds: int) -> bool:
     answer = await runner.run(CLAIM_TOKEN, [key], [str(ttl_seconds)])
-    if type(answer) is not int or answer not in {0, 1}:
-        raise DependencyUnavailableError(Dependency.STORE)
-    return answer == 1
+    with reading(CLAIM_TOKEN):
+        return as_expected(answer, CLAIM_ANSWERS) == 1
 
 
 class RedisReviewStore:
@@ -384,22 +390,20 @@ class RedisReviewStore:
             review.name or "",
         ]
         answer = await self._runner.run(CREATE_REVIEW, keys, args)
-        if type(answer) is not int or answer != 1:
-            raise DependencyUnavailableError(Dependency.STORE)
+        with reading(CREATE_REVIEW):
+            as_expected(answer, CONFIRMED)
 
     async def list_approved(self, limit: int, after: ReviewPosition | None = None) -> ApprovedPage:
         keys = [self._keys.published(), self._keys.index(ReviewStatus.APPROVED)]
         rebuild = [self._keys.review(), *MEMBER_FIELDS]
         if after is None:
-            answer = await self._runner.run(LIST_APPROVED, keys, [str(limit), *rebuild])
+            script, position = LIST_APPROVED, []
         else:
+            script = LIST_APPROVED_AFTER
             position = [str(after.created_ms), member_prefix(after.id), str(TIE_ALLOWANCE)]
-            answer = await self._runner.run(LIST_APPROVED_AFTER, keys, [str(limit), *position, *rebuild])
-        try:
+        answer = await self._runner.run(script, keys, [str(limit), *position, *rebuild])
+        with reading(script):
             return parse_page(answer)
-        except MalformedRecordError as error:
-            logger.warning("review_listing_malformed", extra={"error": str(error)[:32]})
-            raise DependencyUnavailableError(Dependency.STORE) from error
 
     async def lookup(self, review_id: UUID) -> StoredReview | ReviewStatus | None:
         answer = await self._runner.run(READ_HASH, [self._keys.review(review_id)], [])
@@ -421,7 +425,9 @@ class RedisReviewStore:
             self._keys.review(),
             *MEMBER_FIELDS,
         ]
-        return parse_status(await self._runner.run(APPROVE_REVIEW, keys, args))
+        answer = await self._runner.run(APPROVE_REVIEW, keys, args)
+        with reading(APPROVE_REVIEW):
+            return parse_status(answer)
 
     async def reject(self, review_id: UUID) -> ReviewStatus | None:
         keys = [self._keys.review(review_id), self._keys.index(ReviewStatus.PENDING)]
@@ -432,12 +438,15 @@ class RedisReviewStore:
             str(self._tombstone_seconds),
             *CONTENT_FIELDS,
         ]
-        return parse_status(await self._runner.run(REJECT_REVIEW, keys, args))
+        answer = await self._runner.run(REJECT_REVIEW, keys, args)
+        with reading(REJECT_REVIEW):
+            return parse_status(answer)
 
     async def list_pending(self, limit: int) -> PendingReviews:
         keys = [self._keys.index(ReviewStatus.PENDING)]
         answer = await self._runner.run(LIST_PENDING, keys, [str(limit), self._keys.review()])
-        return parse_pending(answer)
+        with reading(LIST_PENDING):
+            return parse_pending(answer)
 
 
 class RedisRateLimiter:
@@ -449,15 +458,9 @@ class RedisRateLimiter:
         keys = [self._keys.window(window, client, now) for window in windows]
         args = [str(window.limit) for window in windows] + [str(window.seconds) for window in windows]
         answer = await self._runner.run(ACQUIRE_WINDOWS, keys, args)
-        try:
-            exceeded = as_int(answer)
-        except MalformedRecordError as error:
-            raise DependencyUnavailableError(Dependency.STORE) from error
-        if exceeded == 0:
-            return None
-        if not 1 <= exceeded <= len(windows):
-            raise DependencyUnavailableError(Dependency.STORE)
-        return windows[exceeded - 1]
+        with reading(ACQUIRE_WINDOWS):
+            exceeded = as_expected(as_int(answer), frozenset(range(len(windows) + 1)))
+        return windows[exceeded - 1] if exceeded else None
 
 
 class RedisReplayGuard:
@@ -484,11 +487,13 @@ class RedisPromptBook:
             str(self._ttl_seconds),
         ]
         answer = await self._runner.run(REMEMBER_PROMPT, [self._keys.prompt(prompt)], args)
-        if type(answer) is not int or answer != 1:
-            raise DependencyUnavailableError(Dependency.STORE)
+        with reading(REMEMBER_PROMPT):
+            as_expected(answer, CONFIRMED)
 
     async def find(self, prompt: MessageRef) -> PromptEntry | None:
-        return parse_prompt(await self._runner.run(READ_HASH, [self._keys.prompt(prompt)], []))
+        answer = await self._runner.run(READ_HASH, [self._keys.prompt(prompt)], [])
+        with reading(READ_HASH):
+            return parse_prompt(answer)
 
 
 class RedisUpdateLedger:
@@ -518,10 +523,13 @@ class RedisVisitCounter:
             next_visit_day(visit.day),
             str(VISITOR_UNIT),
         ]
-        return parse_visit_outcome(await self._runner.run(RECORD_VISIT, keys, args))
+        answer = await self._runner.run(RECORD_VISIT, keys, args)
+        with reading(RECORD_VISIT):
+            return VISIT_OUTCOMES[as_int(answer)]
 
     async def counts(self, day: str) -> VisitCounts:
         answer = await self._runner.run(
             READ_VISIT_STATS, [self._keys.visit_meta()], [day, self._keys.visit_day()]
         )
-        return parse_visit_counts(answer)
+        with reading(READ_VISIT_STATS):
+            return parse_visit_counts(answer)

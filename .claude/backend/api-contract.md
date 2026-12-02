@@ -290,6 +290,8 @@ calls it. It is listed here so its answers are documented.
 
 - It is exempt from Turnstile and the rate limit; the secret and the moderator allowlist
   authenticate it (decision BRA-7, recorded in `CLAUDE.md`).
+- When the store fails on a button tap, the answer is still `200`; the moderator gets a short notice
+  as the callback answer and as a chat message (BRA-37).
 - Approval stores the moderator's translation into the other language and publishes the review:
   `GET /api/reviews?lang=<original>` returns the original with `translated: false`, the other
   language returns the translation with `translated: true`. Only the text is translated; the

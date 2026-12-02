@@ -159,6 +159,8 @@ class Moderate:
             logger.warning(
                 "moderation_store_unavailable", extra={"update_id": update.update_id, **error.log_fields}
             )
+            if isinstance(update.event, Tap):
+                await self._answer(update.event, Notice.TEMPORARY_ERROR)
             await self._tell(update.chat_id, Notice.TEMPORARY_ERROR, None)
         except NotificationFailedError:
             logger.warning("moderator_chat_failed", extra={"update_id": update.update_id})
@@ -191,8 +193,8 @@ class Moderate:
         except NotificationFailedError:
             await self._answer(tap, Notice.TEMPORARY_ERROR)
             return
-        await self._answer(tap, Notice.SEND_TRANSLATION)
         await self._ports.prompts.remember(prompt, PromptEntry(review_id=review_id, card=tap.card))
+        await self._answer(tap, Notice.SEND_TRANSLATION)
         await self._ports.chat.show_awaiting(tap.card, found)
 
     async def _reject_tap(self, tap: Tap, review_id: UUID) -> None:

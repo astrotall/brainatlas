@@ -17,7 +17,7 @@ from neuroctivity.application.moderation import (
     parse_command,
     parse_decision_token,
 )
-from neuroctivity.application.ports import MessageRef, Notice, PendingReviews, Verdict
+from neuroctivity.application.ports import MessageRef, Notice, PendingReviews, PromptEntry, Verdict
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.infrastructure.memory import MemoryReviewStore
 from tests.fakes import CARD, MODERATOR_ID, FakeStopwatch, ModerationHarness, pending_review
@@ -541,6 +541,63 @@ def test_an_unavailable_store_tells_the_moderator_to_retry(event: Tap | Message)
     assert harness.chat.named("show_verdict") == []
 
 
+def answers_and_messages(harness: ModerationHarness) -> list[tuple[str, object]]:
+    return [call for call in harness.chat.calls if call[0] in {"answer", "tell"}]
+
+
+RETRY_TAP = [
+    ("answer", ("callback", Notice.TEMPORARY_ERROR)),
+    ("tell", (MODERATOR_ID, Notice.TEMPORARY_ERROR, None)),
+]
+
+
+@pytest.mark.parametrize("decision", list(Decision))
+def test_a_tap_is_answered_and_the_chat_is_told_when_the_store_fails(decision: Decision) -> None:
+    harness = ModerationHarness(store_port=UnavailableStore())
+
+    harness.tap(decision, REVIEW.id)
+
+    assert harness.chat.calls == RETRY_TAP
+
+
+def test_a_message_is_never_answered_as_a_button_when_the_store_fails() -> None:
+    harness = ModerationHarness(store_port=UnavailableStore())
+
+    harness.reply("/pending", reply_to=None)
+
+    assert harness.chat.calls == [("tell", (MODERATOR_ID, Notice.TEMPORARY_ERROR, None))]
+
+
+def test_a_failed_button_answer_still_tells_the_chat_when_the_store_fails() -> None:
+    harness = ModerationHarness(store_port=UnavailableStore())
+    harness.chat.failing.add("answer")
+
+    harness.tap(Decision.REJECT, REVIEW.id)
+
+    assert harness.chat.calls == RETRY_TAP
+
+
+class UnavailablePromptBook:
+    async def remember(self, prompt: MessageRef, entry: PromptEntry) -> None:
+        del prompt, entry
+        raise DependencyUnavailableError(Dependency.STORE)
+
+    async def find(self, prompt: MessageRef) -> PromptEntry | None:
+        del prompt
+        raise DependencyUnavailableError(Dependency.STORE)
+
+
+def test_a_prompt_that_was_not_stored_is_never_announced_and_the_tap_is_answered_once() -> None:
+    harness = ModerationHarness(prompts_port=UnavailablePromptBook())
+    harness.add(REVIEW)
+
+    harness.tap(Decision.APPROVE, REVIEW.id)
+
+    assert answers_and_messages(harness) == RETRY_TAP
+    assert harness.chat.named("show_awaiting") == []
+    assert harness.store.reviews[str(REVIEW.id)].status is ReviewStatus.PENDING
+
+
 class UnavailableLedger:
     async def claim(self, update_id: int) -> bool:
         del update_id
@@ -570,7 +627,7 @@ def test_an_unavailable_update_ledger_tells_the_moderator_to_retry_and_does_noth
 
     harness.tap(Decision.REJECT, REVIEW.id)
 
-    assert harness.chat.named("tell") == [(MODERATOR_ID, Notice.TEMPORARY_ERROR, None)]
+    assert harness.chat.calls == RETRY_TAP
     assert harness.store.reviews[str(REVIEW.id)].status is ReviewStatus.PENDING
 
 

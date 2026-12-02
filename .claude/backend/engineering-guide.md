@@ -283,10 +283,11 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    warning `moderation_notifier_unconfigured` with the missing names, then
    `moderation_notify_skipped` (review id only) per review. Nothing is lost: `/pending` re-sends.
 2. **Approve** sends a force-reply prompt that replies to the card, stores
-   `tg:prompt:{chat}:{message}` → review id + card (7 days), then marks the card "awaiting
-   translation" with both buttons kept. The tap is acknowledged only after the prompt exists; if
-   the prompt cannot be sent the answer is "temporary error". Tapping again sends another prompt;
-   the first valid reply wins.
+   `tg:prompt:{chat}:{message}` → review id + card (7 days), acknowledges the tap, then marks the
+   card "awaiting translation" with both buttons kept. The tap is acknowledged only after the prompt
+   exists **and is stored** (BRA-37), so the moderator is never asked to reply to a prompt the bot
+   does not know; if either fails the answer is "temporary error". Tapping again sends another
+   prompt; the first valid reply wins.
 3. **The reply** to a prompt is the translation. It is validated, then `approve_review` runs. The
    card is edited to the approved state (buttons removed) and the bot confirms. A reply to a prompt
    is always a translation, even when it starts with `/`; commands count only outside prompt
@@ -305,7 +306,8 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    The script returns how many ids it removed, and a call that removed any logs one
    `pending_orphan_removed` warning with `count` only (BRA-35), at no extra Redis command. If the
    script ran but its answer never arrived, the removal is not logged: that call is logged as
-   `moderation_store_unavailable`.
+   `moderation_store_unavailable` with `operation: list_pending`. Accepted (BRA-37): only an index id
+   with no hash was removed, so no data is lost, and reporting it later would need a stored counter.
 
 **Known gap: copied cards keep the text (BRA-34, follow-up).** Each `/pending` sends a fresh copy
 of every pending card, and a card's message id is not stored. A reject edits only the card that was
@@ -344,7 +346,10 @@ answer is an empty `200`, including malformed and unsupported updates, strangers
 because Telegram retries anything else. Then the allowlist (chat id, user id, not a bot) — still
 no Redis call — then the `update_id` claim (`tg:update:{id}`, 24 h, Telegram's own retention),
 then the use case. If Redis fails mid-way the moderator is told to try again; the tap or reply is
-the retry. The route is `include_in_schema=False`: it is not part of the public contract or the
+the retry. A tap gets the notice twice (BRA-37): as the callback answer, so the button stops
+spinning, and as a chat message, because the toast vanishes and an old callback can no longer be
+answered. Nothing that can fail in Redis runs after a tap's success answer, so a callback is answered
+once; keep that order. The route is `include_in_schema=False`: it is not part of the public contract or the
 generated frontend types.
 
 **Logs** carry event names, review ids and update ids; never the token (it is in the Bot API URL,
@@ -565,7 +570,21 @@ the failure is handled (see "Logging"):
 - **any other store failure** (`DependencyUnavailableError`): every other Redis error reply
   (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`), a reply that cannot be decoded (not base64,
   not UTF-8, JSON of another shape), or an answer of the wrong shape. These mean a bug, damaged data
-  or a broken configuration, so they stay `503` everywhere.
+  or a broken configuration, so they stay `503` everywhere. An adapter reads every answer inside
+  `with reading(SCRIPT):` (`redis_store.py`), which turns a wrong shape into this error with the
+  script and the exception type; never raise a bare `DependencyUnavailableError` there. Only a lookup
+  differs: it raises `DamagedRecordError` with the review id.
+
+**Damaged stored values (BRA-37).** A `created_at` outside `0`–`MAX_POSITION_MILLISECONDS` or past the
+year 9999 makes the record damaged: skipped in a listing (`review_record_skipped`), a
+`DamagedRecordError` on lookup. The range is checked before the conversion because Python raises
+`ValueError`, `OSError` or `OverflowError` depending on the size. A value that is not UTF-8 is a
+damaged record only where the parsers see bytes (fakeredis). In production the whole answer is
+decoded first, so **one such value makes every read that includes it a `503`** (a page of the list,
+`/pending` or a lookup) until it is removed by hand; the log names the operation and
+`UnicodeDecodeError`, not the review. Accepted: our writes are JSON text, so only a write from
+outside can store one. Turning base64 off was rejected, because how Upstash renders invalid bytes
+then is not documented.
 
 Only the visit counter treats the two differently (it fails open on the first); every other caller
 sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailableError`.
@@ -1280,8 +1299,10 @@ Configured once, in `create_app`, before the wiring writes its startup warnings
   `moderation_store_unavailable` (the webhook, with `update_id`). The fields travel in the error's
   `log_fields`: a Redis failure carries `operation` (the script) and `error` (the exception type);
   a Turnstile outage adds `reason` and `detail` (see the plan-limit section); a damaged review
-  found on lookup adds `reason: review_record_malformed` and `review_id` (BRA-35). The former
-  `redis_unavailable`, `turnstile_unavailable` and `review_record_malformed` events are retired:
+  found on lookup adds `reason: review_record_malformed` and `review_id` (BRA-35). An answer of the
+  wrong shape carries `operation` and `error` like any other Redis failure (BRA-37). The former
+  `redis_unavailable`, `turnstile_unavailable`, `review_record_malformed` and
+  `review_listing_malformed` events are retired:
   search for `operation`, `dependency` or `reason` instead. During an outage at 2,000 page views a
   day this halves the visit lines, about 4,000 → 2,000 a day. Nothing is throttled or de-duplicated
   in the function: it keeps no state between requests.

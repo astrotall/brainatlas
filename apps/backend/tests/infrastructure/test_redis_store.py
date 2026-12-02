@@ -1,17 +1,22 @@
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
 
 import pytest
 
-from neuroctivity.application.errors import Dependency, DependencyUnavailableError, StoreUnreachableError
+from neuroctivity.application.errors import (
+    DamagedRecordError,
+    Dependency,
+    DependencyUnavailableError,
+    StoreUnreachableError,
+)
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit, VisitCounts, VisitOutcome
 from neuroctivity.config import MAX_VISIT_LIMIT_PER_HOUR
 from neuroctivity.domain.rate_limit import ReviewLimits
-from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, to_milliseconds
+from neuroctivity.domain.review import Language, ReviewPosition, ReviewStatus, StoredReview, to_milliseconds
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_scripts import Script
 from neuroctivity.infrastructure.redis_store import (
@@ -303,7 +308,7 @@ def test_an_empty_transition_answer_means_the_review_does_not_exist(answer: obje
         (["status", "pending", "rating", "5"], "MalformedRecordError"),
         ([*GOOD_FIELDS[:-4], "status", "pending", "created_at", "soon"], "MalformedRecordError"),
         ([1, 2], "MalformedRecordError"),
-        ([b"status", b"\xff"], "UnicodeDecodeError"),
+        ([b"status", b"\xff"], "MalformedRecordError"),
     ],
 )
 def test_a_lookup_of_a_damaged_record_fails_closed_and_leaves_the_log_line_to_the_handler(
@@ -636,3 +641,135 @@ def test_the_orphan_cleanup_touches_nothing_but_the_pending_index() -> None:
     asyncio.run(store.list_pending(10))
 
     assert {key: runner.redis.dump(key) for key in runner.redis.keys("*") if b"pending" not in key} == before
+
+
+LAST_MOMENT_MS = 253_402_300_799_999
+
+
+def store_with_one_changed(
+    field: str | bytes, value: str | bytes
+) -> tuple[FakeRedisRunner, RedisReviewStore]:
+    runner, store = store_with_pending(2)
+    runner.redis.hset(KEYS.review(UUID(int=1)), field, value)
+    return runner, store
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("created_at", "-1"),
+        ("created_at", str(LAST_MOMENT_MS + 1)),
+        ("created_at", str(2**48)),
+        ("created_at", "1" + "0" * 20),
+        ("created_at", "1" + "0" * 22),
+        ("created_at", "-1" + "0" * 22),
+        ("created_at", "9" * 400),
+        ("created_at", "9" * 5000),
+        ("text", b"\xff"),
+        ("created_at", b"\xff"),
+        ("status", b"\xff"),
+        (b"\xff", "1"),
+    ],
+)
+def test_an_unreadable_stored_value_is_a_damaged_record_and_the_good_ones_stay(
+    field: str | bytes, value: str | bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, store = store_with_one_changed(field, value)
+
+    with caplog.at_level(logging.DEBUG):
+        page = asyncio.run(store.list_pending(10))
+    with pytest.raises(DamagedRecordError) as raised:
+        asyncio.run(store.lookup(UUID(int=1)))
+
+    assert [review.id for review in page.reviews] == [UUID(int=2)]
+    assert page.total == 2
+    assert [message for message, _, _ in orphan_lines(caplog)] == ["review_record_skipped"]
+    assert raised.value.log_fields == {
+        "operation": "read_hash",
+        "error": "MalformedRecordError",
+        "reason": "review_record_malformed",
+        "review_id": str(UUID(int=1)),
+    }
+
+
+@pytest.mark.parametrize("milliseconds", [0, LAST_MOMENT_MS])
+def test_a_created_at_at_the_edge_of_the_range_is_read(milliseconds: int) -> None:
+    _, store = store_with_one_changed("created_at", str(milliseconds))
+
+    found = asyncio.run(store.lookup(UUID(int=1)))
+
+    assert isinstance(found, StoredReview)
+    assert to_milliseconds(found.created_at) == milliseconds
+
+
+VISIT = RecordedVisit(day="2026-11-28", visitor="a", client="client", now=T0, limits=VISIT_LIMITS)
+Call = Callable[[CannedRunner], Coroutine[object, object, object]]
+
+
+def review_store(runner: CannedRunner) -> RedisReviewStore:
+    return RedisReviewStore(runner, KEYS, TOMBSTONE_SECONDS)
+
+
+WRONG_ANSWERS: list[tuple[str, Call, object, str]] = [
+    ("create_review", lambda r: review_store(r).add_pending(REVIEW), 0, "MalformedRecordError"),
+    ("list_approved", lambda r: review_store(r).list_approved(6), "x", "MalformedRecordError"),
+    ("list_approved", lambda r: review_store(r).list_approved(6), [], "ValueError"),
+    (
+        "list_approved_after",
+        lambda r: review_store(r).list_approved(6, ReviewPosition(1, REVIEW.id)),
+        [1],
+        "MalformedRecordError",
+    ),
+    (
+        "approve_review",
+        lambda r: review_store(r).approve(REVIEW.id, Language.EN, "T"),
+        "archived",
+        "ValueError",
+    ),
+    ("reject_review", lambda r: review_store(r).reject(REVIEW.id), None, "MalformedRecordError"),
+    ("list_pending", lambda r: review_store(r).list_pending(10), [0], "ValueError"),
+    ("list_pending", lambda r: review_store(r).list_pending(10), [-1, 0], "MalformedRecordError"),
+    (
+        "acquire_windows",
+        lambda r: RedisRateLimiter(r, KEYS).acquire("c", WINDOWS, T0),
+        4,
+        "MalformedRecordError",
+    ),
+    ("acquire_windows", lambda r: RedisRateLimiter(r, KEYS).acquire("c", WINDOWS, T0), "--1", "ValueError"),
+    ("claim_token", lambda r: RedisReplayGuard(r, KEYS, 300).claim("token"), True, "MalformedRecordError"),
+    ("claim_token", lambda r: RedisUpdateLedger(r, KEYS, 300).claim(1), 2, "MalformedRecordError"),
+    (
+        "remember_prompt",
+        lambda r: RedisPromptBook(r, KEYS, 60).remember(PROMPT, ENTRY),
+        0,
+        "MalformedRecordError",
+    ),
+    ("read_hash", lambda r: RedisPromptBook(r, KEYS, 60).find(PROMPT), ["review", "x"], "KeyError"),
+    ("record_visit", lambda r: RedisVisitCounter(r, KEYS).record(VISIT), 2, "KeyError"),
+    ("record_visit", lambda r: RedisVisitCounter(r, KEYS).record(VISIT), "--5", "ValueError"),
+    ("record_visit", lambda r: RedisVisitCounter(r, KEYS).record(VISIT), b"\xff", "MalformedRecordError"),
+    (
+        "read_visit_stats",
+        lambda r: RedisVisitCounter(r, KEYS).counts("2026-11-28"),
+        [3, 2],
+        "MalformedRecordError",
+    ),
+    ("read_visit_stats", lambda r: RedisVisitCounter(r, KEYS).counts("2026-11-28"), [1], "ValueError"),
+]
+
+
+@pytest.mark.parametrize("case", WRONG_ANSWERS)
+def test_a_wrong_shaped_answer_names_its_operation_and_error_and_logs_nothing_itself(
+    case: tuple[str, Call, object, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    operation, call, answer, cause = case
+    runner = CannedRunner(answer)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(DependencyUnavailableError) as raised:
+        asyncio.run(call(runner))
+
+    assert [name for name, _, _ in runner.calls] == [operation]
+    assert type(raised.value) is DependencyUnavailableError
+    assert raised.value.dependency is Dependency.STORE
+    assert raised.value.log_fields == {"operation": operation, "error": cause}
+    assert [record for record in caplog.records if record.name.startswith("neuroctivity")] == []
