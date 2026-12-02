@@ -1,4 +1,5 @@
 import type { WorkbookCategoryId, WorkbookTopic, WorkbookTopicId } from '@/entities/workbook';
+import { matchesQuery } from '@/shared/lib';
 import { ALL_CATEGORIES } from '../config/topic-filter';
 import type { AllCategories } from '../config/topic-filter';
 
@@ -13,11 +14,9 @@ export const filterTopics = (
   topics: readonly WorkbookTopic[],
   { query, category }: TopicFilter,
   searchText: (topicId: WorkbookTopicId) => string,
-): WorkbookTopic[] => {
-  const needle = query.trim().toLocaleLowerCase();
-  return topics.filter(
+): WorkbookTopic[] =>
+  topics.filter(
     (topic) =>
       (category === ALL_CATEGORIES || topic.category === category) &&
-      (needle === '' || searchText(topic.id).includes(needle)),
+      matchesQuery(searchText(topic.id), query),
   );
-};

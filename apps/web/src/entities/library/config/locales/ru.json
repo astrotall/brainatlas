@@ -55,7 +55,7 @@
   "sources": {
     "allenBrainAtlas": {
       "label": "Allen Human Brain Atlas",
-      "description": "Экспрессия генов, МРТ и инструменты просмотра данных."
+      "description": "Атлас мозга человека: экспрессия генов, МРТ и инструменты просмотра данных."
     },
     "brainAtlases": {
       "label": "Human Brain Project · Brain Atlases",

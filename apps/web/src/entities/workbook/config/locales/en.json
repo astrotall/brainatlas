@@ -145,7 +145,7 @@
       "title": "Synapses and neurotransmitters",
       "intro": "A synapse is a specialised junction that transmits signals between neurons or between a neuron and another cell. It can be chemical or electrical.",
       "body": "At a chemical synapse, an action potential reaches the axon terminal and triggers neurotransmitter release from vesicles. The transmitter crosses the synaptic cleft and binds receptors on the postsynaptic cell. The effect depends on receptor and cell type: it can increase or decrease the likelihood of activity. Transmitters are cleared, for example by reuptake or enzymatic breakdown.",
-      "keywords": "химический электрический медиатор рецептор везикула синаптическая щель neurotransmitter receptor vesicle cleft",
+      "keywords": "химический электрический медиатор рецептор везикула синаптическая щель дофамин допамин серотонин глутамат ГАМК ацетилхолин neurotransmitter receptor vesicle cleft dopamine serotonin glutamate GABA acetylcholine",
       "keyIdeas": {
         "k1": "Chemical synaptic transmission involves a transmitter and a receptor.",
         "k2": "The effect depends on the receptor; one transmitter does not imply one universal effect.",

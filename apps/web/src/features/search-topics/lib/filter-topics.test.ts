@@ -18,6 +18,7 @@ describe('filterTopics', () => {
     ['a Russian title word', 'Синапсы'],
     ['an English title word', 'synapses'],
     ['different case and spaces', '  СИНАПСЫ '],
+    ['two words apart', 'дофамин рецептор'],
   ])('finds a topic by %s', (_case, query) => {
     expect(ids({ query, category: ALL_CATEGORIES })).toContain(WORKBOOK_TOPIC.SYNAPSE);
   });
