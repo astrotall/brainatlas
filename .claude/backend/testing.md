@@ -473,7 +473,9 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
 - Not a reply, a reply to some other message, a non-text reply, a second reply, a reply after a
   rejection → a notice and no change. A command sent as a reply to a prompt is the translation.
 - The translation is stored for the **other** language than the original, for both languages.
-- **Failures:** Redis down → "try again"; Telegram down while telling that → swallowed and logged;
+- **Failures:** Redis down → "try again", for a tap as the callback answer and as a chat message, for
+  a message only in the chat (BRA-37); a failed callback answer still leaves the chat message; a
+  prompt that was sent but not stored → "try again", never "reply now", and one callback answer; Telegram down while telling that → swallowed and logged;
   a prompt that could not be sent → no mapping and no "reply now" answer; a card that cannot be
   edited → the approval still stands; a failing bot never changes the visitor's `202`.
 - **`/pending`:** oldest first, at most 10, the full count reported, decided reviews excluded, the
@@ -486,6 +488,8 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
 - **Orphan log (BRA-35):** a call that removed ids writes one `pending_orphan_removed` warning with
   the number removed, visible at the default level; a call that removed none writes nothing; a
   reply without both counts, or with a negative or non-integer one, fails closed and logs nothing.
+- **Leftover copies (BRA-34):** a tap on a second copy of a rejected review, with either button,
+  clears that copy and says "already rejected"; `/help` tells the moderator to do it.
 - **Identical translation (BRA-23):** the original exactly, in another case, with invisible
   characters and surrounding whitespace, with tabs for spaces → `SAME_AS_ORIGINAL`, still pending,
   card untouched, and the same prompt then accepts a real translation. A review of emoji, digits or
@@ -507,7 +511,41 @@ payload)`); every one of the 39 bytes flipped (bits 0 and 7), a position swapped
   normalization, case-sensitively, with `lower()` instead of `casefold()`, or as a substring; the
   letter condition dropped, inverted or requiring all letters; the orphan never removed, still
   counted, still listed (killed by "no `review_record_skipped` for an orphan"), its hash deleted
-  instead of its index entry, a damaged hash removed too, or the whole index scanned.
+  instead of its index entry, a damaged hash removed too, or the whole index scanned. For BRA-37
+  also: a failed tap not answered, answered with another notice, or without the chat message; a
+  message answered as a tap; the prompt announced before it is stored; a failed callback answer not
+  swallowed. For BRA-34: a settled tap leaving the copy as it was; the help line removed.
+
+### Redis answers and damaged values (BRA-37)
+
+- **Provider answer** (`test_upstash.py`, through a mocked HTTP transport, never a fake `Evaluate`):
+  the request, its timeouts and the decoded answer equal those of the official client; a non-ASCII
+  token fails the call, not the construction; a value or a body that is
+  not UTF-8, not base64, non-ASCII base64, `null`, a list, a string, no `result`, an object as the
+  result → a store failure with `operation` and the exception type, for a lookup, `/pending` and the
+  public list; a body that is not JSON and the quota reply → unreachable; other error replies → not.
+- **Programming errors stay visible:** `ZeroDivisionError`, `ValueError`, `AttributeError` and
+  `AssertionError` from the call itself, a request that cannot be encoded, and an error while
+  sending all escape.
+- **Stored values** (`test_redis_store.py`): `created_at` at −1, 0, the last millisecond of the year
+  9999, one past it, 2^48, 1e20 (`OSError`), ±1e22 (`OverflowError`), 400 and 5,000 digits; bytes that
+  are not UTF-8 in a value, the status or a field name → damaged on lookup, skipped in `/pending`,
+  the good record still listed and the total unchanged.
+- **Wrong-shaped answers:** every adapter method names its own script and the exception type and
+  logs nothing itself; through the app they write one `service_unavailable` line.
+- **Mutation checks** (run by hand with `PYTHONDONTWRITEBYTECODE=1`: two mutants of the same size
+  written in one second otherwise share a stale `.pyc`; every one must turn a test red): the range
+  check removed, one-sided, off by one at 0 or too low; only `OverflowError` caught; the UTF-8
+  conversion removed or lossy; `reading` without the operation, the cause or one of its exception
+  types, with the message instead of the type, or logging; each `reading` site unwrapped or naming
+  another script; `as_expected` accepting a bool or any integer; the limiter range off by one;
+  `ValueError` or `AttributeError` dropped from the decoding failures, or narrowed to
+  `UnicodeDecodeError`; `JSONDecodeError` not kept unreachable, or an undecodable answer made so; the
+  runner catching `Exception`, `ValueError`, `AttributeError` or `AssertionError`; the guard put
+  around the whole request; the key count, the keys, the telemetry flag or the base64 header changed; httpx's default
+  timeout; the headers passed to the client constructor.
+  Moving the upper bound between the years 10000 and 10889 is equivalent: `datetime` refuses those
+  years itself.
 
 ### Visit counter (BRA-8)
 

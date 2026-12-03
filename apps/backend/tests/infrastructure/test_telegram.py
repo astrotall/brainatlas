@@ -357,3 +357,10 @@ def test_a_verdict_without_the_published_review_never_shows_the_name(verdict: Ve
 
 def test_the_help_says_the_name_is_published_untranslated() -> None:
     assert "Имя автора публикуется как есть, без перевода." in NOTICES[Notice.HELP]
+
+
+def test_the_help_says_how_to_clear_leftover_copies_of_a_rejected_card() -> None:
+    assert (
+        "Если после отказа в чате остались копии карточки, нажмите любую кнопку на каждой — текст сотрётся."
+        in NOTICES[Notice.HELP].splitlines()
+    )

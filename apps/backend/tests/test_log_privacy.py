@@ -117,6 +117,36 @@ def test_any_other_redis_failure_writes_one_service_unavailable_line(
     assert_private(output, REVIEW_TEXT, "WRONGTYPE")
 
 
+@pytest.mark.parametrize(
+    ("path", "operation", "answer"),
+    [
+        ("/api/reviews?lang=ru", "list_approved", [REVIEW_TEXT]),
+        ("/api/reviews?lang=ru", "list_approved", [1, REVIEW_TEXT, REVIEW_TEXT]),
+        ("/api/stats", "read_visit_stats", [REVIEW_TEXT, 1]),
+    ],
+)
+def test_a_wrong_shaped_redis_answer_writes_one_line_with_its_cause_and_nothing_stored(
+    capsys: pytest.CaptureFixture[str], path: str, operation: str, answer: list[object]
+) -> None:
+    client = client_over(Upstash(answer=answer))
+    configure_logging("warning")
+    written(capsys)
+
+    response = client.get(path)
+
+    output = written(capsys)
+    service_lines = [line for line in output.splitlines() if "review_record_skipped" not in line]
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert only_line("\n".join(service_lines)) == {
+        "level": "warning",
+        "event": "service_unavailable",
+        "dependency": "store",
+        "operation": operation,
+        "error": "MalformedRecordError",
+    }
+    assert_private(output, REVIEW_TEXT, REVIEW_TEXT[:16])
+
+
 def test_a_failed_submit_writes_one_line_and_never_the_review_or_the_token(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

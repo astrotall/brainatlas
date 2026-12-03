@@ -28,6 +28,7 @@ from neuroctivity.application.ports import (
     ModerationNotifier,
     ModerationStore,
     Notice,
+    PromptBook,
     UpdateLedger,
     Verdict,
 )
@@ -239,11 +240,12 @@ class ModerationHarness:
     update_ids: Iterator[int] = field(default_factory=lambda: count(1))
     store_port: ModerationStore | None = None
     ledger_port: UpdateLedger | None = None
+    prompts_port: PromptBook | None = None
 
     def moderate(self) -> Moderate:
         ports = ModerationPorts(
             store=self.store_port or self.store,
-            prompts=self.prompts,
+            prompts=self.prompts_port or self.prompts,
             updates=self.ledger_port or self.updates,
             chat=self.chat,
             stopwatch=self.stopwatch,

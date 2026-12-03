@@ -270,9 +270,13 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 
 ## Moderation through Telegram (BRA-7)
 
-One bot, one private chat: `TELEGRAM_MODERATION_CHAT_ID` is the moderator's own user id and
-`TELEGRAM_MODERATOR_IDS` lists who may act (today the same id). The code stays generic (a chat plus
+One bot, one group chat: `TELEGRAM_MODERATION_CHAT_ID` is the moderators' group and
+`TELEGRAM_MODERATOR_IDS` lists the users who may act in it. The code stays generic (a chat plus
 a user allowlist) but nothing group-specific is built; `/pending@BotName` is tolerated.
+
+**Upgrading the group to a supergroup changes its chat id.** Update `TELEGRAM_MODERATION_CHAT_ID` in
+Vercel afterwards and redeploy; until then new cards are not delivered to the group and every tap and
+message in it is ignored. `/pending` then re-sends the reviews submitted in between.
 
 1. **Card.** After a review is stored, `ModerationNotifier.review_submitted(review)` sends a card:
    rating, the author's name, original language, time, short id, the review text, and the buttons Approve / Reject
@@ -283,10 +287,11 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    warning `moderation_notifier_unconfigured` with the missing names, then
    `moderation_notify_skipped` (review id only) per review. Nothing is lost: `/pending` re-sends.
 2. **Approve** sends a force-reply prompt that replies to the card, stores
-   `tg:prompt:{chat}:{message}` → review id + card (7 days), then marks the card "awaiting
-   translation" with both buttons kept. The tap is acknowledged only after the prompt exists; if
-   the prompt cannot be sent the answer is "temporary error". Tapping again sends another prompt;
-   the first valid reply wins.
+   `tg:prompt:{chat}:{message}` → review id + card (7 days), acknowledges the tap, then marks the
+   card "awaiting translation" with both buttons kept. The tap is acknowledged only after the prompt
+   exists **and is stored** (BRA-37), so the moderator is never asked to reply to a prompt the bot
+   does not know; if either fails the answer is "temporary error". Tapping again sends another
+   prompt; the first valid reply wins.
 3. **The reply** to a prompt is the translation. It is validated, then `approve_review` runs. The
    card is edited to the approved state (buttons removed) and the bot confirms. A reply to a prompt
    is always a translation, even when it starts with `/`; commands count only outside prompt
@@ -305,17 +310,31 @@ a user allowlist) but nothing group-specific is built; `/pending@BotName` is tol
    The script returns how many ids it removed, and a call that removed any logs one
    `pending_orphan_removed` warning with `count` only (BRA-35), at no extra Redis command. If the
    script ran but its answer never arrived, the removal is not logged: that call is logged as
-   `moderation_store_unavailable`.
+   `moderation_store_unavailable` with `operation: list_pending`. Accepted (BRA-37): only an index id
+   with no hash was removed, so no data is lost, and reporting it later would need a stored counter.
 
-**Known gap: copied cards keep the text (BRA-34, follow-up).** Each `/pending` sends a fresh copy
+**Known gap: copied cards keep the text (BRA-34, open, deferred).** Each `/pending` sends a fresh copy
 of every pending card, and a card's message id is not stored. A reject edits only the card that was
-tapped, so the other copies keep the review text and their buttons. Impact is low: the text stays
-only in the moderator's own private chat, which already showed it, and a tap on a copy reads the
-current state and clears that copy. Since BRA-40 a copy also shows the author's name; that adds no
-copy and no reader, so the gap is the same in kind. The design recorded in BRA-34: one live card per review
-(`tg:card:{review}` swapped with `SET … GET` whenever a card is sent, the previous copy edited to a
-stub without text or buttons, the key taken with `GETDEL` on a decision), about +2 commands per
-submit, per card re-sent and per decision.
+tapped, so the other copies keep the review text, the author's name and their buttons, in a group
+that several people read. What limits it:
+
+- Extra copies exist only for reviews that a `/pending` re-sent.
+- A moderator's tap on any button of a leftover copy reads the current state and clears that copy,
+  also after the tombstone expired (`/help` says so;
+  `test_a_tap_on_a_second_copy_of_a_rejected_review_clears_that_copy`).
+- Turn on the group's auto-delete timer (one week). It also covers what no card tracking would: a
+  moderator's own translation message for a review rejected later. `/pending` restores a card that
+  expired while its review was waiting. Not verified: that the timer covers the bot's messages; it
+  does not touch messages sent before it was turned on.
+
+The card tracking recorded in BRA-34 (`tg:card:{review}` swapped with `SET … GET` whenever a card is
+sent, the previous copy edited to a stub, `GETDEL` on a decision) is not built. Its Redis cost is
+small (+2 commands per submit, per card re-sent and per decision), but a group allows a bot 20
+messages a minute (https://core.telegram.org/bots/faq) and a `/pending` of 10 cards would add up to
+10 edits to its 11 messages. Whether edits count is not documented; a refused edit would leave a copy
+with its text and no longer tracked. Cards sent before such a change could not be found either.
+Deleting instead of editing is limited to 48 hours by the Bot API. Reconsider it if `/pending`
+becomes routine or people other than moderators join the group.
 
 **Interrupted update: accepted, not fixed (BRA-23).** The `update_id` is claimed before the use
 case runs. If the function is killed mid-update (timeout, crash), Telegram retries the update and
@@ -344,7 +363,10 @@ answer is an empty `200`, including malformed and unsupported updates, strangers
 because Telegram retries anything else. Then the allowlist (chat id, user id, not a bot) — still
 no Redis call — then the `update_id` claim (`tg:update:{id}`, 24 h, Telegram's own retention),
 then the use case. If Redis fails mid-way the moderator is told to try again; the tap or reply is
-the retry. The route is `include_in_schema=False`: it is not part of the public contract or the
+the retry. A tap gets the notice twice (BRA-37): as the callback answer, so the button stops
+spinning, and as a chat message, because the toast vanishes and an old callback can no longer be
+answered. Nothing that can fail in Redis runs after a tap's success answer, so a callback is answered
+once; keep that order. The route is `include_in_schema=False`: it is not part of the public contract or the
 generated frontend types.
 
 **Logs** carry event names, review ids and update ids; never the token (it is in the Bot API URL,
@@ -476,8 +498,8 @@ Names only; `.env.example` lists them, values live in Vercel.
 | `LOG_LEVEL`                                                                    | optional             | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"                        |
 | `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                           |
 | `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                             |
-| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderator's own user id (private chat with the bot)                                                         |
-| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act; today only the moderator's id                                                            |
+| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderators' group; update it after an upgrade to a supergroup (the id changes)                              |
+| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act in the group                                                                              |
 
 A missing `REVIEW_CURSOR_SECRET`, or either cursor secret equal to `CLIENT_HASH_SECRET`, disables
 only the list: `GET` and `HEAD /api/reviews` answer `503 service_unavailable` and the variable
@@ -530,13 +552,22 @@ or the production refusals cannot fire.
 
 ### Redis: client, keys and scripts
 
-The official `upstash-redis` client over Upstash's REST API: one HTTPS request per call. Its
-`httpx.AsyncClient` is created with the client and keeps connections alive, so `UpstashEvaluate`
+Upstash's REST API: one HTTPS request per call. `UpstashEvaluate` posts the `EVAL` command with its
+own `httpx.AsyncClient` and uses the official `upstash-redis` package for the headers
+(`make_headers`) and for decoding (`format_response`). It does not use the package's `Redis` client
+(BRA-37): that sends and decodes in one call, so catching a decoding error there would also hide a
+programming error made while sending. The headers go with each request, so a token that cannot be a
+header fails the Redis calls and not the start of the app. A test compares the request (method, URL,
+headers, body, timeouts) and the decoded answer with `Redis.eval`, so an upgrade of the package that changes either turns it red.
+
+The `httpx.AsyncClient` keeps connections alive, so `UpstashEvaluate`
 is built once per function instance by `wiring.py` and lives as long as it; code that owns a
-short-lived one (a live test) closes it with `aclose()` in the event loop that used it. Retries and telemetry are off and every call is cut
-off after 2 s (`BoundedScriptRunner`; the client itself has no timeout). Only the listed
-transport, decoding and Upstash errors become `503`; their text is never logged or returned, only
-the exception type. A programming error is not disguised as an outage.
+short-lived one (a live test) closes it with `aclose()` in the event loop that used it. There are no
+retries and no telemetry, and every call is cut off after 2 s (`BoundedScriptRunner`; the client
+itself has no timeout). Only the listed transport, decoding and Upstash errors become `503`; their text is never
+logged or returned, only the exception type. A programming error is not disguised as an outage:
+`ValueError` and `AttributeError` count as a failure only inside `decoded_answer`, never around the
+request or the runner.
 
 Every operation is **one Lua script** (`infrastructure/redis_scripts.py`), so it is atomic and one
 HTTPS round trip. It is **not** one billed command: Upstash bills `EVAL` as one command **plus one
@@ -554,9 +585,23 @@ the failure is handled (see "Logging"):
   JSON, or an Upstash reply that **starts with** `ERR max requests limit exceeded` or
   `ERR max daily request limit exceeded` (the quota replies; the text is matched, never logged).
 - **any other store failure** (`DependencyUnavailableError`): every other Redis error reply
-  (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`), a reply the client cannot decode, or an
-  answer of the wrong shape. These mean a bug or a broken configuration, so they stay `503`
-  everywhere.
+  (`WRONGTYPE`, a Lua error, `WRONGPASS`, `NOSCRIPT`), a reply that cannot be decoded (not base64,
+  not UTF-8, JSON of another shape), or an answer of the wrong shape. These mean a bug, damaged data
+  or a broken configuration, so they stay `503` everywhere. An adapter reads every answer inside
+  `with reading(SCRIPT):` (`redis_store.py`), which turns a wrong shape into this error with the
+  script and the exception type; never raise a bare `DependencyUnavailableError` there. Only a lookup
+  differs: it raises `DamagedRecordError` with the review id.
+
+**Damaged stored values (BRA-37).** A `created_at` outside `0`–`MAX_POSITION_MILLISECONDS` or past the
+year 9999 makes the record damaged: skipped in a listing (`review_record_skipped`), a
+`DamagedRecordError` on lookup. The range is checked before the conversion because Python raises
+`ValueError`, `OSError` or `OverflowError` depending on the size. A value that is not UTF-8 is a
+damaged record only where the parsers see bytes (fakeredis). In production the whole answer is
+decoded first, so **one such value makes every read that includes it a `503`** (a page of the list,
+`/pending` or a lookup) until it is removed by hand; the log names the operation and
+`UnicodeDecodeError`, not the review. Accepted: our writes are JSON text, so only a write from
+outside can store one. Turning base64 off was rejected, because how Upstash renders invalid bytes
+then is not documented.
 
 Only the visit counter treats the two differently (it fails open on the first); every other caller
 sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailableError`.
@@ -1271,8 +1316,10 @@ Configured once, in `create_app`, before the wiring writes its startup warnings
   `moderation_store_unavailable` (the webhook, with `update_id`). The fields travel in the error's
   `log_fields`: a Redis failure carries `operation` (the script) and `error` (the exception type);
   a Turnstile outage adds `reason` and `detail` (see the plan-limit section); a damaged review
-  found on lookup adds `reason: review_record_malformed` and `review_id` (BRA-35). The former
-  `redis_unavailable`, `turnstile_unavailable` and `review_record_malformed` events are retired:
+  found on lookup adds `reason: review_record_malformed` and `review_id` (BRA-35). An answer of the
+  wrong shape carries `operation` and `error` like any other Redis failure (BRA-37). The former
+  `redis_unavailable`, `turnstile_unavailable`, `review_record_malformed` and
+  `review_listing_malformed` events are retired:
   search for `operation`, `dependency` or `reason` instead. During an outage at 2,000 page views a
   day this halves the visit lines, about 4,000 → 2,000 a day. Nothing is throttled or de-duplicated
   in the function: it keeps no state between requests.
