@@ -82,8 +82,8 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - Text at the minimum length − 1, the minimum, the maximum, the maximum + 1 — after
   normalization, counted in code points (an astral emoji is one). Whitespace-only text is empty,
   and so is text of only Hangul fillers or Braille blanks, or of combining marks with no base
-  (`too_short`); `x`×9 + a filler is `too_short`, and so are 50 non-characters and `x`×9 +
-  U+E0FFF.
+  (`too_short`); `x`×9 + a filler is `too_short`, and so are a mark + 9 letters (also after a
+  space), 50 non-characters and `x`×9 + U+E0FFF; a mark + 10 letters is accepted.
 - A link in the text (`http://`, `https://`, `www.`, a bare domain) is rejected.
 - `lang` outside `ru` / `en` is rejected.
 - Unknown or extra fields are rejected; so is an unknown or repeated query parameter.
@@ -131,15 +131,16 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   marks in a row; `👩‍🔬` and `❤️` kept; Hebrew, Arabic and mixed-direction names, `|`, `:`, a
   name that looks like a member, HTML and `J.R.R. Tolkien` kept as written. Length in code points:
   50 ASCII and 50 four-byte emoji accepted, 51 of either `too_long`, also when the 51st code point
-  is a combining mark NFC cannot compose or comes from a collapsed line break; 50 letters with 10
-  non-characters are accepted, 51 with one `too_long`. Links
+  is a combining mark NFC cannot compose or comes from a collapsed line break; a leading mark
+  before 50 letters is accepted as 50 (also after a space), before 51 it is `too_long`; 50
+  letters with 10 non-characters are accepted, 51 with one `too_long`. Links
   (`site.com`, `t.me/…`, `www.`, `https://`, an e-mail) → `links_not_allowed`. A number, a boolean,
   an array or an object → `invalid`. `Name` → `unknown_field`, a repeated `name` key → `body`
   invalid. A bad or blank name is reported together with a bad rating and text
   (`[rating, text, name]`, an omitted name too), never hides them or is hidden by them; the domain
   reports a bad text before a blank name. No
   error body contains the name. A bad name never reaches Turnstile, the rate limiter or the store.
-- **Normalization sweep:** see "Normalization (BRA-43, BRA-44, BRA-50)" below; the name sweep runs one
+- **Normalization sweep:** see "Normalization (BRA-43, BRA-44, BRA-50, BRA-51)" below; the name sweep runs one
   pass only, and a second validation of its result leaves it unchanged.
 - **Contract:** the request `name` is `string(1..50)`, in `required`, no `anyOf`, no `default`;
   `FieldReason` ends with `required`; the listed `name` is `string(1..50)`, not required, never
@@ -158,10 +159,14 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   until the `DEL`.
 - **Cost** (`test_command_costs.py`): a name adds no command to submit (4), approve (8), list (2)
   or the rebuild (`n + 4 + 1`); reject is 11.
-- **Card and privacy:** the name is on its own line before the language, as plain text with no
-  `parse_mode`, in quotes (`Имя: «…»`, also for `«Анна»`, `не указано»` and a filler); a visitor
-  who typed `не указано` gets `Имя: «не указано»` and never the unquoted line; `Имя: не указано`
-  unquoted only for a legacy review stored without one; kept on the awaiting card and the approved verdict,
+- **Card and privacy:** the name is plain text with no `parse_mode`, under an `Имя:` label and
+  alone on the next line after `│ `, directly before the language line (BRA-51): the line is
+  exactly `│ ` + the name for `Анна`, `«Анна»`, `не указано»`, `Анна» Язык: английский «x`, a
+  fake `Получен:` line, `Язык: английский` itself, `│ Анна`, a Hebrew name, a filler and a stored
+  leading mark, the card keeps exactly one `Язык:` and one `Получен:` line, both below it, and
+  nothing in the name is escaped or replaced; a visitor who typed `не указано` gets
+  `│ не указано` and never the one-line form; `Имя: не указано` on one line only for a legacy
+  review stored without one; kept on the awaiting card and the approved verdict,
   never on a rejected or a review-less verdict; the help says it is published untranslated; the
   longest card (1,000 + 50 four-byte characters, awaiting) fits 4,096 UTF-16 units. No log line,
   on a failed submit, a damaged hash or member, or a full moderation round, contains the name.
@@ -192,7 +197,7 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   name. A name of only Hangul fillers, a Braille blank or a lone combining mark was accepted here;
   BRA-43 made it `required` (see below).
 
-### Normalization (BRA-43, BRA-44, BRA-50)
+### Normalization (BRA-43, BRA-44, BRA-50, BRA-51)
 
 - **Blank look-alikes** (`tests/domain/test_review.py`): `BLANK_LOOKALIKES` is exactly U+115F,
   U+1160, U+3164, U+FFA0, U+2800 (the assigned default-ignorable code points the category filter
@@ -211,10 +216,15 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   code points Unicode 15.0 does not know (U+0378, U+1FAE9, U+1FAC6, U+1FAEA, U+2EBF0); U+FFFC,
   U+FFFD and those are each a valid one-character name. `site\uFFFF.com` and `site.\U000E0FFFcom`
   stay links. `unicodedata.unidata_version` is pinned to `15.0.0` by a test.
-- **Visible base:** a lone mark, marks only, a lone VS16, keycap or CGJ, marks between spaces or
-  lines, two marks around a joiner, a mark between fillers → `""` (name `required`, text and
-  translation `too_short`). Kept: a lone spacing mark `ः`, a skin tone, `🧠`, `1⃣`, `❤️`, a mark
-  before a letter, a mark after a space and a letter, `.`.
+- **Visible base and the start (BRA-51):** a lone mark, marks only, a lone VS16, keycap or CGJ,
+  marks between spaces or lines, two marks around a joiner, a mark between fillers → `""` (name
+  `required`, text and translation `too_short`). Kept: a lone spacing mark `ः`, a skin tone, `🧠`,
+  `1⃣`, `❤️`, a mark after a space and a letter, `.`. The value starts at its first visible
+  character: a mark before a letter, after a leading space, before a space or a joiner, marks and
+  a CGJ across a line, a mark between a filler and a non-character, six marks before `e` + U+0301
+  are all dropped (`é`); a leading spacing mark (`ःAnna`, accepted: it may draw a dotted circle),
+  a mark after a line break or an inner space and marks after a base are kept. A legacy original
+  with a leading mark and a non-character equals its unchanged translation (`is_untranslated`).
 - **Limits:** `x`×50 + 10 fillers → 50 accepted; 25 + 30 Braille blanks + 25 → 50 accepted;
   `x`×51 + a filler `too_long`; 60 fillers `required` (was `too_long`).
 - **One pass:** `x` + 4 marks + two joiners + a mark → 4 marks; the same with a zero-width space;
@@ -226,24 +236,39 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   and `normalize_author_name` (seed 4040), pools with fillers, CGJ, VS16, keycap and a spacing
   mark, and since BRA-50 non-characters, reserved ranges, VS17, U+0378 and U+1FAE9, **one pass**:
   the same input gives the same output twice, the output is a fixed point, NFC, trimmed, empty or
-  with a visible character, no run over 4 marks, no joiner next to whitespace, another joiner or
-  an edge, no blank look-alike, no removed category and no unusable code point. Probed once by
-  hand beyond the seeds: every code point (U+0000–U+10FFFF, surrogates skipped) in 7 contexts
-  through both functions is a fixed point, NFC, capped and free of look-alikes.
+  starting with a visible character, no run over 4 marks, no joiner next to whitespace, another
+  joiner or an edge, no blank look-alike, no removed category and no unusable code point. Probed
+  once by hand beyond the seeds: every code point (U+0000–U+10FFFF, surrogates skipped) in 7
+  contexts through both functions is a fixed point, NFC, capped and free of look-alikes; for
+  BRA-50 / BRA-51 (15,568,896 outputs) also starting with a visible character and free of unusable
+  code points, and against the previous normalizer the only differences are an unusable code point
+  removed (53,690) or leading non-visible characters dropped (7,992).
 - **Mutation checks for BRA-43 / BRA-44** (run by hand; all 14 turned a test red): each of the
   five code points left out of the set; whole Hangul blocks removed instead; the look-alikes turned
   into spaces; the visible-base rule removed; marks counted as a base; the joiner counted as a
   base; a letter-or-digit rule instead (refuses `🧠`); the mark cap before the joiner removal (the
   old order); NFC before the joiner removal; the look-alikes removed after the joiner removal; the
-  translation stored raw; the card name unquoted; the transport normalizing the name on its own;
-  the letter condition of `is_untranslated` read on the raw original.
+  translation stored raw; the card name unquoted (BRA-44's quotes; BRA-51 replaced them); the
+  transport normalizing the name on its own; the letter condition of `is_untranslated` read on the
+  raw original.
+- **Mutation checks for BRA-50 / BRA-51** (run by hand with bytecode caching off; 35 of 37
+  turned a test red): each of the five ranges dropped; the nFFFE / nFFFF check dropped or masked
+  with `0xFFFF`; each range bound moved inwards by one (eight); U+FFEF and U+E1000 taken in;
+  U+E0100–U+E01EF taken in; every `Cn` removed instead (U+FFEF, U+1FAE9 kept); unusable code
+  points turned into spaces; removed after the joiner step or after NFC; the start rule deleted;
+  only marks skipped (not spaces and joiners); the first visible character dropped too; `Mc`
+  skipped; the rule applied after every line break; trailing marks dropped as well; the card name
+  back in quotes on the label line; the prefix dropped; the prefix on the legacy line; `»`
+  replaced in the name. Widening U+2065 to U+2064–U+2066 or U+FFF8 to U+FFFB and splitting
+  U+E0000–U+E00FF around the tags change no output (the neighbours are `Cf`) but turn the
+  exact-set test red. Equivalent and surviving: `.strip()` as `.rstrip()` (leading whitespace is
+  never a visible character) and the order of the checks in `visible_character`.
 - **Edge cases probed:** a name ending in a joiner and a filler loses both; `ᄀ` + U+1160 + `ᅡ`
   becomes `가`; U+0344 (NFC expands it to two marks) is capped after NFC; a legacy original
-  `ㅤ👍👍👍` can keep `👍👍👍` as its translation; a joiner left after a removed non-character
-  goes too (BRA-50). Accepted: a mark after a leading space keeps the mark at the start once
-  trimmed (`́Anna`, it sits on the quote on the card); a name may imitate the next card line inside
-  its own quotes (`Анна» Язык: английский «x`), while the real lines stay below it; an unassigned
-  code point outside the fixed ranges counts as visible (it draws a box or a newer glyph).
+  `ㅤ👍👍👍` can keep `👍👍👍` as its translation. BRA-50 / BRA-51: `\n` + U+0301, U+0344, VS17
+  and CGJ before a letter are dropped at the start; a joiner left after a removed non-character
+  goes too. Accepted: a leading spacing mark stays (`ःAnna`); an unassigned code point outside
+  the fixed ranges counts as visible (it draws a box or a newer glyph).
 - **Stored data:** nothing is rewritten; a stored name that the rule now refuses loads, is
   approved and listed unchanged (`bounded_name` checks only the length).
 

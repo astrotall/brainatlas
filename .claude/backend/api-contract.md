@@ -191,11 +191,16 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
   4. NFC; at most 4 combining marks in a row are kept;
   5. more than one blank line in a row becomes one blank line;
   6. leading and trailing whitespace is trimmed;
-  7. a value with no visible character left, only whitespace, combining marks (`Mn`, `Me`) and
-     joiners, becomes empty: a lone combining mark, a lone emoji variation selector or keycap,
-     marks between spaces. One visible character is enough (a letter, a digit, an emoji, a symbol,
-     a spacing mark, punctuation, or a code point newer than the server's Unicode version), so a
-     name of one emoji is valid.
+  7. the value starts at its first visible character (BRA-51): whitespace, combining marks
+     (`Mn`, `Me`) and joiners before it are dropped, so ` ́Anna` becomes `Anna`, and a value with
+     no visible character left becomes empty: a lone combining mark, a lone emoji variation
+     selector or keycap, marks between spaces. One visible character is enough (a letter, a digit,
+     an emoji, a symbol, a spacing mark, punctuation, or a code point newer than the server's
+     Unicode version), so a name of one emoji is valid. A spacing mark (`Mc`) is visible and stays
+     at the start. Only the start is affected: a mark after a line break or an inner space stays.
+     At the limits this counts: a mark + 50 letters is a valid 50-character name (it was
+     `too_long`), a mark + 9 letters is a `too_short` text and a mark + `a` a `too_short`
+     translation.
 
   Every removal comes before NFC and the mark cap, so **one pass is a fixed point** (BRA-44):
   normalizing the result again changes nothing. The transport and the domain both normalize, by
@@ -214,7 +219,7 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
   `test_the_unicode_version_is_the_one_the_rules_were_checked_against` fails on any other
   version. An upgrade leaves the BRA-50 removals as they are and changes only code points that the
   new version assigns: a new format character is then removed, a new combining mark joins the cap
-  and no longer counts as visible, a new space collapses. Stored values are never normalized again, so
+  and is dropped at the start, a new space collapses. Stored values are never normalized again, so
   only new submissions and the same-as-original check of a translation see the difference. On an
   upgrade, re-read this list, move the pin and re-run the full code-point probe (testing.md).
   `unicodedata2` would decouple the version from Python, but it is a dependency the rules do not

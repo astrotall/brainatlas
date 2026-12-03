@@ -216,7 +216,6 @@ def test_a_value_without_a_visible_base_character_normalizes_to_nothing(raw: str
         "🧠",
         f"1{COMBINING_KEYCAP}",
         f"❤{EMOJI_VARIATION_SELECTOR}",
-        f"{COMBINING_ACUTE}a",
         f"a {COMBINING_ACUTE}",
         ".",
     ],
@@ -226,12 +225,56 @@ def test_a_value_without_a_visible_base_character_normalizes_to_nothing(raw: str
         "emoji",
         "keycap",
         "emoji-presentation",
-        "mark-before",
         "mark-after-space",
         "dot",
     ],
 )
 def test_one_visible_base_character_is_enough(kept: str) -> None:
+    assert normalize_review_text(kept) == kept
+
+
+@pytest.mark.parametrize(
+    ("raw", "normalized"),
+    [
+        (f"{COMBINING_ACUTE}a", "a"),
+        (f" {COMBINING_ACUTE}Anna", "Anna"),
+        (f"{COMBINING_ACUTE} Anna", "Anna"),
+        (f"{COMBINING_ACUTE}{ZERO_WIDTH_JOINER}Anna", "Anna"),
+        (f"{EMOJI_VARIATION_SELECTOR}{COMBINING_KEYCAP}\n{COMBINING_GRAPHEME_JOINER} Anna", "Anna"),
+        (f"{HANGUL_FILLER}{COMBINING_ACUTE}{chr(0xFFFE)}Anna", "Anna"),
+        (f"{COMBINING_ACUTE * 6}e{COMBINING_ACUTE}", "é"),
+    ],
+    ids=[
+        "mark-before",
+        "mark-after-a-leading-space",
+        "mark-before-a-space",
+        "mark-before-a-joiner",
+        "marks-across-a-line",
+        "mark-between-removed-characters",
+        "marks-before-a-composed-letter",
+    ],
+)
+def test_a_value_starts_at_its_first_visible_base_character(raw: str, normalized: str) -> None:
+    assert normalize_review_text(raw) == normalized
+    assert normalize_author_name(raw) == normalized
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        f"{DEVANAGARI_VISARGA}Anna",
+        f"one\n{COMBINING_ACUTE}two",
+        f"one {COMBINING_ACUTE}two",
+        f"1{COMBINING_KEYCAP}{COMBINING_ACUTE}",
+    ],
+    ids=[
+        "leading-spacing-mark",
+        "mark-after-a-line-break",
+        "mark-after-an-inner-space",
+        "marks-after-a-base",
+    ],
+)
+def test_marks_after_the_first_visible_base_character_are_kept(kept: str) -> None:
     assert normalize_review_text(kept) == kept
 
 
@@ -323,6 +366,7 @@ def test_rejects_every_other_rating(rating: object) -> None:
         "x" * 1000,
         "🧠" * 1000,
         f"{ZERO_WIDTH_SPACE * 500}{'x' * 1000}",
+        f"{COMBINING_ACUTE}{'x' * 10}",
         f"{chr(0xFFFF) * 500}{'x' * 1000}",
     ],
 )
@@ -346,6 +390,8 @@ def test_accepts_text_whose_normalized_length_is_inside_the_limits(text: str) ->
         (ZERO_WIDTH_JOINER * 12, RuleViolation.TOO_SHORT),
         (f"x{COMBINING_ACUTE * 999}", RuleViolation.TOO_SHORT),
         (f"ab{chr(10) * 600}cd", RuleViolation.TOO_SHORT),
+        (f"{COMBINING_ACUTE}{'x' * 9}", RuleViolation.TOO_SHORT),
+        (f" {COMBINING_ACUTE}{'x' * 9}", RuleViolation.TOO_SHORT),
         (chr(0xFFFE) * 30, RuleViolation.TOO_SHORT),
         (f"{'x' * 5}{chr(0xE0FFF) * 10}{'x' * 4}", RuleViolation.TOO_SHORT),
         (f"great course, see example{chr(0xFFFF)}.com", RuleViolation.LINKS_NOT_ALLOWED),
@@ -460,6 +506,7 @@ def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw
         (HANGUL_FILLER * 5, RuleViolation.TOO_SHORT),
         (f"a{HALFWIDTH_HANGUL_FILLER}", RuleViolation.TOO_SHORT),
         (COMBINING_ACUTE * 2, RuleViolation.TOO_SHORT),
+        (f"{COMBINING_ACUTE}a", RuleViolation.TOO_SHORT),
         (f"a{chr(0xFDD0)}", RuleViolation.TOO_SHORT),
         ("x" * 1001, RuleViolation.TOO_LONG),
         ("go to example.com", RuleViolation.LINKS_NOT_ALLOWED),
@@ -490,8 +537,9 @@ def test_the_review_minimum_still_applies_to_review_text() -> None:
         (" Good\u200b course ", "Good course"),
         ("Good\tcourse", "Good course"),
         ("课程很好", "课程很好"),
+        ("Good course", f"{COMBINING_ACUTE}Good course{chr(0xFFFE)}"),
     ],
-    ids=["exact", "case", "casefold", "nfc-nfd", "invisible-and-trim", "tab", "cjk"],
+    ids=["exact", "case", "casefold", "nfc-nfd", "invisible-and-trim", "tab", "cjk", "legacy-leading-mark"],
 )
 def test_a_translation_equal_to_the_original_after_normalization_and_case_is_untranslated(
     translation: str, original: str
@@ -617,6 +665,8 @@ def test_a_name_that_is_blank_after_normalization_is_required(raw: str) -> None:
         ("🧠", "🧠"),
         (f"q{COMBINING_ACUTE * 50}", f"q{COMBINING_ACUTE * 4}"),
         ("не указано", "не указано"),
+        (f"{COMBINING_ACUTE}{'x' * MAX_NAME_LENGTH}", "x" * MAX_NAME_LENGTH),
+        (f" {COMBINING_ACUTE}Anna", "Anna"),
         (f"{'x' * MAX_NAME_LENGTH}{chr(0xFFFF) * 10}", "x" * MAX_NAME_LENGTH),
         (f"{'x' * 25}{chr(0xE01F0) * 30}{'x' * 25}", "x" * MAX_NAME_LENGTH),
         (f"Anna{chr(0xE0100)}", f"Anna{chr(0xE0100)}"),
@@ -635,6 +685,7 @@ def test_a_name_is_normalized_to_one_visible_line(raw: str, name: str) -> None:
         f"{'x' * 25} {'x' * 25}",
         SCIENTIST * 17,
         f"{'e' * MAX_NAME_LENGTH}{COMBINING_ACUTE}{COMBINING_ACUTE}",
+        f"{COMBINING_ACUTE}{'x' * (MAX_NAME_LENGTH + 1)}",
         f"{'x' * (MAX_NAME_LENGTH + 1)}{chr(0xFFFE)}",
     ],
 )
@@ -808,7 +859,7 @@ def assert_one_pass_invariants(normalize: Callable[[str], str], raw: str, case: 
     assert normalize(once) == once, (case, raw)
     assert unicodedata.is_normalized("NFC", once), (case, raw)
     assert once == once.strip(), (case, raw)
-    assert once == "" or has_visible_base(once), (case, raw)
+    assert once == "" or has_visible_base(once[0]), (case, raw)
     assert not any(is_unusable_code_point(character) for character in once), (case, raw)
     assert longest_combining_run(once) <= MAX_COMBINING_RUN, (case, raw)
     assert not has_stray_joiner(once), (case, raw)

@@ -309,6 +309,25 @@ def test_a_legacy_review_without_a_name_stays_listed_without_the_name_key() -> N
         assert items[named_id]["name"] == "Мария"
 
 
+def test_a_review_stored_before_the_leading_mark_and_noncharacter_rules_is_listed_unchanged() -> None:
+    harness = Harness()
+    client = client_for(harness)
+    client.post(URL, json=SUBMISSION)
+    [review_id] = harness.store.reviews
+    stored_name = f"\u0301Anna{chr(0xFFFE)}"
+    stored_text = f"\u0301Great course{chr(0xE0FFF)}"
+    harness.store.reviews[review_id] = replace(
+        harness.store.reviews[review_id], name=stored_name, text=stored_text
+    )
+    approve_all(harness)
+
+    response = client.get(LIST_URL)
+
+    assert_documented(response, URL, "get")
+    [item] = response.json()["items"]
+    assert (item["name"], item["text"]) == (stored_name, stored_text)
+
+
 def test_the_moderator_is_notified_with_the_name_and_the_logs_never_hold_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

@@ -72,6 +72,7 @@ def test_accepts_text_inside_the_limits_counted_in_code_points_after_trimming(
         (BRAILLE_BLANK * 50, "too_short"),
         (f"{'x' * 9}{HALFWIDTH_HANGUL_FILLER}", "too_short"),
         (f"{COMBINING_ACUTE} " * 10, "too_short"),
+        (f" {COMBINING_ACUTE}{'x' * 9}", "too_short"),
         (chr(0xFFFE) * 50, "too_short"),
         (f"{'x' * 9}{chr(0xE0FFF)}", "too_short"),
         ("x" * 1001, "too_long"),
@@ -286,6 +287,7 @@ def test_rejects_an_undocumented_list_query(client: TestClient, query: str, fiel
         ("김민준", "김민준"),
         ("🧠", "🧠"),
         ("не указано", "не указано"),
+        (f" {COMBINING_ACUTE}{'x' * 50}", "x" * 50),
         (f"{'x' * 50}{chr(0xFFFF) * 10}", "x" * 50),
         (f"Anna {chr(0x1FAE9)}", f"Anna {chr(0x1FAE9)}"),
     ],
@@ -360,10 +362,10 @@ BODY_ENCODINGS = pytest.mark.parametrize(
 
 
 @BODY_ENCODINGS
-def test_noncharacters_are_removed_however_the_body_encodes_them(
+def test_noncharacters_and_a_leading_mark_are_removed_however_the_body_encodes_them(
     client: TestClient, harness: Harness, encode: Callable[[dict[str, object]], bytes]
 ) -> None:
-    content = encode({**VALID, "name": f"An{chr(0xFFFF)}n{chr(0x10FFFF)}a{chr(0xE0FFF)}"})
+    content = encode({**VALID, "name": f"{COMBINING_ACUTE}An{chr(0xFFFF)}n{chr(0x10FFFF)}a{chr(0xE0FFF)}"})
 
     response = client.post(URL, content=content, headers=JSON_HEADERS)
 
@@ -421,6 +423,7 @@ def test_an_omitted_name_is_reported_together_with_a_bad_text(client: TestClient
         ("Anna t.me/anna", "links_not_allowed"),
         (f"site{BRAILLE_BLANK}.com", "links_not_allowed"),
         (f"{'x' * 51}{HANGUL_FILLER}", "too_long"),
+        (f"{COMBINING_ACUTE}{'x' * 51}", "too_long"),
         (f"site{chr(0xFFFF)}.com", "links_not_allowed"),
         (5, "invalid"),
         (True, "invalid"),

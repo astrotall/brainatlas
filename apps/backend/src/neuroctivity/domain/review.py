@@ -102,6 +102,10 @@ def is_visible_base(character: str) -> bool:
     )
 
 
+def from_first_visible_base(text: str) -> str:
+    return next((text[index:] for index, character in enumerate(text) if is_visible_base(character)), "")
+
+
 def unify_line_breaks(text: str) -> str:
     for line_break in LINE_BREAKS:
         text = text.replace(line_break, "\n")
@@ -123,8 +127,7 @@ def normalize_review_text(text: str) -> str:
     visible = "".join(visible_character(character) for character in unified)
     joined = STRAY_JOINER.sub("", visible)
     composed = limit_combining_marks(unicodedata.normalize("NFC", joined))
-    text = BLANK_LINES.sub("\n" * (MAX_BLANK_LINES + 1), composed).strip()
-    return text if any(is_visible_base(character) for character in text) else ""
+    return from_first_visible_base(BLANK_LINES.sub("\n" * (MAX_BLANK_LINES + 1), composed).strip())
 
 
 def text_violation(text: str, min_length: int = MIN_TEXT_LENGTH) -> RuleViolation | None:
