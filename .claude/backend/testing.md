@@ -82,7 +82,8 @@ This is the checklist. These are the cases worth writing; the happy path is assu
 - Text at the minimum length − 1, the minimum, the maximum, the maximum + 1 — after
   normalization, counted in code points (an astral emoji is one). Whitespace-only text is empty,
   and so is text of only Hangul fillers or Braille blanks, or of combining marks with no base
-  (`too_short`); `x`×9 + a filler is `too_short`.
+  (`too_short`); `x`×9 + a filler is `too_short`, and so are 50 non-characters and `x`×9 +
+  U+E0FFF.
 - A link in the text (`http://`, `https://`, `www.`, a bare domain) is rejected.
 - `lang` outside `ru` / `en` is rejected.
 - Unknown or extra fields are rejected; so is an unknown or repeated query parameter.
@@ -119,7 +120,9 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   omitted, `null`, `""`, spaces, NBSP, narrow NBSP, ideographic space, zero-width space or joiner,
   BOM, an RLO alone, a lone surrogate (sent as a JSON escape), each Hangul filler (U+3164, U+FFA0,
   U+115F, U+1160) and the Braille blank (U+2800) alone or 60 of them, an RLM before a filler, a
-  lone combining mark, 30 marks, a lone VS16, two marks around a joiner → `422` with exactly
+  lone combining mark, 30 marks, a lone VS16, two marks around a joiner, a lone non-character,
+  60 × U+10FFFF, U+2065 / U+FFF0 / U+E0000 between spaces, a non-character between two marks,
+  and non-characters sent as JSON escapes or raw UTF-8 → `422` with exactly
   `[("name", "required")]`, an omitted key included (never `missing`), in the domain
   `RuleViolation.REQUIRED`; a blank name never reaches Turnstile, the rate limiter, the store or
   the notifier, and a domain `REQUIRED` raised after the schema is still `422 required`; line breaks
@@ -128,14 +131,15 @@ This is the checklist. These are the cases worth writing; the happy path is assu
   marks in a row; `👩‍🔬` and `❤️` kept; Hebrew, Arabic and mixed-direction names, `|`, `:`, a
   name that looks like a member, HTML and `J.R.R. Tolkien` kept as written. Length in code points:
   50 ASCII and 50 four-byte emoji accepted, 51 of either `too_long`, also when the 51st code point
-  is a combining mark NFC cannot compose or comes from a collapsed line break. Links
+  is a combining mark NFC cannot compose or comes from a collapsed line break; 50 letters with 10
+  non-characters are accepted, 51 with one `too_long`. Links
   (`site.com`, `t.me/…`, `www.`, `https://`, an e-mail) → `links_not_allowed`. A number, a boolean,
   an array or an object → `invalid`. `Name` → `unknown_field`, a repeated `name` key → `body`
   invalid. A bad or blank name is reported together with a bad rating and text
   (`[rating, text, name]`, an omitted name too), never hides them or is hidden by them; the domain
   reports a bad text before a blank name. No
   error body contains the name. A bad name never reaches Turnstile, the rate limiter or the store.
-- **Normalization sweep:** see "Normalization (BRA-43, BRA-44)" below; the name sweep runs one
+- **Normalization sweep:** see "Normalization (BRA-43, BRA-44, BRA-50)" below; the name sweep runs one
   pass only, and a second validation of its result leaves it unchanged.
 - **Contract:** the request `name` is `string(1..50)`, in `required`, no `anyOf`, no `default`;
   `FieldReason` ends with `required`; the listed `name` is `string(1..50)`, not required, never
@@ -188,7 +192,7 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   name. A name of only Hangul fillers, a Braille blank or a lone combining mark was accepted here;
   BRA-43 made it `required` (see below).
 
-### Normalization (BRA-43, BRA-44)
+### Normalization (BRA-43, BRA-44, BRA-50)
 
 - **Blank look-alikes** (`tests/domain/test_review.py`): `BLANK_LOOKALIKES` is exactly U+115F,
   U+1160, U+3164, U+FFA0, U+2800 (the assigned default-ignorable code points the category filter
@@ -197,6 +201,16 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   of marks (merged and capped at 4) is removed. Real Hangul is kept: syllables, compatibility jamo
   `ㅋㅋ`, conjoining jamo (`ᄀ` + `ᅡ` → `가`), archaic `ᅚ`. `Anna⠀Maria` → `AnnaMaria`, never a
   space, so `site⠀.com`, `siteㅤ.com` and `site.ﾠcom` stay links.
+- **Unusable code points (BRA-50):** `is_unusable_code_point` holds exactly 66 + 3,866 code
+  points, all of them `Cn` or `Cf`, every non-character among them (a sweep of U+0000–U+10FFFF).
+  Every non-character, plane by plane, and the edges and middles of the reserved ranges (U+2065,
+  U+FFF0, U+FFF4, U+FFF8, U+E0000, U+E0002, U+E0080, U+E00FF, U+E01F0, U+E0800, U+E0FFF) are
+  removed alone, twelve in a row, at the edges, inside a word, on blank lines, next to a joiner,
+  between `e` and U+0301 (composed `é`) and between two runs of marks (merged, capped at 4).
+  Kept: U+FDCF, U+FDF0, U+FFEF, U+FFFC, U+FFFD, U+1FFFD, U+DFFFD, U+E0100, U+E01EF, U+E1000, and
+  code points Unicode 15.0 does not know (U+0378, U+1FAE9, U+1FAC6, U+1FAEA, U+2EBF0); U+FFFC,
+  U+FFFD and those are each a valid one-character name. `site\uFFFF.com` and `site.\U000E0FFFcom`
+  stay links. `unicodedata.unidata_version` is pinned to `15.0.0` by a test.
 - **Visible base:** a lone mark, marks only, a lone VS16, keycap or CGJ, marks between spaces or
   lines, two marks around a joiner, a mark between fillers → `""` (name `required`, text and
   translation `too_short`). Kept: a lone spacing mark `ः`, a skin tone, `🧠`, `1⃣`, `❤️`, a mark
@@ -210,10 +224,11 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   normalized in one pass (`test_moderation.py`).
 - **Property tests:** 3,000 seeded hostile inputs each for `normalize_review_text` (seed 4042)
   and `normalize_author_name` (seed 4040), pools with fillers, CGJ, VS16, keycap and a spacing
-  mark added, **one pass**: the same input gives the same output twice, the output is a fixed
-  point, NFC, trimmed, empty or with a visible character, no run over 4 marks, no joiner next to
-  whitespace, another joiner or an edge, no blank look-alike and no removed category. Probed once
-  by hand beyond the seeds: every code point (U+0000–U+10FFFF, surrogates skipped) in 7 contexts
+  mark, and since BRA-50 non-characters, reserved ranges, VS17, U+0378 and U+1FAE9, **one pass**:
+  the same input gives the same output twice, the output is a fixed point, NFC, trimmed, empty or
+  with a visible character, no run over 4 marks, no joiner next to whitespace, another joiner or
+  an edge, no blank look-alike, no removed category and no unusable code point. Probed once by
+  hand beyond the seeds: every code point (U+0000–U+10FFFF, surrogates skipped) in 7 contexts
   through both functions is a fixed point, NFC, capped and free of look-alikes.
 - **Mutation checks for BRA-43 / BRA-44** (run by hand; all 14 turned a test red): each of the
   five code points left out of the set; whole Hangul blocks removed instead; the look-alikes turned
@@ -224,10 +239,11 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   the letter condition of `is_untranslated` read on the raw original.
 - **Edge cases probed:** a name ending in a joiner and a filler loses both; `ᄀ` + U+1160 + `ᅡ`
   becomes `가`; U+0344 (NFC expands it to two marks) is capped after NFC; a legacy original
-  `ㅤ👍👍👍` can keep `👍👍👍` as its translation. Accepted: a mark after a leading space keeps
-  the mark at the start once trimmed (`́Anna`, it sits on the quote on the card); a name may
-  imitate the next card line inside its own quotes (`Анна» Язык: английский «x`), while the real
-  lines stay below it. Unassigned code points and non-characters are kept (BRA-50).
+  `ㅤ👍👍👍` can keep `👍👍👍` as its translation; a joiner left after a removed non-character
+  goes too (BRA-50). Accepted: a mark after a leading space keeps the mark at the start once
+  trimmed (`́Anna`, it sits on the quote on the card); a name may imitate the next card line inside
+  its own quotes (`Анна» Язык: английский «x`), while the real lines stay below it; an unassigned
+  code point outside the fixed ranges counts as visible (it draws a box or a newer glyph).
 - **Stored data:** nothing is rewritten; a stored name that the rule now refuses loads, is
   approved and listed unchanged (`bounded_name` checks only the length).
 

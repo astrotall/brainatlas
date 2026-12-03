@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from http import HTTPStatus
 
 import pytest
@@ -71,6 +72,8 @@ def test_accepts_text_inside_the_limits_counted_in_code_points_after_trimming(
         (BRAILLE_BLANK * 50, "too_short"),
         (f"{'x' * 9}{HALFWIDTH_HANGUL_FILLER}", "too_short"),
         (f"{COMBINING_ACUTE} " * 10, "too_short"),
+        (chr(0xFFFE) * 50, "too_short"),
+        (f"{'x' * 9}{chr(0xE0FFF)}", "too_short"),
         ("x" * 1001, "too_long"),
         ("🧠" * 1001, "too_long"),
     ],
@@ -283,6 +286,8 @@ def test_rejects_an_undocumented_list_query(client: TestClient, query: str, fiel
         ("김민준", "김민준"),
         ("🧠", "🧠"),
         ("не указано", "не указано"),
+        (f"{'x' * 50}{chr(0xFFFF) * 10}", "x" * 50),
+        (f"Anna {chr(0x1FAE9)}", f"Anna {chr(0x1FAE9)}"),
     ],
 )
 def test_accepts_a_name_inside_the_limit_and_stores_it_normalized(
@@ -315,6 +320,8 @@ BLANK_NAMES = [
     f"{HANGUL_FILLER} {BRAILLE_BLANK}",
     COMBINING_ACUTE,
     f"{COMBINING_ACUTE}{ZERO_WIDTH_JOINER}{COMBINING_ACUTE}",
+    chr(0xFFFE),
+    f"{chr(0xFDD0)} {chr(0x10FFFF)} {chr(0x2065)}",
 ]
 
 
@@ -336,6 +343,42 @@ def test_an_omitted_name_is_required(client: TestClient, harness: Harness) -> No
 @pytest.mark.parametrize("name", BLANK_NAMES)
 def test_a_null_or_blank_name_is_required(client: TestClient, harness: Harness, name: str | None) -> None:
     assert post_raw(client, {**VALID, "name": name}) == [("name", "required")]
+    assert harness.store.reviews == {}
+
+
+def escaped_json(body: dict[str, object]) -> bytes:
+    return json.dumps(body).encode()
+
+
+def raw_utf8_json(body: dict[str, object]) -> bytes:
+    return json.dumps(body, ensure_ascii=False).encode()
+
+
+BODY_ENCODINGS = pytest.mark.parametrize(
+    "encode", [escaped_json, raw_utf8_json], ids=["json-escapes", "raw-utf8"]
+)
+
+
+@BODY_ENCODINGS
+def test_noncharacters_are_removed_however_the_body_encodes_them(
+    client: TestClient, harness: Harness, encode: Callable[[dict[str, object]], bytes]
+) -> None:
+    content = encode({**VALID, "name": f"An{chr(0xFFFF)}n{chr(0x10FFFF)}a{chr(0xE0FFF)}"})
+
+    response = client.post(URL, content=content, headers=JSON_HEADERS)
+
+    assert response.status_code == HTTPStatus.ACCEPTED, response.text
+    [review] = harness.store.reviews.values()
+    assert review.name == "Anna"
+
+
+@BODY_ENCODINGS
+def test_a_name_of_only_noncharacters_is_required_however_the_body_encodes_it(
+    client: TestClient, harness: Harness, encode: Callable[[dict[str, object]], bytes]
+) -> None:
+    content = encode({**VALID, "name": f"{chr(0xFFFE)}{chr(0x10FFFF)}"})
+
+    assert field_reasons(client.post(URL, content=content, headers=JSON_HEADERS)) == [("name", "required")]
     assert harness.store.reviews == {}
 
 
@@ -378,6 +421,7 @@ def test_an_omitted_name_is_reported_together_with_a_bad_text(client: TestClient
         ("Anna t.me/anna", "links_not_allowed"),
         (f"site{BRAILLE_BLANK}.com", "links_not_allowed"),
         (f"{'x' * 51}{HANGUL_FILLER}", "too_long"),
+        (f"site{chr(0xFFFF)}.com", "links_not_allowed"),
         (5, "invalid"),
         (True, "invalid"),
         (["Anna"], "invalid"),

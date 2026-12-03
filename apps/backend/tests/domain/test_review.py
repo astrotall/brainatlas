@@ -20,6 +20,7 @@ from neuroctivity.domain.review import (
     RuleViolation,
     StoredReview,
     is_untranslated,
+    is_unusable_code_point,
     new_pending_review,
     normalize_author_name,
     normalize_review_text,
@@ -60,6 +61,27 @@ EMOJI_VARIATION_SELECTOR = chr(0xFE0F)
 COMBINING_KEYCAP = chr(0x20E3)
 DEVANAGARI_VISARGA = chr(0x0903)
 SKIN_TONE = chr(0x1F3FB)
+CHECKED_UNICODE_VERSION = "15.0.0"
+NONCHARACTERS = (
+    *range(0xFDD0, 0xFDF0),
+    *(plane << 16 | low for plane in range(0x11) for low in (0xFFFE, 0xFFFF)),
+)
+RESERVED_IGNORABLE_SAMPLES = (
+    0x2065,
+    0xFFF0,
+    0xFFF4,
+    0xFFF8,
+    0xE0000,
+    0xE0002,
+    0xE0080,
+    0xE00FF,
+    0xE01F0,
+    0xE0800,
+    0xE0FFF,
+)
+UNUSABLE_CODE_POINT_COUNT = 66 + 3866
+KEPT_NEIGHBOURS = (0xFDCF, 0xFDF0, 0xFFEF, 0xFFFC, 0xFFFD, 0x1FFFD, 0xDFFFD, 0xE0100, 0xE01EF, 0xE1000)
+NEWER_THAN_THE_DATABASE = (0x0378, 0x1FAE9, 0x1FAC6, 0x1FAEA, 0x2EBF0)
 T0 = datetime(2026, 11, 28, 10, 30, tzinfo=UTC)
 REVIEW_ID = UUID(int=7)
 
@@ -213,6 +235,50 @@ def test_one_visible_base_character_is_enough(kept: str) -> None:
     assert normalize_review_text(kept) == kept
 
 
+def test_the_unicode_version_is_the_one_the_rules_were_checked_against() -> None:
+    assert unicodedata.unidata_version == CHECKED_UNICODE_VERSION
+
+
+def test_the_unusable_code_points_are_exactly_the_noncharacters_and_the_reserved_ignorables() -> None:
+    unusable = [code for code in range(0x110000) if is_unusable_code_point(chr(code))]
+
+    assert len(unusable) == UNUSABLE_CODE_POINT_COUNT
+    assert set(NONCHARACTERS) <= set(unusable)
+    assert {unicodedata.category(chr(code)) for code in unusable} == {"Cn", "Cf"}
+
+
+@pytest.mark.parametrize("code", [*NONCHARACTERS, *RESERVED_IGNORABLE_SAMPLES], ids=hex)
+@pytest.mark.parametrize(
+    ("template", "normalized"),
+    [
+        ("{c}", ""),
+        ("{c}{c}{c}{c}{c}{c}{c}{c}{c}{c}{c}{c}", ""),
+        ("{c}word{c}", "word"),
+        ("wo{c}rd", "word"),
+        (" {c} word {c} ", "word"),
+        ("one\n{c}\n{c}\n{c}\ntwo", "one\n\ntwo"),
+        (f"👩{ZERO_WIDTH_JOINER}{{c}}", "👩"),
+        (f"a{ZERO_WIDTH_JOINER}{{c}}b", f"a{ZERO_WIDTH_JOINER}b"),
+        (f"e{{c}}{COMBINING_ACUTE}", "é"),
+        (f"x{COMBINING_ACUTE * 3}{{c}}{COMBINING_ACUTE * 3}", f"x{COMBINING_ACUTE * 4}"),
+    ],
+)
+def test_unusable_code_points_are_removed_like_invisible_characters(
+    code: int, template: str, normalized: str
+) -> None:
+    assert normalize_review_text(template.format(c=chr(code))) == normalized
+
+
+@pytest.mark.parametrize("code", [*KEPT_NEIGHBOURS, *NEWER_THAN_THE_DATABASE], ids=hex)
+def test_assigned_neighbours_and_characters_newer_than_the_database_are_kept(code: int) -> None:
+    assert normalize_review_text(f"a{chr(code)}b") == f"a{chr(code)}b"
+
+
+@pytest.mark.parametrize("code", [0xFFFC, 0xFFFD, *NEWER_THAN_THE_DATABASE], ids=hex)
+def test_a_character_the_database_does_not_know_yet_is_a_visible_base(code: int) -> None:
+    assert validated_name(chr(code)) == chr(code)
+
+
 @pytest.mark.parametrize(
     ("raw", "normalized"),
     [
@@ -250,7 +316,16 @@ def test_rejects_every_other_rating(rating: object) -> None:
     assert (raised.value.field, raised.value.violation) == (ReviewField.RATING, RuleViolation.INVALID)
 
 
-@pytest.mark.parametrize("text", ["x" * 10, "x" * 1000, "🧠" * 1000, f"{ZERO_WIDTH_SPACE * 500}{'x' * 1000}"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x" * 10,
+        "x" * 1000,
+        "🧠" * 1000,
+        f"{ZERO_WIDTH_SPACE * 500}{'x' * 1000}",
+        f"{chr(0xFFFF) * 500}{'x' * 1000}",
+    ],
+)
 def test_accepts_text_whose_normalized_length_is_inside_the_limits(text: str) -> None:
     assert 10 <= len(validated_text(text)) <= 1000
 
@@ -271,6 +346,9 @@ def test_accepts_text_whose_normalized_length_is_inside_the_limits(text: str) ->
         (ZERO_WIDTH_JOINER * 12, RuleViolation.TOO_SHORT),
         (f"x{COMBINING_ACUTE * 999}", RuleViolation.TOO_SHORT),
         (f"ab{chr(10) * 600}cd", RuleViolation.TOO_SHORT),
+        (chr(0xFFFE) * 30, RuleViolation.TOO_SHORT),
+        (f"{'x' * 5}{chr(0xE0FFF) * 10}{'x' * 4}", RuleViolation.TOO_SHORT),
+        (f"great course, see example{chr(0xFFFF)}.com", RuleViolation.LINKS_NOT_ALLOWED),
         ("x" * 1001, RuleViolation.TOO_LONG),
         ("🧠" * 1001, RuleViolation.TOO_LONG),
         ("great course, see example.com", RuleViolation.LINKS_NOT_ALLOWED),
@@ -382,6 +460,7 @@ def test_a_translation_needs_two_visible_characters_and_is_stored_normalized(raw
         (HANGUL_FILLER * 5, RuleViolation.TOO_SHORT),
         (f"a{HALFWIDTH_HANGUL_FILLER}", RuleViolation.TOO_SHORT),
         (COMBINING_ACUTE * 2, RuleViolation.TOO_SHORT),
+        (f"a{chr(0xFDD0)}", RuleViolation.TOO_SHORT),
         ("x" * 1001, RuleViolation.TOO_LONG),
         ("go to example.com", RuleViolation.LINKS_NOT_ALLOWED),
         ("https://x", RuleViolation.LINKS_NOT_ALLOWED),
@@ -480,6 +559,10 @@ SCIENTIST = f"👩{ZERO_WIDTH_JOINER}🔬"
         COMBINING_ACUTE * 30,
         EMOJI_VARIATION_SELECTOR,
         f"{COMBINING_ACUTE}{ZERO_WIDTH_JOINER}{COMBINING_ACUTE}",
+        chr(0xFFFE),
+        chr(0x10FFFF) * (MAX_NAME_LENGTH + 10),
+        f"{chr(0x2065)} {chr(0xFFF0)} {chr(0xE0000)}",
+        f"{COMBINING_ACUTE}{chr(0xFDEF)}{COMBINING_ACUTE}",
     ],
 )
 def test_a_name_that_is_blank_after_normalization_is_required(raw: str) -> None:
@@ -534,6 +617,10 @@ def test_a_name_that_is_blank_after_normalization_is_required(raw: str) -> None:
         ("🧠", "🧠"),
         (f"q{COMBINING_ACUTE * 50}", f"q{COMBINING_ACUTE * 4}"),
         ("не указано", "не указано"),
+        (f"{'x' * MAX_NAME_LENGTH}{chr(0xFFFF) * 10}", "x" * MAX_NAME_LENGTH),
+        (f"{'x' * 25}{chr(0xE01F0) * 30}{'x' * 25}", "x" * MAX_NAME_LENGTH),
+        (f"Anna{chr(0xE0100)}", f"Anna{chr(0xE0100)}"),
+        (f"Anna {chr(0x1FAE9)}", f"Anna {chr(0x1FAE9)}"),
     ],
 )
 def test_a_name_is_normalized_to_one_visible_line(raw: str, name: str) -> None:
@@ -548,6 +635,7 @@ def test_a_name_is_normalized_to_one_visible_line(raw: str, name: str) -> None:
         f"{'x' * 25} {'x' * 25}",
         SCIENTIST * 17,
         f"{'e' * MAX_NAME_LENGTH}{COMBINING_ACUTE}{COMBINING_ACUTE}",
+        f"{'x' * (MAX_NAME_LENGTH + 1)}{chr(0xFFFE)}",
     ],
 )
 def test_a_name_longer_than_the_limit_in_code_points_is_too_long(raw: str) -> None:
@@ -568,6 +656,8 @@ def test_a_name_longer_than_the_limit_in_code_points_is_too_long(raw: str) -> No
         f"site{BRAILLE_BLANK}.com",
         f"site{HANGUL_FILLER}.com",
         f"site.{HALFWIDTH_HANGUL_FILLER}com",
+        f"site{chr(0xFFFF)}.com",
+        f"site.{chr(0xE0FFF)}com",
     ],
 )
 def test_a_name_with_a_link_is_refused(raw: str) -> None:
@@ -655,6 +745,22 @@ HOSTILE_POOLS = (
     "".join(
         (*FILLERS, COMBINING_GRAPHEME_JOINER, EMOJI_VARIATION_SELECTOR, COMBINING_KEYCAP, DEVANAGARI_VISARGA)
     ),
+    "".join(
+        chr(code)
+        for code in (
+            0xFFFE,
+            0xFFFF,
+            0xFDD0,
+            0x10FFFF,
+            0x2065,
+            0xFFF0,
+            0xE0000,
+            0xE0FFF,
+            0xE0100,
+            0x0378,
+            0x1FAE9,
+        )
+    ),
 )
 REMOVED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co"})
 REMOVED_FROM_NAMES = REMOVED_CATEGORIES | {"Zl", "Zp"}
@@ -703,6 +809,7 @@ def assert_one_pass_invariants(normalize: Callable[[str], str], raw: str, case: 
     assert unicodedata.is_normalized("NFC", once), (case, raw)
     assert once == once.strip(), (case, raw)
     assert once == "" or has_visible_base(once), (case, raw)
+    assert not any(is_unusable_code_point(character) for character in once), (case, raw)
     assert longest_combining_run(once) <= MAX_COMBINING_RUN, (case, raw)
     assert not has_stray_joiner(once), (case, raw)
     assert not BLANK_LOOKALIKES & set(once), (case, raw)

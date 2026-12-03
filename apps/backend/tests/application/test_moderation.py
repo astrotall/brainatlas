@@ -150,6 +150,7 @@ def test_the_reply_is_stored_as_the_other_language_and_publishes_the_review(
         ("\u200b\u200b", Notice.TOO_SHORT),
         ("\u3164\u3164\u2800", Notice.TOO_SHORT),
         ("\u0301\u0301", Notice.TOO_SHORT),
+        ("a\ufffe\U000e0fff", Notice.TOO_SHORT),
         ("x" * 1001, Notice.TOO_LONG),
         ("🧠" * 1001, Notice.TOO_LONG),
         ("See example.com for more", Notice.LINKS_NOT_ALLOWED),

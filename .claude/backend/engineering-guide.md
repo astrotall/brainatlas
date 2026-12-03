@@ -205,7 +205,8 @@ The system boundary is where trust changes. Validate hard there, trust freely in
 - The **author name** (BRA-40, required since BRA-42) is data the same way: validated with the
   text's normalization plus whitespace collapsed to one space (`validated_name`, at most 50 code
   points, no links; blank after normalization is `RuleViolation.REQUIRED`, and the normalization
-  removes the blank look-alikes and empties a value with no visible character, BRA-43), stored as
+  removes the blank look-alikes and empties a value with no visible character, BRA-43, and
+  removes the non-characters and reserved default-ignorables, BRA-50), stored as
   written, shown on the card on its own line and in quotes (`Имя: «…»`, BRA-44) so a right-to-left
   name cannot mix with the rating or the id and a visitor who types `не указано` is never mistaken
   for a review without a name, and **never translated**: `publish()` returns it unchanged in both languages. The
@@ -222,7 +223,8 @@ The system boundary is where trust changes. Validate hard there, trust freely in
   submissions only. A name or text stored earlier that the current rule would refuse (only Hangul
   fillers, a lone combining mark) is not rewritten and not re-validated on read: `parse_review`
   checks only the stored bounds, so it loads, is approved and is listed as stored, and the card
-  shows it in quotes (`«ㅤ»`), which makes the blank look visible to the moderator.
+  shows it in quotes (`«ㅤ»`), which makes the blank look visible to the moderator. The same
+  holds for BRA-50: a stored value with a non-character is listed and approved unchanged.
 - The translation is written **by the moderator**, on approval (BRA-7); there is no model. It is
   still validated as text input with the domain rules of a review (`validated_translation`: the
   same normalization, one pass, at most 1000 code points, no links) except the minimum, which is **2**

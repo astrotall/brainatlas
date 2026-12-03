@@ -178,7 +178,14 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
      characters), surrogate and private-use characters are removed, and so are the characters
      that look blank but are letters or symbols in Unicode (BRA-43): the Hangul fillers U+3164,
      U+FFA0, U+115F, U+1160 and the Braille blank U+2800. They are removed, not turned into a
-     space, so `site⠀.com` is still a link; real Hangul syllables and jamo are kept;
+     space, so `site⠀.com` is still a link; real Hangul syllables and jamo are kept. The 66
+     non-characters (U+FDD0–U+FDEF and every U+nFFFE / U+nFFFF) and the reserved
+     default-ignorable code points U+2065, U+FFF0–U+FFF8, U+E0000–U+E00FF and U+E01F0–U+E0FFF
+     are removed the same way (BRA-50). Unicode's stability policy fixes both sets, so they do not
+     move with the Unicode version. Every other unassigned code point is **kept**: the server's
+     Unicode 15.0 (below) does not know newer emoji and scripts (U+1FAE9 🫩 is Unicode 16), and
+     removing every unassigned code point would delete them from a review. The variation
+     selectors U+E0100–U+E01EF are assigned marks and are kept;
   3. a zero-width joiner survives only between two visible characters (emoji sequences such as
      👩‍🔬 stay intact);
   4. NFC; at most 4 combining marks in a row are kept;
@@ -187,7 +194,8 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
   7. a value with no visible character left, only whitespace, combining marks (`Mn`, `Me`) and
      joiners, becomes empty: a lone combining mark, a lone emoji variation selector or keycap,
      marks between spaces. One visible character is enough (a letter, a digit, an emoji, a symbol,
-     a spacing mark, punctuation), so a name of one emoji is valid.
+     a spacing mark, punctuation, or a code point newer than the server's Unicode version), so a
+     name of one emoji is valid.
 
   Every removal comes before NFC and the mark cap, so **one pass is a fixed point** (BRA-44):
   normalizing the result again changes nothing. The transport and the domain both normalize, by
@@ -199,11 +207,25 @@ Deploy note: a CDN entry cached before BRA-46 (50 items, no `nextCursor`) may be
   it is used only inside the link check. The form should show the same counter, but the server is
   the authority: a text that looks long enough can still be `too_short` after normalization.
 
+  **Unicode version.** Categories, NFC and the link check's NFKC come from Python's
+  `unicodedata`, whose Unicode version changes only with a Python feature release (3.12 → 15.0.0,
+  3.13 → 15.1.0, 3.14 → 16.0.0), never with a patch release. Python is pinned to 3.12
+  (`requires-python`, `.python-version`), and
+  `test_the_unicode_version_is_the_one_the_rules_were_checked_against` fails on any other
+  version. An upgrade leaves the BRA-50 removals as they are and changes only code points that the
+  new version assigns: a new format character is then removed, a new combining mark joins the cap
+  and no longer counts as visible, a new space collapses. Stored values are never normalized again, so
+  only new submissions and the same-as-original check of a translation see the difference. On an
+  upgrade, re-read this list, move the pin and re-run the full code-point probe (testing.md).
+  `unicodedata2` would decouple the version from Python, but it is a dependency the rules do not
+  need.
+
 - **`name`** (BRA-40, required since BRA-42; generated type `name: string`). It is normalized
   like `text`, then every run of whitespace, line breaks included, becomes one space, so a name is
   always one line. Omitted, `null`, or empty after normalization (`""`, spaces, NBSP, only
   invisible characters such as a zero-width space, a joiner, a bidi control, a BOM or a lone
-  surrogate, only Hangul fillers or Braille blanks, or combining marks with nothing to sit on) is
+  surrogate, only Hangul fillers or Braille blanks, only non-characters or reserved
+  default-ignorables, or combining marks with nothing to sit on) is
   `reason: "required"` on `name`. A name needs one visible character, not a letter or a digit
   (BRA-43): the Hangul fillers are letters in Unicode, so a letter rule would not catch them, and
   it would refuse a name of emoji such as `🧠`. The reason is `required` also when the key is

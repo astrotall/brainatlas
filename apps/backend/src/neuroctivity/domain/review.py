@@ -24,6 +24,14 @@ KEPT_CONTROLS = frozenset({"\n"})
 SPACE_CONTROLS = frozenset({"\t", "\v", "\f"})
 LINE_BREAKS = ("\r\n", "\r", chr(0x2028), chr(0x2029), chr(0x85))
 REMOVED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co"})
+NONCHARACTER_SUFFIX = 0xFFFE
+REMOVED_CODE_POINT_RANGES = (
+    (0x2065, 0x2065),
+    (0xFDD0, 0xFDEF),
+    (0xFFF0, 0xFFF8),
+    (0xE0000, 0xE00FF),
+    (0xE01F0, 0xE0FFF),
+)
 COMBINING_CATEGORIES = frozenset({"Mn", "Me"})
 MAX_COMBINING_RUN = 4
 MAX_BLANK_LINES = 1
@@ -65,12 +73,23 @@ class ReviewRuleError(ValueError):
         self.violation = violation
 
 
+def is_unusable_code_point(character: str) -> bool:
+    code = ord(character)
+    return code & NONCHARACTER_SUFFIX == NONCHARACTER_SUFFIX or any(
+        first <= code <= last for first, last in REMOVED_CODE_POINT_RANGES
+    )
+
+
 def visible_character(character: str) -> str:
     if character in KEPT_CONTROLS or character == ZERO_WIDTH_JOINER:
         return character
     if character in SPACE_CONTROLS:
         return " "
-    if character in BLANK_LOOKALIKES or unicodedata.category(character) in REMOVED_CATEGORIES:
+    if (
+        character in BLANK_LOOKALIKES
+        or unicodedata.category(character) in REMOVED_CATEGORIES
+        or is_unusable_code_point(character)
+    ):
         return ""
     return character
 
