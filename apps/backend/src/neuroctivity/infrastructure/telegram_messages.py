@@ -20,6 +20,8 @@ TIME_FORMAT = "%d.%m.%Y %H:%M UTC"
 APPROVE_LABEL = "✅ Одобрить"
 REJECT_LABEL = "❌ Отклонить"
 NO_NAME = "не указано"
+NAME_LABEL = "Имя:"
+NAME_PREFIX = "│ "
 
 LANGUAGE_NAMES: Mapping[Language, str] = {Language.RU: "русский", Language.EN: "английский"}
 
@@ -64,8 +66,8 @@ def short_id(review_id: UUID) -> str:
     return str(review_id)[:SHORT_ID_LENGTH]
 
 
-def quoted_name(name: str | None) -> str:
-    return f"«{name}»" if name else NO_NAME
+def name_lines(name: str | None) -> str:
+    return f"{NAME_LABEL}\n{NAME_PREFIX}{name}" if name else f"{NAME_LABEL} {NO_NAME}"
 
 
 def card_text(review: StoredReview) -> str:
@@ -74,7 +76,7 @@ def card_text(review: StoredReview) -> str:
     header = (
         f"Отзыв на модерации · {short_id(review.id)}\n"
         f"Оценка: {stars} ({review.rating}/{MAX_RATING})\n"
-        f"Имя: {quoted_name(review.name)}\n"
+        f"{name_lines(review.name)}\n"
         f"Язык: {LANGUAGE_NAMES[review.lang]}\n"
         f"Получен: {received}"
     )
