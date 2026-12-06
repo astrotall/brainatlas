@@ -1,6 +1,8 @@
 export { classNames } from './class-names/class-names';
 export { useIsClient } from './client/use-is-client';
 export { useIsScrolledPast } from './scroll/use-is-scrolled-past';
+export { SCROLL_DIRECTION, useScrollDirection } from './scroll/use-scroll-direction';
+export type { ScrollDirection } from './scroll/use-scroll-direction';
 export { onceVisible } from './visibility/once-visible';
 export { formatCount } from './format/format-count';
 export { formatDate } from './format/format-date';
