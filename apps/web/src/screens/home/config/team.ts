@@ -45,7 +45,7 @@ export const TEAM: readonly TeamMember[] = [
   {
     id: TEAM_MEMBER.ALEXANDER_ZHAMKOCHYAN,
     color: BRAND_COLOR.AMBER,
-    avatar: PUBLIC_FILE.TEAM_AVATAR_DISGUISE,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_SMIRK,
     contacts: [
       email('alexzham13@gmail.com'),
       {
@@ -58,7 +58,7 @@ export const TEAM: readonly TeamMember[] = [
   {
     id: TEAM_MEMBER.MARGARITA_FEDINA,
     color: BRAND_COLOR.GREEN,
-    avatar: PUBLIC_FILE.TEAM_AVATAR_GRIN,
+    avatar: PUBLIC_FILE.TEAM_AVATAR_WINK,
     contacts: [email('mafedina17@gmail.com')],
   },
 ];

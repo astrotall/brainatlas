@@ -7,8 +7,8 @@ export const PUBLIC_FILE = {
   ATLAS_DATA_LICENSE: 'LICENSE-atlas-data.txt',
   THEME_INIT: 'theme-init.js',
   LOCALE_INIT: 'locale-init.js',
-  TEAM_AVATAR_DISGUISE: 'team-avatar-disguise.json',
-  TEAM_AVATAR_GRIN: 'team-avatar-grin.json',
+  TEAM_AVATAR_SMIRK: 'team-avatar-smirk.json',
+  TEAM_AVATAR_WINK: 'team-avatar-wink.json',
   TEAM_AVATAR_SUNGLASSES: 'team-avatar-sunglasses.json',
 } as const;
 
