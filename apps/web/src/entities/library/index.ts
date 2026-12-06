@@ -14,7 +14,13 @@ export type {
   SourceId,
   SourceKind,
 } from './config/library-sources';
-export { ALL_GROUPS, countSources, featuredLibrary, filterLibrary } from './lib/filter-library';
+export {
+  ALL_GROUPS,
+  countSources,
+  featuredLibrary,
+  filterLibrary,
+  suggestLibraryQuery,
+} from './lib/filter-library';
 export type { GroupFilter, LibraryFilter } from './lib/filter-library';
 export { sourceSearchText } from './lib/source-search-text';
 export { ResourceGroup } from './ui/resource-group';

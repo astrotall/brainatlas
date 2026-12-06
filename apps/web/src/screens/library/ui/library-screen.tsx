@@ -14,11 +14,13 @@ import {
   LIBRARY_GROUP_COLOR,
   ResourceGroup,
   sourceSearchText,
+  suggestLibraryQuery,
   useSourceLinks,
 } from '@/entities/library';
 import type { GroupFilter, LibraryFilter } from '@/entities/library';
 import { MAIN_CONTENT_ID } from '@/shared/config';
 import { PageHeading, Section, SelectField, TextField } from '@/shared/ui';
+import { LibraryEmpty } from './library-empty';
 
 const SEARCH_ID = 'library-search';
 const FILTER_ID = 'library-filter';
@@ -77,7 +79,12 @@ export const LibraryScreen = (): ReactNode => {
             </p>
           </div>
           {groups.length === 0 ? (
-            <p className="m-0 text-body text-muted">{t('page.empty')}</p>
+            <LibraryEmpty
+              suggestion={suggestLibraryQuery(LIBRARY_GROUPS, filter, sourceSearchText)}
+              onApply={(query) => {
+                setFilter({ ...filter, query });
+              }}
+            />
           ) : (
             <div className="grid gap-14 md:grid-cols-2">
               {groups.map((group) => (

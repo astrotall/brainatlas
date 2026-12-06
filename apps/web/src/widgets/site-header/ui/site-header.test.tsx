@@ -144,3 +144,44 @@ describe('SiteHeader while scrolling', () => {
     expect(desktopNav()).not.toHaveClass('fixed');
   });
 });
+
+describe('SiteHeader floating sections', () => {
+  const scrollPageTo = (y: number): void => {
+    act(() => {
+      Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+      fireEvent.scroll(window);
+    });
+  };
+
+  const sections = (): HTMLElement => {
+    const [desktop] = screen.getAllByRole('navigation', { name: t('nav.label') });
+    if (desktop === undefined) {
+      throw new Error('no sections');
+    }
+    return desktop;
+  };
+
+  afterEach(() => {
+    scrollPageTo(0);
+  });
+
+  it('tucks away while the page scrolls down and comes back on the way up', () => {
+    renderHeader();
+
+    scrollPageTo(HEADER_FLOAT_OFFSET_PX + 400);
+    expect(sections()).toHaveClass('opacity-0');
+
+    scrollPageTo(HEADER_FLOAT_OFFSET_PX + 200);
+    expect(sections()).not.toHaveClass('opacity-0');
+    expect(sections()).toHaveClass('fixed');
+  });
+
+  it('stays in place at the top of the page whatever the direction', () => {
+    renderHeader();
+
+    scrollPageTo(HEADER_FLOAT_OFFSET_PX - 10);
+
+    expect(sections()).not.toHaveClass('opacity-0');
+    expect(sections()).not.toHaveClass('fixed');
+  });
+});

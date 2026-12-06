@@ -6,11 +6,12 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitch } from '@/features/switch-language';
 import { ThemeToggle } from '@/features/switch-theme';
 import { useLocale } from '@/shared/i18n';
-import { classNames, useIsScrolledPast } from '@/shared/lib';
+import { classNames, SCROLL_DIRECTION, useIsScrolledPast, useScrollDirection } from '@/shared/lib';
 import { Button, BUTTON_SIZE, BUTTON_VARIANT, Icon, ICON, Logo } from '@/shared/ui';
 import { HEADER_FLOAT_OFFSET_PX, homeHref } from '../config/nav-items';
 import type { NavKey } from '../config/nav-items';
 import { MobileMenu } from './mobile-menu';
+import { sectionsClassName } from './sections-class-name';
 import { NavLinks } from './nav-links';
 import { SkipLink } from './skip-link';
 
@@ -27,6 +28,8 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
   const menuId = useId();
   const locale = useLocale();
   const isFloating = useIsScrolledPast(HEADER_FLOAT_OFFSET_PX);
+  const scrollDirection = useScrollDirection();
+  const isTucked = isFloating && scrollDirection === SCROLL_DIRECTION.DOWN;
 
   useEffect(() => {
     if (!isMenuOpen) {
@@ -60,11 +63,7 @@ export const SiteHeader = ({ isHome = false, activeItem }: SiteHeaderProps): Rea
         <NavLinks
           isHome={isHome}
           activeItem={activeItem}
-          className={classNames(
-            'hidden gap-6 lg:flex xl:gap-8',
-            isFloating &&
-              'fixed inset-x-0 top-3 mx-auto w-fit animate-float-in rounded-full border border-line bg-page px-7 shadow-lg motion-reduce:animate-none',
-          )}
+          className={sectionsClassName(isFloating, isTucked)}
           linkClassName="text-nav"
         />
         <div className="hidden items-center gap-2 lg:flex">

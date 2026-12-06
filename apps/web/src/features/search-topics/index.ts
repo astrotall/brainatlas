@@ -4,5 +4,7 @@ export type { CategoryFilter, TopicFilter } from './lib/filter-topics';
 export { topicSearchText } from './lib/topic-search-text';
 export { useTopicSearch } from './model/use-topic-search';
 export type { TopicSearch } from './model/use-topic-search';
+export { TopicSearchSuggestion } from './ui/topic-search-suggestion';
+export type { TopicSearchSuggestionProps } from './ui/topic-search-suggestion';
 export { TopicFilters } from './ui/topic-filters';
 export type { TopicFiltersProps } from './ui/topic-filters';
