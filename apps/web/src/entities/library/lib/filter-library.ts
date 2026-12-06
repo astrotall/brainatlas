@@ -1,4 +1,4 @@
-import { matchesQuery } from '@/shared/lib';
+import { matchesQuery, suggestQuery } from '@/shared/lib';
 import type { LibraryGroup, LibraryGroupId, LibrarySource } from '../config/library-sources';
 
 export const ALL_GROUPS = 'all';
@@ -22,6 +22,20 @@ export const filterLibrary = (
       sources: candidate.sources.filter((source) => matchesQuery(searchText(source), query)),
     }))
     .filter((candidate) => candidate.sources.length > 0);
+
+export const suggestLibraryQuery = (
+  groups: readonly LibraryGroup[],
+  filter: LibraryFilter,
+  searchText: (source: LibrarySource) => string,
+): string | null =>
+  filterLibrary(groups, filter, searchText).length > 0
+    ? null
+    : suggestQuery(
+        filter.query,
+        filterLibrary(groups, { ...filter, query: '' }, searchText).flatMap((group) =>
+          group.sources.map(searchText),
+        ),
+      );
 
 export const featuredLibrary = (groups: readonly LibraryGroup[]): LibraryGroup[] =>
   groups.map((group) => ({

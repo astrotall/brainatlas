@@ -8,6 +8,7 @@ export { formatOrdinal } from './format/format-ordinal';
 export { byLocale, languageAlternates, pageMetadata, socialMetadata } from './seo/page-metadata';
 export type { PageMetadataInput } from './seo/page-metadata';
 export { matchesQuery } from './search/matches-query';
+export { suggestQuery } from './search/suggest-query';
 export { shuffle } from './random/shuffle';
 export type { RandomSource } from './random/shuffle';
 export {

@@ -18,6 +18,8 @@ export type {
   NumberedListLayout,
   NumberedListProps,
 } from './numbered-list/numbered-list';
+export { SearchSuggestion } from './search-suggestion/search-suggestion';
+export type { SearchSuggestionProps } from './search-suggestion/search-suggestion';
 export { Stat } from './stat/stat';
 export type { StatProps } from './stat/stat';
 export { Panel } from './panel/panel';

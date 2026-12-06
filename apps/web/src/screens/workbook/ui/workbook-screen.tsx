@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TopicFilters, useTopicSearch } from '@/features/search-topics';
+import { TopicFilters, TopicSearchSuggestion, useTopicSearch } from '@/features/search-topics';
 import { SiteFooter } from '@/widgets/site-footer';
 import { NAV_KEY, SiteHeader } from '@/widgets/site-header';
 import { TopicList } from '@/entities/topic';
@@ -69,6 +69,7 @@ export const WorkbookScreen = (): ReactNode => {
               {topics.length === 0 ? (
                 <p className="m-0 text-small text-muted">{t('list.empty')}</p>
               ) : null}
+              <TopicSearchSuggestion search={search} />
             </Panel>
             <section
               ref={lessonRef}

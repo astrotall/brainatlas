@@ -124,6 +124,32 @@ describe('WorkbookScreen', () => {
   });
 });
 
+describe('WorkbookScreen search suggestion', () => {
+  beforeEach(() => {
+    useWorkbookStore.setState({ hasHydrated: false });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('{"today":0,"total":0}'))),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offers the word a typo was meant to be and searches it on a click', async () => {
+    renderScreen();
+
+    await userEvent.type(screen.getByLabelText(t('search.label')), 'гипокамп');
+    await userEvent.click(screen.getByRole('button', { name: 'гиппокамп' }));
+
+    expect(screen.getByLabelText(t('search.label'))).toHaveValue('гиппокамп');
+    expect(
+      within(topicList()).getByRole('button', { name: new RegExp(t('topics.memory.title'), 'u') }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('WorkbookScreen address', () => {
   const scrollIntoView = vi.fn();
 

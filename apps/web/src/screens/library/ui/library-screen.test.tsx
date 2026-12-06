@@ -67,4 +67,14 @@ describe('LibraryScreen', () => {
     expect(screen.getByText(t('page.empty'))).toBeInTheDocument();
     expect(screen.getByText(t('page.count', { shown: 0, total: TOTAL }))).toBeInTheDocument();
   });
+
+  it('offers the word a typo was meant to be and searches it on a click', async () => {
+    renderScreen();
+
+    await userEvent.type(screen.getByLabelText(t('page.search.label')), 'pubmde');
+    await userEvent.click(screen.getByRole('button', { name: 'pubmed' }));
+
+    expect(screen.getByLabelText(t('page.search.label'))).toHaveValue('pubmed');
+    expect(screen.queryByText(t('page.empty'))).toBeNull();
+  });
 });
