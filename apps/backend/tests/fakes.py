@@ -1,15 +1,18 @@
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from uuid import UUID
+
+from fastapi import FastAPI
 
 from neuroctivity.application.errors import (
     Dependency,
     DependencyUnavailableError,
     HumanCheckFailedError,
     NotificationFailedError,
+    StoreUnreachableError,
 )
 from neuroctivity.application.moderation import (
     Decision,
@@ -32,19 +35,31 @@ from neuroctivity.application.ports import (
     UpdateLedger,
     Verdict,
 )
+from neuroctivity.application.questions import (
+    QuestionEffects,
+    QuestionGuards,
+    ReadQuestionStats,
+    SubmitQuestion,
+)
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
 from neuroctivity.application.visits import ReadVisitStats, RecordVisit, VisitPolicy
-from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.config import Settings
+from neuroctivity.domain.question import Question
+from neuroctivity.domain.rate_limit import RateWindow, ReviewLimits, question_window
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
+    MemoryQuestionCounter,
     MemoryRateLimiter,
     MemoryReplayGuard,
     MemoryReviewStore,
     MemoryUpdateLedger,
     MemoryVisitCounter,
 )
+from neuroctivity.infrastructure.redis_scripts import RELEASE_WINDOWS
+from neuroctivity.main import create_app
+from neuroctivity.transport.questions import QUESTION_ENDPOINTS_STATE, QuestionEndpoints
 from neuroctivity.transport.review_cursor import ReviewCursors
 from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing, vercel_client_address
 from neuroctivity.transport.visits import VisitEndpoints
@@ -110,6 +125,39 @@ class RecordingNotifier:
 
 
 @dataclass
+class RecordingSender:
+    failures: int = 0
+    attempts: int = 0
+    sent: list[Question] = field(default_factory=list)
+    on_send: Callable[[], None] = lambda: None
+
+    async def send_question(self, question: Question) -> None:
+        self.attempts += 1
+        self.on_send()
+        if self.attempts <= self.failures:
+            raise NotificationFailedError
+        self.sent.append(question)
+
+
+class DownQuestionCounter(MemoryQuestionCounter):
+    def __init__(self, error: DependencyUnavailableError | None = None) -> None:
+        super().__init__()
+        self.error = error or DependencyUnavailableError(Dependency.STORE)
+
+    async def add(self) -> None:
+        raise self.error
+
+    async def total(self) -> int:
+        raise self.error
+
+
+class StuckRateLimiter(MemoryRateLimiter):
+    async def release(self, client: str, windows: Sequence[RateWindow], now: datetime) -> None:
+        del client, windows, now
+        raise StoreUnreachableError(operation=RELEASE_WINDOWS.name, cause="ReadTimeout")
+
+
+@dataclass
 class Harness:
     store: MemoryReviewStore = field(default_factory=MemoryReviewStore)
     limiter: MemoryRateLimiter = field(default_factory=MemoryRateLimiter)
@@ -121,6 +169,9 @@ class Harness:
     notifier_port: ModerationNotifier | None = None
     visit_counter: MemoryVisitCounter = field(default_factory=MemoryVisitCounter)
     visit_limits: VisitLimits = VISIT_LIMITS
+    question_counter: MemoryQuestionCounter = field(default_factory=MemoryQuestionCounter)
+    question_limit: int = 60
+    sender: RecordingSender = field(default_factory=RecordingSender)
 
     def submit(self) -> SubmitReview:
         guards = SubmissionGuards(
@@ -154,6 +205,23 @@ class Harness:
             stats=ReadVisitStats(self.visit_counter, self.clock),
             read_client_address=vercel_client_address,
         )
+
+    def ask(self) -> SubmitQuestion:
+        guards = QuestionGuards(
+            human_check=self.human_check,
+            replay_guard=MemoryReplayGuard(self.clock, 300) if self.replay else None,
+            rate_limiter=self.limiter,
+            window=question_window(self.question_limit),
+        )
+        return SubmitQuestion(guards, QuestionEffects(self.sender, self.question_counter, self.clock))
+
+    def questions(self) -> QuestionEndpoints:
+        return QuestionEndpoints(submit=self.ask(), stats=ReadQuestionStats(self.question_counter))
+
+    def app(self, questions: QuestionEndpoints | None = None) -> FastAPI:
+        app = create_app(Settings(), self.endpoints(), visit_endpoints=self.visits())
+        setattr(app.state, QUESTION_ENDPOINTS_STATE, questions or self.questions())
+        return app
 
 
 MODERATOR_ID = 4242

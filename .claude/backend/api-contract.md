@@ -34,11 +34,13 @@ There is no hand-written schema. There is no CORS: the API is same-origin (`/api
 | `POST` | `/api/reviews`          | implemented                     | BRA-6  | `202 {"status": "pending"}`    | 403, 422, 429, 503, 500 |
 | `POST` | `/api/visit`            | implemented                     | BRA-8  | `204`, no body                 | 422, 429, 503, 500      |
 | `GET`  | `/api/stats`            | implemented                     | BRA-8  | `200 {"today": n, "total": n}` | 308, 422, 503, 500      |
+| `POST` | `/api/questions`        | implemented                     | BRA-58 | `202 {"status": "delivered"}`  | 403, 422, 429, 503, 500 |
+| `GET`  | `/api/questions/stats`  | implemented                     | BRA-58 | `200 {"total": n}`             | 308, 422, 503, 500      |
 | `GET`  | `/api/openapi.json`     | implemented                     | BRA-6  | the schema                     | 405                     |
 | `POST` | `/api/telegram/webhook` | implemented (not in the schema) | BRA-7  | empty `200`                    | 404, 405, 422, 503      |
 
 Every `GET` also answers `HEAD` with the same status and headers and an empty body; the `200` of
-the two cached `GET`s is answered without a store read and without `Content-Length` (see
+the three cached `GET`s is answered without a store read and without `Content-Length` (see
 "`HEAD` (BRA-38)"). Any other
 path under `/api` is `404 not_found`; a known path with the wrong method is
 `405 method_not_allowed` with an `Allow` header listing the methods it accepts (`HEAD` included
@@ -385,16 +387,82 @@ page itself is unaffected. `Retry-After` is the seconds until the hour ends.
   `308` to `/api/stats`. Missing storage
   configuration or a Redis failure is `503`, never cached (`no-store`).
 
+## Questions for the psychologist (BRA-58)
+
+### `POST /api/questions`
+
+Forwards one question to the team's Telegram group (`TELEGRAM_MODERATION_CHAT_ID`). The question is
+not stored and not moderated, and it never appears on the site.
+
+```json
+{ "text": "Как справиться с тревогой?", "turnstileToken": "…", "name": "Анна" }
+```
+
+| Field            | Rule                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------- |
+| `text`           | required string, `10`–`1000` code points after the normalization of a review text; no links |
+| `turnstileToken` | required string, `1`–`2048` characters, from the Turnstile widget                           |
+| `name`           | **optional** (generated type `name?: string \| null`), at most `50` code points; no links   |
+
+- The body rules are the ones of `POST /api/reviews`: UTF-8 JSON without a byte order mark or a
+  repeated key, at most 16 KiB, no unknown field, the same normalization and link check.
+- **No name is an anonymous question, never an error**: `name` omitted, `null`, `""`, or with
+  nothing visible after normalization (spaces, zero-width characters, Hangul fillers, a lone
+  combining mark, 60 fillers). The reason `required` is never returned here. A visible name is
+  normalized like an author name and reported as `too_long`, `links_not_allowed` or `invalid`.
+  The schema has no `minLength`, because an empty name is accepted.
+- `lang` and `rating` do not exist here; sending them is `unknown_field`.
+- Success is `202 {"status": "delivered"}`, sent only **after Telegram accepted the message**. An
+  undelivered question is never `202`.
+
+| Request                                                               | Answer                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------ |
+| delivered, whether or not it could be counted                         | `202 {"status": "delivered"}`                          |
+| invalid body or field                                                 | `422`, before Turnstile                                |
+| Turnstile token invalid, expired or already used                      | `403 turnstile_failed`                                 |
+| the hourly cap of the whole site is reached                           | `429 rate_limited` with `Retry-After`; nothing is sent |
+| Telegram refuses, answers badly, cannot be reached or times out (3 s) | `503`; not counted, and the cap is not spent           |
+| Redis or Cloudflare cannot answer before the send                     | `503`; nothing is sent                                 |
+| configuration missing (a preview or local run without Telegram)       | `503` for a valid body; an invalid one is still `422`  |
+
+- **The cap is global, not per client** (the customer's decision): at most
+  `QUESTION_GLOBAL_LIMIT_PER_HOUR` delivered questions (default 60, `1`–`1200`) per clock hour from
+  everybody together, so one address can use it up for everyone. `Retry-After` is the seconds until
+  the hour ends. The client address is neither read nor hashed.
+- **Two different `429`s reach the client.** This one is the API's envelope with
+  `code: "rate_limited"` and `Retry-After`. The Vercel Firewall's is plain text without
+  `Retry-After` (see "Endpoints"). Treat any `429` as "try later" and do not rely on its body.
+- **Every attempt needs a fresh token.** The token is spent before the cap and the send, so after a
+  `403`, `429` or `503` the form resets the widget and keeps the text.
+- **A `503` can, rarely, follow a delivered message**: when Telegram accepts it but its answer is
+  lost or late. A retry then posts the question twice. Telegram has no idempotency key and the
+  question is not stored, not even as a hash, so this is accepted.
+
+### `GET /api/questions/stats`
+
+`{"total": n}`, a non-negative integer: the questions delivered since the counter started. No
+other data.
+
+- Incremented only after Telegram accepted a message, never for a failed delivery. If the increment
+  itself fails the visitor still gets `202`, so the total can be slightly low, never high.
+- Cached exactly like `GET /api/stats`, so it can be **up to about 30 minutes old**, and up to a day
+  while Redis fails. After a `202` the page can add one to the number it shows; a refetch will
+  usually return the old one.
+- Any query parameter is `422 unknown_field`; `?&` and a percent-encoded path
+  (`/api/questions%2Fstats`) are `308`; a Redis failure, a damaged value or missing storage
+  configuration is `503` with `no-store`. It does not need Telegram or Turnstile.
+
 ## Canonical query form (BRA-26, BRA-46)
 
-The CDN keys the two cached `GET`s on the raw URL, so each spelling of one request would be its
+The CDN keys the three cached `GET`s on the raw URL, so each spelling of one request would be its
 own cache entry and its own Redis read. Each endpoint therefore answers `200` for exactly **one**
 URL: its path spelled without any percent-encoding (BRA-33) and one query form:
 
-| Endpoint           | Canonical query                                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `GET /api/reviews` | first page: `lang=ru` or `lang=en`; later pages: `cursor=<c>&lang=<l>` in that order (BRA-46); no encoding |
-| `GET /api/stats`   | none (no `?`)                                                                                              |
+| Endpoint                   | Canonical query                                                                                            |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/reviews`         | first page: `lang=ru` or `lang=en`; later pages: `cursor=<c>&lang=<l>` in that order (BRA-46); no encoding |
+| `GET /api/stats`           | none (no `?`)                                                                                              |
+| `GET /api/questions/stats` | none (no `?`)                                                                                              |
 
 The rule: a query that **was answered `200`** before BRA-26 but is not canonical now gets `308`;
 a query that **was `422`** stays `422`. Nothing new is accepted. The one deliberate exception is
@@ -458,26 +526,26 @@ such as bidi overrides and zero-width characters, separators other than the plai
 and private-use characters, as Python's `str.isprintable()` defines them. `limit%00` is echoed as
 `limit�`. Letters of any script, digits, symbols, emoji and the space are echoed as sent.
 
-| Code                  | Status | When                                                            |
-| --------------------- | ------ | --------------------------------------------------------------- |
-| `validation_failed`   | 422    | body, query or content type does not match the schema           |
-| `turnstile_failed`    | 403    | the Turnstile token is invalid, expired or already used         |
-| `rate_limited`        | 429    | over a limit; `Retry-After` gives the seconds to wait           |
-| `not_found`           | 404    | no route at this path                                           |
-| `method_not_allowed`  | 405    | the path exists, the method does not; `Allow` lists the methods |
-| `service_unavailable` | 503    | Redis or Cloudflare cannot answer, or configuration is missing  |
-| `not_implemented`     | 501    | a planned endpoint before its ticket lands (none today)         |
-| `internal`            | 500    | anything unexpected                                             |
+| Code                  | Status | When                                                                                                          |
+| --------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| `validation_failed`   | 422    | body, query or content type does not match the schema                                                         |
+| `turnstile_failed`    | 403    | the Turnstile token is invalid, expired or already used                                                       |
+| `rate_limited`        | 429    | over a limit; `Retry-After` gives the seconds to wait                                                         |
+| `not_found`           | 404    | no route at this path                                                                                         |
+| `method_not_allowed`  | 405    | the path exists, the method does not; `Allow` lists the methods                                               |
+| `service_unavailable` | 503    | Redis or Cloudflare cannot answer, a question could not be delivered to Telegram, or configuration is missing |
+| `not_implemented`     | 501    | a planned endpoint before its ticket lands (none today)                                                       |
+| `internal`            | 500    | anything unexpected                                                                                           |
 
-| Field `reason`      | Meaning                                                    |
-| ------------------- | ---------------------------------------------------------- |
-| `missing`           | the body, or a required field other than `name`, is absent |
-| `invalid`           | wrong type, value outside the enum or range                |
-| `too_short`         | below the minimum length                                   |
-| `too_long`          | above the maximum length                                   |
-| `links_not_allowed` | the text contains a link                                   |
-| `unknown_field`     | a field the contract does not declare                      |
-| `required`          | `name` absent, `null` or blank after normalization         |
+| Field `reason`      | Meaning                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `missing`           | the body, or a required field other than `name`, is absent                               |
+| `invalid`           | wrong type, value outside the enum or range                                              |
+| `too_short`         | below the minimum length                                                                 |
+| `too_long`          | above the maximum length                                                                 |
+| `links_not_allowed` | the text contains a link                                                                 |
+| `unknown_field`     | a field the contract does not declare                                                    |
+| `required`          | the `name` of a review absent, `null` or blank after normalization; never for a question |
 
 - The client maps `code` and `reason` to translated messages and **never renders `message`**,
   which is English and exists for logs and curl.
@@ -491,6 +559,7 @@ and private-use characters, as Python's `str.isprintable()` defines them. `limit
 | `GET /api/reviews` `200`, first page (no cursor) | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800`     |
 | `GET /api/reviews` `200`, a page after a cursor  | `public, s-maxage=86400, stale-while-revalidate=86400, stale-if-error=604800` |
 | `GET /api/stats` `200`                           | `public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400`      |
+| `GET /api/questions/stats` `200`                 | the same as `GET /api/stats`                                                  |
 | the canonical-query `308`                        | `no-store`                                                                    |
 | everything else, every error                     | `no-store`                                                                    |
 
@@ -506,9 +575,9 @@ during BRA-33 every `HEAD` was `MISS`, `age: 0`), so check the caching of a `GET
 
 Vercel never serves `HEAD` from the `GET` cache entry. When BRA-38 was made it did not cache `HEAD`
 at all (production, BRA-33: `MISS`, `age: 0`, three times in a row right after a `GET` `HIT`); on
-production now (BRA-45) the two cached reads answer `HEAD` from a separate entry (`HIT` or `STALE`,
+production now (BRA-45) the list and the visit stats answer `HEAD` from a separate entry (`HIT` or `STALE`,
 with its own `age`), while `HEAD /api/health` stays `MISS`. A `HEAD` that reaches the function on
-`/api/reviews` or `/api/stats` costs **0 Redis commands**, whatever the query:
+`/api/reviews`, `/api/stats` or `/api/questions/stats` costs **0 Redis commands**, whatever the query:
 
 | Request                                                                                                   | `GET`                                       | `HEAD`                                                                          |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -521,14 +590,14 @@ with its own `age`), while `HEAD /api/health` stays `MISS`. A `HEAD` that reache
 
 - The query is validated, and a non-canonical URL redirected, exactly as for `GET`: the
   `HEAD` answer is decided only after every check has passed, and only the store read is skipped.
-- **`Content-Length` is omitted** on the two cached `200`s. RFC 9110 §8.6 forbids a value that
+- **`Content-Length` is omitted** on the three cached `200`s. RFC 9110 §8.6 forbids a value that
   differs from the length the `GET` would send, and that length (the list, the digits of the
   counts) is only known after the read; `0` would be wrong. §9.3.2 allows omitting a field whose
   value is determined only while generating the content. Every other `HEAD` keeps the exact
   `Content-Length` of its `GET`.
 - **Redis down is the one deliberate difference.** `HEAD` reports the resource and its headers,
   not the store's health; through the CDN a `GET` hides an outage behind `stale-if-error` as well.
-- **Monitors must not use `HEAD /api/reviews` or `HEAD /api/stats` to watch Redis**: they answer
+- **Monitors must not use `HEAD` on a cached read to watch Redis**: they answer
   `200` during an outage. Use `GET /api/health` to watch that the function is up; it never touches
   Redis either, so watch the store itself in the Upstash console. There is no endpoint that
   reports Redis health, on purpose: a probe that reads the store would spend the command budget.
@@ -567,7 +636,7 @@ The lifetimes (BRA-28) follow from how often the data changes and from the Redis
 - **Cache keys** (BRA-31, BRA-46): two first pages (`?lang=ru`, `?lang=en`), one key per signed
   cursor and language for the later pages, and one for the stats. Only the server can sign a
   cursor, and it signs only the positions of approved reviews, so the later pages are bounded by
-  the approved reviews × 2 languages. Every other spelling is `308`, `404` or `422`, all
+  the approved reviews × 2 languages. `GET /api/questions/stats` is one more key. Every other spelling is `308`, `404` or `422`, all
   `no-store`. The URL variants, what the function
   answers for each, what production showed and the known gaps are in `engineering-guide.md` → "Cache
   keys". `HEAD` is cached apart from `GET` and costs no Redis command in the function ("`HEAD`
@@ -621,6 +690,8 @@ Cloudflare's always-pass test secret, the replay guard off and a fresh random
 `1x00000000000000000000AA` in the widget; it yields `XXXX.DUMMY.TOKEN.XXXX`. Under `pnpm dev` (and only there:
 `next dev` with `NODE_ENV=development`), Next proxies `/api/*` to that address, so the site calls
 `/api/...` same-origin exactly as it will in production. Without `make run`, those calls fail.
+`POST /api/questions` answers `503` there until `TELEGRAM_BOT_TOKEN` and `TELEGRAM_MODERATION_CHAT_ID`
+of a separate test bot and test group are set in the shell.
 
 ## Rules for changing the contract
 

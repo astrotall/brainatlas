@@ -11,6 +11,7 @@ from neuroctivity.application.ports import (
     ModerationStore,
     PromptBook,
     PromptEntry,
+    QuestionCounter,
     RateLimiter,
     RecordedVisit,
     ReplayGuard,
@@ -20,11 +21,12 @@ from neuroctivity.application.ports import (
     VisitCounts,
     VisitOutcome,
 )
-from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.domain.rate_limit import ReviewLimits, question_window
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview, to_milliseconds
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
+    MemoryQuestionCounter,
     MemoryRateLimiter,
     MemoryReplayGuard,
     MemoryReviewStore,
@@ -34,6 +36,7 @@ from neuroctivity.infrastructure.memory import (
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
     RedisPromptBook,
+    RedisQuestionCounter,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
@@ -58,6 +61,7 @@ class Backend:
     prompts: PromptBook
     updates: UpdateLedger
     visits: VisitCounter
+    questions: QuestionCounter
 
 
 def memory_backend() -> Backend:
@@ -83,6 +87,7 @@ def memory_backend() -> Backend:
         MemoryPromptBook(),
         MemoryUpdateLedger(),
         MemoryVisitCounter(),
+        MemoryQuestionCounter(),
     )
 
 
@@ -110,6 +115,7 @@ def redis_backend() -> Backend:
         RedisPromptBook(runner, keys, 3600),
         RedisUpdateLedger(runner, keys, 86400),
         RedisVisitCounter(runner, keys),
+        RedisQuestionCounter(runner, keys),
     )
 
 
@@ -488,3 +494,58 @@ def test_a_rejected_named_review_reads_back_only_as_rejected(backend: Backend) -
 
     assert asyncio.run(backend.moderation.lookup(review.id)) is ReviewStatus.REJECTED
     assert asyncio.run(backend.store.list_approved(50)).reviews == []
+
+
+QUESTION_WINDOWS = (question_window(2),)
+
+
+def test_the_question_total_starts_at_zero_and_grows_by_one(backend: Backend) -> None:
+    async def scenario() -> list[int]:
+        totals = [await backend.questions.total()]
+        for _ in range(3):
+            await backend.questions.add()
+            totals.append(await backend.questions.total())
+        return totals
+
+    assert asyncio.run(scenario()) == [0, 1, 2, 3]
+
+
+def test_concurrent_questions_are_each_counted_once(backend: Backend) -> None:
+    async def scenario() -> int:
+        await asyncio.gather(*(backend.questions.add() for _ in range(50)))
+        return await backend.questions.total()
+
+    assert asyncio.run(scenario()) == 50
+
+
+def test_a_released_slot_can_be_taken_again_and_only_once(backend: Backend) -> None:
+    async def scenario() -> list[bool]:
+        async def taken() -> bool:
+            return await backend.limiter.acquire("global", QUESTION_WINDOWS, T0) is None
+
+        first = [await taken(), await taken(), await taken()]
+        await backend.limiter.release("global", QUESTION_WINDOWS, T0)
+        return [*first, await taken(), await taken()]
+
+    assert asyncio.run(scenario()) == [True, True, False, True, False]
+
+
+def test_releasing_a_window_that_holds_nothing_grants_nothing_extra(backend: Backend) -> None:
+    async def scenario() -> list[bool]:
+        for _ in range(3):
+            await backend.limiter.release("global", QUESTION_WINDOWS, T0)
+        return [await backend.limiter.acquire("global", QUESTION_WINDOWS, T0) is None for _ in range(3)]
+
+    assert asyncio.run(scenario()) == [True, True, False]
+
+
+def test_a_release_gives_back_one_slot_in_every_window_of_that_client_only(backend: Backend) -> None:
+    async def scenario() -> list[str | None]:
+        for client in ("a", "b"):
+            for _ in range(2):
+                await backend.limiter.acquire(client, WINDOWS, T0)
+        await backend.limiter.release("a", WINDOWS, T0)
+        answers = [await backend.limiter.acquire(client, WINDOWS, T0) for client in ("a", "a", "b")]
+        return [None if window is None else window.name for window in answers]
+
+    assert asyncio.run(scenario()) == [None, None, "global"]

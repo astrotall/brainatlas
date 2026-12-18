@@ -8,6 +8,7 @@ from neuroctivity.domain.rate_limit import (
     RateWindow,
     ReviewLimits,
     WindowScope,
+    question_window,
     seconds_until_window_end,
     window_index,
     window_subject,
@@ -59,3 +60,11 @@ def test_the_global_window_ignores_the_client() -> None:
     window = RateWindow("global", WindowScope.GLOBAL, 1, SECONDS_PER_DAY)
 
     assert window_subject(window, "a") == window_subject(window, "b")
+
+
+def test_the_question_window_is_one_hour_for_the_whole_site_under_its_own_name() -> None:
+    window = question_window(60)
+
+    assert window == RateWindow("question-hour", WindowScope.GLOBAL, 60, SECONDS_PER_HOUR)
+    assert window_subject(window, "client") == "global"
+    assert window.name not in {other.name for other in ReviewLimits(1, 1, 1).windows()}

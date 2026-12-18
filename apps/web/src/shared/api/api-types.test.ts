@@ -6,6 +6,12 @@ type ListQuery = ApiOperations['list_reviews']['parameters']['query'];
 type CreatedBody =
   ApiPaths['/api/reviews']['post']['responses'][202]['content']['application/json'];
 
+type AskedBody =
+  ApiPaths['/api/questions']['post']['responses'][202]['content']['application/json'];
+
+type QuestionStatsBody =
+  ApiPaths['/api/questions/stats']['get']['responses'][200]['content']['application/json'];
+
 describe('generated API types', () => {
   it('describes a submission exactly', () => {
     expectTypeOf<ApiSchemas['CreateReviewRequest']>().toEqualTypeOf<{
@@ -33,6 +39,19 @@ describe('generated API types', () => {
 
   it('describes the visit counter', () => {
     expectTypeOf<ApiSchemas['VisitStats']>().toEqualTypeOf<{ today: number; total: number }>();
+  });
+
+  it('describes a question whose name may be left out or null', () => {
+    expectTypeOf<ApiSchemas['CreateQuestionRequest']>().toEqualTypeOf<{
+      text: string;
+      turnstileToken: string;
+      name?: string | null;
+    }>();
+    expectTypeOf<AskedBody>().toEqualTypeOf<{ status: 'delivered' }>();
+  });
+
+  it('describes the question counter', () => {
+    expectTypeOf<QuestionStatsBody>().toEqualTypeOf<{ total: number }>();
   });
 
   it('lists every error code and field reason the client has to translate', () => {

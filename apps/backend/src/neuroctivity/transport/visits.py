@@ -2,13 +2,12 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
 from neuroctivity.application.visits import ReadVisitStats, RecordVisit
 from neuroctivity.domain.visit import VisitRequest
-from neuroctivity.transport.canonical_query import redirect_responses, require_canonical_url
+from neuroctivity.transport.canonical_query import redirect_responses, refuse_query
 from neuroctivity.transport.errors import ErrorCode, error_responses
 from neuroctivity.transport.head import answers_head, head_answer
 from neuroctivity.transport.reviews import ClientAddressReader
@@ -48,13 +47,6 @@ def visit_endpoints(request: Request) -> VisitEndpoints:
     return endpoints
 
 
-def reject_query_parameters(request: Request) -> None:
-    names = dict.fromkeys(name for name, _ in request.query_params.multi_items())
-    if names:
-        raise RequestValidationError([{"type": "extra_forbidden", "loc": ("query", name)} for name in names])
-    require_canonical_url(request, STATS_PATH, "")
-
-
 Endpoints = Annotated[VisitEndpoints, Depends(visit_endpoints)]
 
 
@@ -85,7 +77,7 @@ async def record_visit(endpoints: Endpoints, request: Request) -> None:
     STATS_PATH,
     response_model=VisitStats,
     tags=[Tag.STATS],
-    dependencies=[Depends(reject_query_parameters)],
+    dependencies=[Depends(refuse_query(STATS_PATH))],
     responses={
         **redirect_responses(),
         **error_responses(ErrorCode.VALIDATION_FAILED, ErrorCode.SERVICE_UNAVAILABLE),

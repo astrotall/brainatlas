@@ -13,6 +13,10 @@ SCHEMAS = ("components", "schemas")
         ("CreateReviewRequest", "rating", {"type": "integer", "minimum": 1, "maximum": 5}),
         ("CreateReviewRequest", "text", {"type": "string", "minLength": 10, "maxLength": 1000}),
         ("CreateReviewRequest", "turnstileToken", {"type": "string", "minLength": 1, "maxLength": 2048}),
+        ("CreateQuestionRequest", "text", {"type": "string", "minLength": 10, "maxLength": 1000}),
+        ("CreateQuestionRequest", "turnstileToken", {"type": "string", "minLength": 1, "maxLength": 2048}),
+        ("QuestionStats", "total", {"type": "integer", "minimum": 0}),
+        ("QuestionAccepted", "status", {"type": "string", "const": "delivered"}),
         ("Review", "rating", {"type": "integer", "minimum": 1, "maximum": 5}),
         ("Review", "name", {"type": "string", "minLength": 1, "maxLength": 50}),
     ],
@@ -34,6 +38,16 @@ def test_publishes_the_request_name_as_a_required_string_of_one_to_fifty_never_n
         "maxLength": 50,
     }
     assert "anyOf" not in published
+    assert "default" not in published
+
+
+def test_publishes_the_question_name_as_optional_nullable_and_without_a_default() -> None:
+    request = node(*SCHEMAS, "CreateQuestionRequest")
+    published = node(*SCHEMAS, "CreateQuestionRequest", "properties", "name")
+
+    assert request["required"] == ["text", "turnstileToken"]
+    assert request["additionalProperties"] is False
+    assert published["anyOf"] == [{"maxLength": 50, "type": "string"}, {"type": "null"}]
     assert "default" not in published
 
 
@@ -107,14 +121,17 @@ def test_publishes_the_fixed_page_size_of_the_list_and_a_required_nullable_next_
         ("/api/reviews", "post", {202, 403, 422, 429, 500, 503}),
         ("/api/visit", "post", {204, 422, 429, 500, 503}),
         ("/api/stats", "get", {200, 308, 422, 500, 503}),
+        ("/api/questions", "post", {202, 403, 422, 429, 500, 503}),
+        ("/api/questions/stats", "get", {200, 308, 422, 500, 503}),
     ],
 )
 def test_declares_every_status_of_an_operation(path: str, method: str, statuses: set[int]) -> None:
     assert declared_statuses(path, method) == statuses
 
 
-def test_documents_retry_after_on_the_rate_limit_response() -> None:
-    headers = node("paths", "/api/reviews", "post", "responses", "429", "headers")
+@pytest.mark.parametrize("path", ["/api/reviews", "/api/questions"])
+def test_documents_retry_after_on_the_rate_limit_response(path: str) -> None:
+    headers = node("paths", path, "post", "responses", "429", "headers")
 
     assert "Retry-After" in headers
 

@@ -9,7 +9,7 @@ companion files in this folder are normative where they are more specific:
 ## The one thing to remember
 
 The site is static. The API exists for a small set of jobs — accept and moderate visitor reviews,
-translate approved ones, count unique visits — and runs as **Python Vercel Functions on the Hobby
+translate approved ones, forward questions for the psychologist, count unique visits — and runs as **Python Vercel Functions on the Hobby
 plan**, next to the static site on the same origin. Upstash Redis is the only store.
 
 Everything follows from that: functions are stateless and short-lived, every request is cheap,
@@ -148,7 +148,7 @@ or Telegram.
 - **Application** — orchestrates a use case by calling _ports_ (interfaces it defines): a
   `ReviewStore`, a `HumanCheck` (Turnstile), a `ReplayGuard`, a `RateLimiter`, a
   `ModerationNotifier`, the moderation ports (`ModerationStore`, `PromptBook`, `UpdateLedger`,
-  `ModeratorChat`) and a `VisitCounter` (`application/ports.py`). It does not know which
+  `ModeratorChat`), a `QuestionSender`, a `QuestionCounter` and a `VisitCounter` (`application/ports.py`). It does not know which
   provider implements them. The clock, the id factory and the stopwatch are ports too. The
   application decides _what_ to tell the moderator (a `Notice`); the Telegram adapter owns the
   wording (`infrastructure/telegram_messages.py`, Russian).
@@ -390,8 +390,10 @@ would need the protection-bypass secret in the webhook URL; do not do it.
 
 ## Rate limiting and abuse
 
-- Every visitor write (`POST /api/reviews`, `POST /api/visit`) is rate-limited. Over the limit →
-  `429 rate_limited` with `Retry-After`.
+- Every visitor write (`POST /api/reviews`, `POST /api/visit`, `POST /api/questions`) is
+  rate-limited. Over the limit → `429 rate_limited` with `Retry-After`.
+- **Questions are limited globally, not per client** (the customer's decision, BRA-58): one hourly cap
+  for the whole site instead of a budget per address; see "Questions for the psychologist".
 - In front of the function, one Vercel Firewall rule limits each address on every `/api/` path
   except the Telegram webhook ("Vercel Firewall rate limit on `/api/*`" under "Visit counter").
 - **`POST /api/visit` is exempt from Turnstile** (explicit decision, BRA-8): a human check on every
@@ -454,7 +456,7 @@ and method); any other request goes on with its body unread, so the router answe
 it would for a small body (BRA-20). `AnswerHeadAsGet` runs a `HEAD` through the `GET` route, so
 validation, `308`, `404`, `405`, `422` and `503` are identical, and drops the body. It also marks
 the request in a copy of `scope["state"]` (`transport/head.py`, `answers_head`): after every check
-has passed, `list_reviews` and `read_stats` answer a marked request with `head_answer` (status,
+has passed, `list_reviews`, `read_stats` and `read_question_stats` answer a marked request with `head_answer` (status,
 `Content-Type` and `Cache-Control` of the `GET`, no `Content-Length`) instead of reading the store
 (BRA-38). When BRA-38 was made, Vercel did not cache `HEAD` (BRA-33), so a store read on `HEAD` was
 an uncapped per-request cost; it now caches it apart from `GET` (`api-contract.md` → "`HEAD`
@@ -488,26 +490,27 @@ would be duplicated and could drift, letting a `HEAD` skip a check). The contrac
 
 Names only; `.env.example` lists them, values live in Vercel.
 
-| Variable                                                                       | Required for         | Notes                                                                                                                           |
-| ------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                           | reviews, visits      | from the Upstash database page                                                                                                  |
-| `REDIS_KEY_PREFIX`                                                             | reviews, visits      | `[a-z0-9][a-z0-9:_-]{0,39}`; e.g. `prod`, `preview`: one free database, separate data                                           |
-| `TURNSTILE_SECRET_KEY`                                                         | `POST`               | a Cloudflare test secret is refused when `VERCEL_ENV=production`                                                                |
-| `TURNSTILE_HOSTNAMES`                                                          | optional             | comma list; when set, the token's hostname must be listed. Leave it empty with test keys (they answer `example.com`)            |
-| `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on | `false` only for previews on test keys; refused in production                                                                   |
-| `CLIENT_HASH_SECRET`                                                           | both `POST`s         | at least 32 characters, random; rotating it resets every rate bucket and recounts today's visitors                              |
-| `REVIEW_CURSOR_SECRET`                                                         | `GET /api/reviews`   | at least 32 characters, random (`openssl rand -hex 32`); signs the list cursors (BRA-46); must differ from `CLIENT_HASH_SECRET` |
-| `REVIEW_CURSOR_PREVIOUS_SECRET`                                                | optional             | at least 32 characters; set only during a rotation, cursors signed with it are still read (see "Cursor secret")                 |
-| `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional             | defaults 3, 10, 200; each at least 1                                                                                            |
-| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional             | defaults 900, 120; each 1 to 1,000,000; per address and clock hour                                                              |
-| `STORAGE_BACKEND`                                                              | optional             | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                                  |
-| `CLIENT_IP_SOURCE`                                                             | optional             | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                             |
-| `API_DOCS_ENABLED`                                                             | local only           | never set on Vercel                                                                                                             |
-| `LOG_LEVEL`                                                                    | optional             | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"                        |
-| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier    | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                           |
-| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier    | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                             |
-| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier    | where cards go: the moderators' group; update it after an upgrade to a supergroup (the id changes)                              |
-| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier    | comma list of user ids allowed to act in the group                                                                              |
+| Variable                                                                       | Required for                 | Notes                                                                                                                           |
+| ------------------------------------------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`                           | reviews, visits, questions   | from the Upstash database page                                                                                                  |
+| `REDIS_KEY_PREFIX`                                                             | reviews, visits, questions   | `[a-z0-9][a-z0-9:_-]{0,39}`; e.g. `prod`, `preview`: one free database, separate data                                           |
+| `TURNSTILE_SECRET_KEY`                                                         | review and question `POST`   | a Cloudflare test secret is refused when `VERCEL_ENV=production`                                                                |
+| `TURNSTILE_HOSTNAMES`                                                          | optional                     | comma list; when set, the token's hostname must be listed. Leave it empty with test keys (they answer `example.com`)            |
+| `TURNSTILE_REPLAY_GUARD`                                                       | optional, default on         | `false` only for previews on test keys; refused in production                                                                   |
+| `CLIENT_HASH_SECRET`                                                           | review and visit `POST`      | at least 32 characters, random; rotating it resets every rate bucket and recounts today's visitors                              |
+| `REVIEW_CURSOR_SECRET`                                                         | `GET /api/reviews`           | at least 32 characters, random (`openssl rand -hex 32`); signs the list cursors (BRA-46); must differ from `CLIENT_HASH_SECRET` |
+| `REVIEW_CURSOR_PREVIOUS_SECRET`                                                | optional                     | at least 32 characters; set only during a rotation, cursors signed with it are still read (see "Cursor secret")                 |
+| `REVIEW_LIMIT_PER_HOUR`, `REVIEW_LIMIT_PER_DAY`, `REVIEW_GLOBAL_LIMIT_PER_DAY` | optional                     | defaults 3, 10, 200; each at least 1                                                                                            |
+| `VISIT_REQUEST_LIMIT_PER_HOUR`, `VISIT_VISITOR_LIMIT_PER_HOUR`                 | optional                     | defaults 900, 120; each 1 to 1,000,000; per address and clock hour                                                              |
+| `QUESTION_GLOBAL_LIMIT_PER_HOUR`                                               | optional                     | default 60, `1`–`1200`; delivered questions per clock hour from the whole site (BRA-58); anything else fails at startup         |
+| `STORAGE_BACKEND`                                                              | optional                     | `upstash` (default) or `memory`; `memory` is refused on Vercel                                                                  |
+| `CLIENT_IP_SOURCE`                                                             | optional                     | `vercel` (default, `x-vercel-forwarded-for`) or `peer` (local only)                                                             |
+| `API_DOCS_ENABLED`                                                             | local only                   | never set on Vercel                                                                                                             |
+| `LOG_LEVEL`                                                                    | optional                     | `debug`, `info`, `warning` (default) or `error`, any case; anything else fails at startup. See "Logging"                        |
+| `TELEGRAM_BOT_TOKEN`                                                           | webhook, notifier, questions | from @BotFather; `<digits>:<30–100 of [A-Za-z0-9_-]>`                                                                           |
+| `TELEGRAM_WEBHOOK_SECRET`                                                      | webhook, notifier            | 32–256 of `[A-Za-z0-9_-]`, random (`openssl rand -hex 32`); registered with `make telegram-webhook`                             |
+| `TELEGRAM_MODERATION_CHAT_ID`                                                  | webhook, notifier, questions | where cards and questions go: the moderators' group; update it after an upgrade to a supergroup (the id changes)                |
+| `TELEGRAM_MODERATOR_IDS`                                                       | webhook, notifier            | comma list of user ids allowed to act in the group                                                                              |
 
 A missing `REVIEW_CURSOR_SECRET`, or either cursor secret equal to `CLIENT_HASH_SECRET`, disables
 only the list: `GET` and `HEAD /api/reviews` answer `503 service_unavailable` and the variable
@@ -626,6 +629,8 @@ sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailab
 | `turnstile:{sha256(token)}`           | string | single-use claim, TTL 300 s                                                                                                                                                        |
 | `visits:day:{YYYY-MM-DD}`             | HLL    | the open UTC day's visitor hashes; no TTL, **deleted** when folded                                                                                                                 |
 | `visits:meta`                         | hash   | `day` (the open day), `closed` (sum of the final counts of every folded day); permanent                                                                                            |
+| `questions:total`                     | string | questions delivered since the counter started (BRA-58); permanent, no TTL                                                                                                          |
+| `rl:question-hour:global:{n}`         | string | questions sent or being sent in clock hour `n`, from everybody (BRA-58), TTL one hour                                                                                              |
 | `rl:visit-hour:{client}:{n}`          | string | one address in clock hour `n`: the integer `visitors × 2³² + requests` (BRA-28), TTL one hour                                                                                      |
 
 - `create_review` refuses to overwrite an existing id. `list_approved` reads the newest members
@@ -642,6 +647,9 @@ sees a `503` for both, because `StoreUnreachableError` is a `DependencyUnavailab
   increment (BRA-26: no `TTL` call). A key left without a TTL is no longer repaired; inside one
   atomic script that cannot happen, and the window number in the key means such a key could
   never count toward a later window.
+- `release_windows` gives back what `acquire_windows` took, for a question Telegram did not accept
+  (BRA-58). It decrements, and deletes a key that falls below zero: that is a window that expired in
+  between, and a bare `DECR` would recreate it without a TTL.
 - `record_visit` and `read_visit_stats`: see "Visit counter".
 - Everything read back is untrusted: a record with a bad id, rating, language, status, length or
   timestamp is skipped and logged as `review_record_skipped`; an answer of the wrong shape is
@@ -792,6 +800,25 @@ before, never more.
 | stats revalidations a day, per region, at most               |             288 |                    288 |                  **96** |
 | list cache keys any client can create (BRA-31 makes it 2)    |             200 |                    200 |                     200 |
 
+**BRA-58 (questions)**, all asserted in `test_command_costs.py`:
+
+| Question call                                                                | Commands |
+| ---------------------------------------------------------------------------- | -------: |
+| delivered: `claim_token` 2 + `acquire_windows` 3 + `count_question` 2        |    **7** |
+| — the first question of a clock hour (`EXPIRE`)                              |      + 1 |
+| Telegram failed: `claim_token` 2 + `acquire_windows` 3 + `release_windows` 2 |        7 |
+| over the hourly cap: `claim_token` 2 + `acquire_windows` 2                   |        4 |
+| a token already used                                                         |        2 |
+| Turnstile refused or unavailable, invalid input, missing configuration       |        0 |
+| `GET /api/questions/stats`, one CDN revalidation                             |        2 |
+| — served by the CDN, `HEAD`, `308`, `422`                                    |        0 |
+
+At 100 questions a day: `(100 × 7 + 24) × 30` = 21,720 a month at most. The stats, read 2,000 times a
+day: at most `96 × 2 × 30` = 5,760 a month per CDN region (120,000 without the CDN). Together
+**27,480, 5.5% of the 500K plan**: the realistic total below goes from ≈ 305K to ≈ 332K, the worst
+case from ≈ 390K to ≈ 418K. A month with the default cap reached every hour would be
+`(60 × 7 + 1) × 24 × 30` ≈ 303K on its own, over the plan together with the rest.
+
 **BRA-46 (pages)** keeps every list read at the cost of the first page:
 
 | List read (BRA-46)                                                    |          Commands |
@@ -912,7 +939,12 @@ the budget, and it is fixed:
 | `GET /api/reviews`, first pages          |                 2 |                         2 |       `2 × 96 × 2 × 30` = 11,520 |
 | `GET /api/reviews`, later pages (BRA-46) | `2 × (⌈N/6⌉ − 1)` |                         2 | `keys × 1 × 2 × 30` = 60 per key |
 | `GET /api/stats`                         |                 1 |                         3 |        `1 × 96 × 3 × 30` = 8,640 |
+| `GET /api/questions/stats` (BRA-58)      |                 1 |                         2 |        `1 × 96 × 2 × 30` = 5,760 |
 | everything else                          |                 0 |                         — |    `no-store`, nothing is cached |
+
+The question stats came later (BRA-58) and are **not** in the figures of the rest of this section:
+add 5,760 a month per region. The 500K plan is then exhausted at about 4.8 regions at N = 50 and 2.8
+at N = 1,000 instead of 6.2 and 3.2.
 
 **Later pages (BRA-46).** `N` is the number of approved reviews. A later page is keyed by its
 signed cursor and the language, and only the server signs cursors, so a client cannot invent a
@@ -938,7 +970,7 @@ the maximum review size, N = 1,000, everything hot: ≈ 64 GB a month with 15 mi
 day. A 7-day `s-maxage` would bring the hard bound at N = 1,000 to about 37K; not chosen, because
 a late approval would then take up to two weeks to show.
 
-The 3 keys hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What this
+The fixed keys (two first pages, two stats) hold since BRA-33, provided the post-deploy check of encoded paths passes (see "What this
 depends on" in "Routing `/api/*` to one app"). `HEAD` has cache entries of its own (production,
 BRA-45), and a `HEAD` that reaches the function costs 0 commands (BRA-38), so it adds nothing to
 these figures; which method Vercel sends to revalidate such an entry is not verified. Before BRA-38,
@@ -983,23 +1015,23 @@ members per language: ≈ 314 GB a month per region at the maximum size, ≈ 40 
 and `HEAD` on the ASGI scope itself, so no client library normalises the path first. The last
 column is what production showed (BRA-33, `https://brainatlas-ebon.vercel.app`, Vercel Services):
 
-| Variant                            | Example                                                                     | Function answers                                                                                  | Cacheable                               | Production                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------- |
-| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`                | `200`                                                                                             | yes: 3                                  | `HIT` on repeats                                                    |
-| a later page (BRA-46)              | `/api/reviews?cursor=<signed>&lang=ru`                                      | `200`; forged, tampered or malformed cursor `422`; another order or spelling `308`                | yes: one per signed cursor and language | not yet probed (post-deploy checklist)                              |
-| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                    | `308` to canonical (BRA-26)                                                                       | no                                      | never reaches the function: the CDN normalises the query first      |
-| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`          | `308` to canonical (BRA-33)                                                                       | no                                      | was `200 MISS` per spelling; to be checked after the deploy         |
-| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews` | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                                      | `422` `no-store` (`__path=x`)                                       |
-| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`           | `404` (BRA-33)                                                                                    | no                                      | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
-| trailing slash                     | `/api/reviews/`, `/api/stats//`                                             | `404` (`redirect_slashes=False`)                                                                  | no                                      | `404` `no-store`                                                    |
-| path case                          | `/api/Reviews`, `/API/stats`                                                | `404`                                                                                             | no                                      | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
-| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                         | `404`                                                                                             | no                                      | `404` `no-store`                                                    |
-| double-encoded letter              | `/api/%2572eviews`                                                          | `404`                                                                                             | no                                      | not probed                                                          |
-| double slash                       | `//api/reviews`, `/api//stats`                                              | `404`                                                                                             | no                                      | `308` from Vercel to the single-slash URL                           |
-| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`  | `404` at the function                                                                             | no                                      | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
-| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                     | `404`                                                                                             | no                                      | not probed                                                          |
-| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                 | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | yes, apart from `GET`                   | `HIT` / `STALE` on the cached reads (BRA-45); `MISS` in BRA-33      |
-| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                    | the same answer; no `Vary` header                                                                 | one entry per URL                       | not probed                                                          |
+| Variant                            | Example                                                                              | Function answers                                                                                  | Cacheable                               | Production                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------- |
+| canonical                          | `/api/reviews?lang=ru`, `/api/reviews?lang=en`, `/api/stats`, `/api/questions/stats` | `200`                                                                                             | yes: 4                                  | `HIT` on repeats                                                    |
+| a later page (BRA-46)              | `/api/reviews?cursor=<signed>&lang=ru`                                               | `200`; forged, tampered or malformed cursor `422`; another order or spelling `308`                | yes: one per signed cursor and language | not yet probed (post-deploy checklist)                              |
+| query spelled differently          | `lang=r%75`, `?lang=ru&`, `/api/stats?&`                                             | `308` to canonical (BRA-26)                                                                       | no                                      | never reaches the function: the CDN normalises the query first      |
+| path spelled with `%`              | `/api/%72eviews?lang=ru`, `/api/stat%73`, `/api%2Freviews?lang=ru`                   | `308` to canonical (BRA-33)                                                                       | no                                      | was `200 MISS` per spelling; to be checked after the deploy         |
+| unknown, removed or repeated param | `x=1`, `limit=5`, `lang=ru&lang=ru`, `__path=reviews`, `__api_path=reviews`          | `422` (BRA-26, BRA-27, BRA-31, BRA-33)                                                            | no                                      | `422` `no-store` (`__path=x`)                                       |
+| former function URL                | `/api/index?__path=reviews&lang=ru`, `/api/index.py?__path=stats`                    | `404` (BRA-33)                                                                                    | no                                      | was `200 MISS`; `/api/index?lang=ru` already `404`                  |
+| trailing slash                     | `/api/reviews/`, `/api/stats//`                                                      | `404` (`redirect_slashes=False`)                                                                  | no                                      | `404` `no-store`                                                    |
+| path case                          | `/api/Reviews`, `/API/stats`                                                         | `404`                                                                                             | no                                      | `/api/Reviews`: app `404`, no Redis; `/API/…`: Next's 404           |
+| encoded non-ASCII path             | `/api/%D1%84`, `/api/reviews%D1%84`                                                  | `404`                                                                                             | no                                      | `404` `no-store`                                                    |
+| double-encoded letter              | `/api/%2572eviews`                                                                   | `404`                                                                                             | no                                      | not probed                                                          |
+| double slash                       | `//api/reviews`, `/api//stats`                                                       | `404`                                                                                             | no                                      | `308` from Vercel to the single-slash URL                           |
+| dot segments, raw or encoded       | `/api/./reviews`, `/api/x/../stats`, `/api/%2E/reviews`, `/api/reviews%2E`           | `404` at the function                                                                             | no                                      | raw: resolved by Vercel, `HIT` on the canonical entry; `%2E`: `404` |
+| path parameter                     | `/api/reviews;x=1`, `/api/stats%3Bx=1`, `/api/reviews;`                              | `404`                                                                                             | no                                      | not probed                                                          |
+| `HEAD`                             | `HEAD /api/reviews?lang=ru`                                                          | as `GET`, empty body; the cached `200` without `Content-Length` and without a store read (BRA-38) | yes, apart from `GET`                   | `HIT` / `STALE` on the cached reads (BRA-45); `MISS` in BRA-33      |
+| request headers                    | `Origin`, `Accept-Language`, `Cookie`, `Accept-Encoding`                             | the same answer; no `Vary` header                                                                 | one entry per URL                       | not probed                                                          |
 
 **Verified on Vercel (BRA-33):** the CDN normalises the query before its cache lookup and before
 the function (`?lang=ru&`, `?lang=r%75` and `_%5Fpath` share the entry of the plain spelling) but
@@ -1230,6 +1262,94 @@ of 4.67 (visits ≈ 120K a month instead of 280K). Counting: unique visitors per
 are unchanged; a browser whose clock is wrong can miss one count around midnight UTC. Without the
 flag, the backend behaves as described above.
 
+## Questions for the psychologist (BRA-58)
+
+`POST /api/questions` → `SubmitQuestion`, `GET /api/questions/stats` → `ReadQuestionStats`
+(`application/questions.py`). The question goes straight to the group in `TELEGRAM_MODERATION_CHAT_ID`
+and nothing of it is stored. There is no moderation, no translation and no button.
+
+**Order.** Each step runs only if the one before it succeeded:
+
+1. The rules (`domain/question.py`): `validated_text` and `validated_name` of a review, except that a
+   name with nothing visible is `None`, an anonymous question.
+2. `verify_human` (`application/human_check.py`, shared with reviews): Turnstile, then the single-use
+   claim of the token.
+3. `acquire_windows` takes one slot of the hourly cap. Over it → `429` and one
+   `question_rate_limited` warning.
+4. `sendMessage`, once. The server never retries it.
+5. `count_question` increments `questions:total`, then `202`.
+
+**When a step fails.**
+
+- **Telegram** (a refusal, its own `429`, a bad answer, a network error, the 3 s timeout): the slot is
+  given back with `release_windows`, nothing is counted, `503`. It logs `telegram_call_failed` with the
+  cause and `service_unavailable` with `dependency: telegram`.
+- **The release**: still the Telegram `503`, plus one `question_slot_not_released` warning. The slot
+  stays taken until the hour ends. The same happens if the function is killed during the send, or if
+  Redis took the slot but its answer was lost: giving back a slot that may not be ours could let the
+  cap be exceeded.
+- **The increment**, for any Redis failure: the visitor still gets `202`, plus one
+  `question_not_counted` warning with `operation` and `error`. It is not retried, so the total can miss
+  a question but never counts one twice. An operator can correct it with `INCRBY`.
+- **Redis before the send**: `503`, nothing is sent. Questions fail closed, like reviews.
+
+**No double send.** The token is claimed before the send, so replaying a request is `403`. One case
+remains and is accepted: Telegram accepted the message but its answer was lost or late, the visitor
+sees `503`, and a retry with a new token posts it again. The Bot API has no idempotency key, and even a
+hash of the question would be stored visitor data.
+
+**Why the slot is taken before the send.** Counting after it would let concurrent questions pass the
+cap together. Taking it first and giving it back keeps the cap exact under concurrency, and a failed
+delivery does not spend it.
+
+**The cap is global** (`QUESTION_GLOBAL_LIMIT_PER_HOUR`, default 60), by the customer's decision; no
+address is read or hashed, so questions do not need `CLIENT_HASH_SECRET`. The upper bound, 1,200, is
+what Telegram lets a bot post to one group (20 messages a minute,
+https://core.telegram.org/bots/faq). What it leaves open:
+
+- **Anyone can use it up.** 60 accepted questions from one person close the form for everybody until
+  the hour ends. Turnstile stops simple scripts, not a person or a paid solving service.
+- The windows are fixed clock hours, so up to twice the cap can arrive around the turn of an hour.
+- The group gets at most 1,440 questions a day, and the total grows by no more than that. A spam message
+  counts like any other; only a manual correction removes it.
+- A burst of 60 within a minute is over Telegram's 20 a minute. Questions beyond that are `503`, and
+  **a review card sent in that minute can fail too**; `/pending` re-sends it.
+- **The cap does not protect the Redis budget.** A refused question still costs 4 commands. One address
+  at the firewall's limit (≈ 900 an hour) with a valid token each time is `60 × 7 + 840 × 4` = 3,780 an
+  hour, ≈ 91K a day: the whole plan in about 5–6 days.
+- **Emergency stop without a deploy:** a Vercel Firewall custom rule that denies Request Path _Equals_
+  `/api/questions`. The stats keep working. Hobby has three custom rules, one of them already used.
+
+**The message** (`question_text`) is plain text with no `parse_mode`, no `reply_markup` and previews off:
+
+```
+Вопрос психологу
+Имя:
+│ Анна
+
+Как справиться с тревогой?
+```
+
+- It reuses `name_lines` of the review card, so the BRA-51 rule holds: a normalized name is one line,
+  alone after `│ `. An anonymous question shows `│ Аноним`. A visitor who types `Аноним` looks the same;
+  accepted, because it means the same.
+- The first line is always the header, and the text starts after the first blank line. The text may hold
+  lines that look like a header or a review card; they are always below the real header, in one message
+  without buttons. Prefixing every line was rejected: it makes a question hard to read and copy.
+- The longest message is 2,126 UTF-16 units of Telegram's 4,096.
+
+**Configuration.** Questions need storage, `TURNSTILE_SECRET_KEY`, `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_MODERATION_CHAT_ID`; the webhook secret and the moderator list are not needed. Anything
+missing is named once at startup (`question_configuration_missing`) and only `POST /api/questions` is
+`503`; the stats need storage only. `REDIS_KEY_PREFIX` keeps the totals of two environments apart.
+
+**Timeouts.** Turnstile 3 s, each Redis call 2 s, Telegram 3 s. The worst successful path is about
+12 s (3 + 2 + 2 + 3 + 2), the same as a review. The 3 s values are `httpx` timeouts per phase
+(connect, read, write), not totals.
+
+**Not verified until production:** a real message in the group, the CDN caching of the stats, and the
+firewall counting the new paths (its rule matches every path under `/api/`, so no change is needed).
+
 ## Behaviour at the plan limit (BRA-28)
 
 When Upstash is over the free plan, every command fails with `ERR max requests limit exceeded`
@@ -1242,12 +1362,14 @@ the failed commands are billed or when the limit resets. Each endpoint then:
 | `GET /api/reviews`                     | the CDN keeps serving the last list (`stale-if-error=604800`); with no cached entry, `503 service_unavailable`, `no-store` | `service_unavailable`, `list_approved`        |
 | `GET /api/stats`                       | the CDN keeps serving the last numbers (`stale-if-error=86400`); with no cached entry, `503`, `no-store`                   | `service_unavailable`, `read_visit_stats`     |
 | `POST /api/reviews`                    | `503` after Turnstile (fails closed)                                                                                       | `service_unavailable`, `claim_token`          |
+| `POST /api/questions`                  | `503` after Turnstile (fails closed), nothing is sent                                                                      | `service_unavailable`, `claim_token`          |
+| `GET /api/questions/stats`             | as `GET /api/stats`                                                                                                        | `service_unavailable`, `read_question_count`  |
 | Telegram webhook                       | `200`; the moderator is told to try again                                                                                  | `moderation_store_unavailable`, `claim_token` |
 | `GET /api/health`, `/api/openapi.json` | unaffected (no Redis)                                                                                                      | nothing                                       |
 
 The name after the event is the line's `operation` (the script that failed).
 
-**When Turnstile cannot answer** (BRA-35), `POST /api/reviews` is `503` before any Redis command and
+**When Turnstile cannot answer** (BRA-35), `POST /api/reviews` and `POST /api/questions` are `503` before any Redis command and
 writes one `service_unavailable` line with `dependency: human_check`, `operation: siteverify` and:
 
 | Failure                                  | `reason`           | Also in the line                   |
@@ -1320,7 +1442,8 @@ Configured once, in `create_app`, before the wiring writes its startup warnings
   stdout or stderr, raw or JSON-escaped.
 - **One line per failure.** A dependency failure is raised with what the log needs and written by
   whoever handles it, never where it is raised: `visit_not_recorded` (the fail-open visit),
-  `service_unavailable` (any endpoint's `503`, with `dependency`) or
+  `service_unavailable` (any endpoint's `503`, with `dependency`),
+  `question_not_counted` and `question_slot_not_released` (BRA-58), or
   `moderation_store_unavailable` (the webhook, with `update_id`). The fields travel in the error's
   `log_fields`: a Redis failure carries `operation` (the script) and `error` (the exception type);
   a Turnstile outage adds `reason` and `detail` (see the plan-limit section); a damaged review

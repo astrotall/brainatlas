@@ -137,6 +137,15 @@ def reject_links(value: str) -> str:
 
 
 Rating = Annotated[int, Field(strict=True, ge=MIN_RATING, le=MAX_RATING)]
+VisitorText = Annotated[
+    str,
+    BeforeValidator(normalize_text_input),
+    Field(min_length=MIN_TEXT_LENGTH, max_length=MAX_TEXT_LENGTH, description=TEXT_DESCRIPTION),
+    AfterValidator(reject_links),
+]
+TurnstileToken = Annotated[
+    str, Field(alias="turnstileToken", min_length=MIN_TOKEN_LENGTH, max_length=MAX_TOKEN_LENGTH)
+]
 AuthorName = Annotated[
     str,
     BeforeValidator(normalize_name_input),
@@ -151,18 +160,11 @@ class CreateReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     rating: Rating
-    text: Annotated[
-        str,
-        BeforeValidator(normalize_text_input),
-        Field(min_length=MIN_TEXT_LENGTH, max_length=MAX_TEXT_LENGTH, description=TEXT_DESCRIPTION),
-        AfterValidator(reject_links),
-    ]
+    text: VisitorText
     lang: Annotated[
         Language, Field(description="Declared language of the text: the UI language at submit time")
     ]
-    turnstile_token: Annotated[
-        str, Field(alias="turnstileToken", min_length=MIN_TOKEN_LENGTH, max_length=MAX_TOKEN_LENGTH)
-    ]
+    turnstile_token: TurnstileToken
     name: AuthorName
 
     @model_validator(mode="before")

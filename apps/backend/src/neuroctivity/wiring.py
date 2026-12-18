@@ -12,22 +12,32 @@ from neuroctivity.application.moderation import (
     ModeratorAccess,
 )
 from neuroctivity.application.ports import (
+    HumanCheck,
     ModerationNotifier,
     ModerationStore,
     PromptBook,
+    QuestionCounter,
+    QuestionSender,
     RateLimiter,
     ReplayGuard,
     ReviewStore,
     UpdateLedger,
     VisitCounter,
 )
+from neuroctivity.application.questions import (
+    QuestionEffects,
+    QuestionGuards,
+    ReadQuestionStats,
+    SubmitQuestion,
+)
 from neuroctivity.application.reviews import ListReviews, SubmissionEffects, SubmissionGuards, SubmitReview
 from neuroctivity.application.visits import ReadVisitStats, RecordVisit, VisitPolicy
 from neuroctivity.config import ClientIpSource, Settings, StorageBackend
-from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.domain.rate_limit import ReviewLimits, question_window
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.memory import (
     MemoryPromptBook,
+    MemoryQuestionCounter,
     MemoryRateLimiter,
     MemoryReplayGuard,
     MemoryReviewStore,
@@ -38,6 +48,7 @@ from neuroctivity.infrastructure.notifier import UnconfiguredModerationNotifier
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
     RedisPromptBook,
+    RedisQuestionCounter,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
@@ -48,6 +59,7 @@ from neuroctivity.infrastructure.system import monotonic_seconds, new_review_id,
 from neuroctivity.infrastructure.telegram import TelegramBotApi, TelegramModeratorChat, quiet_http_client_logs
 from neuroctivity.infrastructure.turnstile import TEST_SECRET_KEYS, TurnstileVerifier
 from neuroctivity.infrastructure.upstash import BoundedScriptRunner, UpstashEvaluate
+from neuroctivity.transport.questions import QuestionEndpoints
 from neuroctivity.transport.review_cursor import ReviewCursors
 from neuroctivity.transport.reviews import (
     ClientAddressReader,
@@ -81,6 +93,7 @@ class Storage:
     prompts: PromptBook
     updates: UpdateLedger
     visits: VisitCounter
+    questions: QuestionCounter
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +101,7 @@ class Endpoints:
     reviews: ReviewEndpoints
     telegram: TelegramEndpoints
     visits: VisitEndpoints
+    questions: QuestionEndpoints
 
 
 def report_missing(variables: Sequence[str]) -> None:
@@ -105,18 +119,22 @@ def missing_storage_settings(settings: Settings) -> list[str]:
     return [name for name, value in required.items() if value is None]
 
 
-def missing_submission_settings(settings: Settings) -> list[str]:
-    required = {
-        "TURNSTILE_SECRET_KEY": settings.turnstile_secret_key,
-        "CLIENT_HASH_SECRET": settings.client_hash_secret,
-    }
-    missing = [name for name, value in required.items() if value is None]
+def missing_turnstile_settings(settings: Settings) -> list[str]:
     secret = settings.turnstile_secret_key
+    missing = ["TURNSTILE_SECRET_KEY"] if secret is None else []
     if settings.is_production and secret is not None and secret.get_secret_value() in TEST_SECRET_KEYS:
         missing.append("TURNSTILE_SECRET_KEY (a test key is refused in production)")
     if settings.is_production and not settings.turnstile_replay_guard:
         missing.append("TURNSTILE_REPLAY_GUARD=false is refused in production")
     return missing
+
+
+def missing_visit_settings(settings: Settings) -> list[str]:
+    return [] if settings.client_hash_secret is not None else ["CLIENT_HASH_SECRET"]
+
+
+def missing_submission_settings(settings: Settings) -> list[str]:
+    return [*missing_turnstile_settings(settings), *missing_visit_settings(settings)]
 
 
 def missing_listing_settings(settings: Settings) -> list[str]:
@@ -138,14 +156,21 @@ def missing_listing_settings(settings: Settings) -> list[str]:
     ]
 
 
-def missing_telegram_settings(settings: Settings) -> list[str]:
+def missing_chat_settings(settings: Settings) -> list[str]:
     required = {
         "TELEGRAM_BOT_TOKEN": settings.telegram_bot_token,
-        "TELEGRAM_WEBHOOK_SECRET": settings.telegram_webhook_secret,
         "TELEGRAM_MODERATION_CHAT_ID": settings.telegram_moderation_chat_id,
-        "TELEGRAM_MODERATOR_IDS": settings.telegram_moderator_ids or None,
     }
     return [name for name, value in required.items() if value is None]
+
+
+def missing_telegram_settings(settings: Settings) -> list[str]:
+    required = {
+        "TELEGRAM_WEBHOOK_SECRET": settings.telegram_webhook_secret,
+        "TELEGRAM_MODERATOR_IDS": settings.telegram_moderator_ids or None,
+    }
+    missing = [name for name, value in required.items() if value is None]
+    return [*missing_chat_settings(settings), *missing]
 
 
 def build_storage(settings: Settings) -> Storage:
@@ -159,6 +184,7 @@ def build_storage(settings: Settings) -> Storage:
             prompts=MemoryPromptBook(),
             updates=MemoryUpdateLedger(),
             visits=MemoryVisitCounter(),
+            questions=MemoryQuestionCounter(),
         )
     url, token, prefix = (
         settings.upstash_redis_rest_url,
@@ -178,27 +204,40 @@ def build_storage(settings: Settings) -> Storage:
         prompts=RedisPromptBook(runner, keys, PROMPT_TTL_SECONDS),
         updates=RedisUpdateLedger(runner, keys, UPDATE_TTL_SECONDS),
         visits=RedisVisitCounter(runner, keys),
+        questions=RedisQuestionCounter(runner, keys),
     )
 
 
-def build_moderator_chat(settings: Settings) -> TelegramModeratorChat | None:
+def build_telegram_chat(settings: Settings) -> TelegramModeratorChat | None:
     token, chat_id = settings.telegram_bot_token, settings.telegram_moderation_chat_id
-    if missing_telegram_settings(settings) or token is None or chat_id is None:
+    if token is None or chat_id is None:
         return None
     quiet_http_client_logs()
     api = TelegramBotApi(httpx.AsyncClient(timeout=TELEGRAM_TIMEOUT_SECONDS), token.get_secret_value())
     return TelegramModeratorChat(api, chat_id)
 
 
-def build_submit(settings: Settings, storage: Storage, notifier: ModerationNotifier) -> SubmitReview:
-    secret, hash_secret = settings.turnstile_secret_key, settings.client_hash_secret
-    if secret is None or hash_secret is None:
-        raise ValueError(", ".join(missing_submission_settings(settings)))
-    human_check = TurnstileVerifier(
+def build_human_check(settings: Settings) -> HumanCheck | None:
+    secret = settings.turnstile_secret_key
+    if missing_turnstile_settings(settings) or secret is None:
+        return None
+    return TurnstileVerifier(
         httpx.AsyncClient(timeout=TURNSTILE_TIMEOUT_SECONDS),
         secret.get_secret_value(),
         settings.turnstile_hostnames,
     )
+
+
+def replay_guard_for(settings: Settings, storage: Storage) -> ReplayGuard | None:
+    return storage.replay_guard if settings.turnstile_replay_guard else None
+
+
+def build_submit(
+    settings: Settings, storage: Storage, notifier: ModerationNotifier, human_check: HumanCheck | None
+) -> SubmitReview | None:
+    hash_secret = settings.client_hash_secret
+    if human_check is None or hash_secret is None:
+        return None
     limits = ReviewLimits(
         per_hour=settings.review_limit_per_hour,
         per_day=settings.review_limit_per_day,
@@ -206,7 +245,7 @@ def build_submit(settings: Settings, storage: Storage, notifier: ModerationNotif
     )
     guards = SubmissionGuards(
         human_check=human_check,
-        replay_guard=storage.replay_guard if settings.turnstile_replay_guard else None,
+        replay_guard=replay_guard_for(settings, storage),
         rate_limiter=storage.rate_limiter,
         limits=limits,
         client_secret=hash_secret.get_secret_value().encode(),
@@ -253,10 +292,6 @@ def disabled_review_endpoints(settings: Settings) -> ReviewEndpoints:
     return ReviewEndpoints(listing=None, submit=None, read_client_address=client_address_reader(settings))
 
 
-def missing_visit_settings(settings: Settings) -> list[str]:
-    return [] if settings.client_hash_secret is not None else ["CLIENT_HASH_SECRET"]
-
-
 def build_visits(settings: Settings, storage: Storage | None) -> VisitEndpoints:
     reader = client_address_reader(settings)
     missing = [
@@ -282,7 +317,34 @@ def build_visits(settings: Settings, storage: Storage | None) -> VisitEndpoints:
     )
 
 
+def build_questions(
+    settings: Settings, storage: Storage, human_check: HumanCheck | None, sender: QuestionSender | None
+) -> QuestionEndpoints:
+    stats = ReadQuestionStats(storage.questions)
+    if human_check is None or sender is None:
+        return QuestionEndpoints(submit=None, stats=stats)
+    guards = QuestionGuards(
+        human_check=human_check,
+        replay_guard=replay_guard_for(settings, storage),
+        rate_limiter=storage.rate_limiter,
+        window=question_window(settings.question_global_limit_per_hour),
+    )
+    effects = QuestionEffects(sender=sender, counter=storage.questions, clock=utc_now)
+    return QuestionEndpoints(submit=SubmitQuestion(guards, effects), stats=stats)
+
+
+def report_missing_question_settings(settings: Settings) -> None:
+    missing = [
+        *missing_storage_settings(settings),
+        *missing_turnstile_settings(settings),
+        *missing_chat_settings(settings),
+    ]
+    if missing:
+        logger.warning("question_configuration_missing", extra={"variables": sorted(missing)})
+
+
 def build_endpoints(settings: Settings) -> Endpoints:
+    report_missing_question_settings(settings)
     disabled = disabled_review_endpoints(settings)
     missing_telegram = missing_telegram_settings(settings)
     if missing_telegram:
@@ -293,17 +355,24 @@ def build_endpoints(settings: Settings) -> Endpoints:
             [*missing_storage, *missing_submission_settings(settings), *missing_listing_settings(settings)]
         )
         return Endpoints(
-            reviews=disabled, telegram=TelegramEndpoints(moderate=None), visits=build_visits(settings, None)
+            reviews=disabled,
+            telegram=TelegramEndpoints(moderate=None),
+            visits=build_visits(settings, None),
+            questions=QuestionEndpoints(submit=None, stats=None),
         )
     storage = build_storage(settings)
-    chat = build_moderator_chat(settings)
-    telegram = TelegramEndpoints(moderate=None) if chat is None else build_telegram(settings, storage, chat)
+    chat = build_telegram_chat(settings)
+    moderator_chat = None if missing_telegram else chat
+    telegram = (
+        TelegramEndpoints(moderate=None)
+        if moderator_chat is None
+        else build_telegram(settings, storage, moderator_chat)
+    )
+    human_check = build_human_check(settings)
     missing_submission = missing_submission_settings(settings)
     if missing_submission:
         report_missing(missing_submission)
-        submit = None
-    else:
-        submit = build_submit(settings, storage, chat or UnconfiguredModerationNotifier())
+    submit = build_submit(settings, storage, moderator_chat or UnconfiguredModerationNotifier(), human_check)
     missing_listing = missing_listing_settings(settings)
     if missing_listing:
         report_missing(missing_listing)
@@ -311,4 +380,9 @@ def build_endpoints(settings: Settings) -> Endpoints:
     reviews = ReviewEndpoints(
         listing=listing, submit=submit, read_client_address=disabled.read_client_address
     )
-    return Endpoints(reviews=reviews, telegram=telegram, visits=build_visits(settings, storage))
+    return Endpoints(
+        reviews=reviews,
+        telegram=telegram,
+        visits=build_visits(settings, storage),
+        questions=build_questions(settings, storage, human_check, chat),
+    )

@@ -275,7 +275,7 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
 ### Routing and the envelope
 
 - Any unknown `/api` path, a wrong method (with the exact `Allow`), `HEAD` on every `GET` (the
-  `GET`'s status and headers; the two cached `200`s without `Content-Length`, BRA-38), and an
+  `GET`'s status and headers; the cached `200`s without `Content-Length`, BRA-38), and an
   unhandled exception all answer the envelope.
 - No forwarded path (BRA-33): `/api/index` and `/api/index.py` are `404` with any query, for
   `GET`, `HEAD`, `POST` to the visit counter and the Telegram webhook, and with an oversized body;
@@ -358,7 +358,7 @@ None`; `null` passed through (`invalid`); the transport blank check removed, che
   stored.
 - Turnstile verification itself times out → the request fails closed, it does not pass.
 - Over the limit → `429 rate_limited`. The limit is keyed by the hashed client, and two clients
-  never share a bucket.
+  never share a bucket. Questions are the exception: one cap for everybody (BRA-58, below).
 
 ### Review lifecycle — the state machine
 
@@ -657,6 +657,53 @@ scripts on real Upstash.
   design: `math.floor` dropped from the visitor part (the request part is always below 2³², so
   `V + r/2³² ≥ C` exactly when `V ≥ C`) and `TimeoutError` dropped from the unreachable failures
   (it is an `OSError`).
+
+### Questions for the psychologist (BRA-58)
+
+Files: `tests/domain/test_question.py`, `tests/application/test_questions.py`,
+`tests/transport/test_questions_contract.py`, and the question cases in the shared suites.
+
+- **Name:** omitted, `null`, empty, spaces, zero-width and bidi characters, a lone surrogate, a lone
+  mark or variation selector, 60 fillers, 60 non-characters → delivered as anonymous, never an error
+  and never `required`. 50 code points accepted (ASCII, four-byte emoji, 50 + 10 fillers), 51
+  `too_long`; a link `links_not_allowed`; a number, `0`, `false`, a list or an object `invalid`.
+- **Text:** the boundaries of a review (9/10, 1000/1001, emoji, fillers, a leading mark, links). A
+  seeded differential test gives 3,000 hostile text and name pairs the review's verdict, with the one
+  exception that a blank name is anonymous.
+- **Invalid input reaches nothing:** no Turnstile call, no slot, no message, no count. All bad fields
+  are reported together and no value is echoed.
+- **Delivery:** every Telegram failure (timeout, no connection, its `429`, `400`, `ok: false`, not JSON,
+  `502`) is `503` after exactly one call, uncounted, with the slot given back; the same token is then
+  `403`, and a fresh one is delivered. Five concurrent posts with one token send one message.
+- **Counting:** the counter is read during the send and is still unchanged; any Redis error on the
+  increment is still `202`, is not retried and is logged once.
+- **Cap:** shared by every address, exact under concurrency, `Retry-After` to the end of the hour,
+  never spent by failed deliveries, and a slot goes back to the hour it was taken from. A seeded walk
+  on both stores mixes bursts, failures and hour changes: no hour delivers more than the cap, and the
+  total is exactly what was delivered.
+- **Message:** the whole payload is compared, with names and texts that copy the header, the `│ `
+  prefix or a full review card: three header lines, a blank line, then exactly the text; no
+  `parse_mode`, no `reply_markup`. The longest is 2,126 UTF-16 units.
+- **Stored:** after a delivery Redis holds three keys (the total, the hour's slots, the token claim), all
+  with the value `1`; nothing the visitor wrote.
+- **Stats:** the suites for canonical URLs, `HEAD`, cache keys and the plan limit run over
+  `/api/questions/stats` too: one cache key, 2 commands for a `GET`, 0 for everything else.
+- **Mutation checks for BRA-58** (scripted on copies of the package; all 77 turned a test red). Rules:
+  the blank-name rule dropped or read on the raw value; the name or text stored raw or not validated;
+  limit 51; the link check dropped in the transport or in both layers; the name required, refused as
+  `null`, or with its limit on the nullable type (a `500` on `null`); extra fields or lenient JSON
+  accepted. Flow: the human check, the claim or the cap removed, or moved before or after its
+  neighbour; a refusal ignored, unlogged or with a wrong `Retry-After`; the slot not released,
+  released after a success or into the wrong hour; a failed release hiding the Telegram error; a
+  failed delivery answered as a success, blamed on the store or sent again; counted before the send,
+  twice or never; a failed count raised, silent, or tolerated only for outages. Message: the header, the
+  prefix, the blank line or the order changed; `parse_mode` or buttons added; anonymous shown like a
+  legacy review. Redis: the prefix dropped; a TTL on the total; a missing or negative total; release
+  as a no-op, a bare `DECR`, a `DEL` or only the first window; unchecked answers. Stats: the query check,
+  the cache header or the `HEAD` branch dropped or misplaced. Settings: the cap's bounds, default and
+  use; the Telegram variables each flow needs; test keys in production; the replay guard not wired.
+- **Equivalent:** a `null` default on the request `name` changes nothing in the published schema, because
+  FastAPI leaves `null` defaults out of it.
 
 ### Logging (BRA-22)
 

@@ -35,14 +35,17 @@ from neuroctivity.infrastructure.redis_scripts import (
     ACQUIRE_WINDOWS,
     APPROVE_REVIEW,
     CLAIM_TOKEN,
+    COUNT_QUESTION,
     CREATE_REVIEW,
     LIST_APPROVED,
     LIST_APPROVED_AFTER,
     LIST_PENDING,
     READ_HASH,
+    READ_QUESTION_COUNT,
     READ_VISIT_STATS,
     RECORD_VISIT,
     REJECT_REVIEW,
+    RELEASE_WINDOWS,
     REMEMBER_PROMPT,
     Script,
 )
@@ -118,6 +121,14 @@ def as_int(value: object) -> int:
     if not text.isascii() or not text.lstrip("-").isdigit():
         raise MalformedRecordError(text[:16])
     return int(text)
+
+
+def as_count(value: object) -> int:
+    count = as_int(value)
+    if count < 0:
+        message = "negative count"
+        raise MalformedRecordError(message)
+    return count
 
 
 def as_expected(value: object, expected: frozenset[int]) -> int:
@@ -317,6 +328,9 @@ class RedisKeys:
     def visit_day(self, day: str = "") -> str:
         return f"{self._prefix}:visits:day:{day}"
 
+    def question_total(self) -> str:
+        return f"{self._prefix}:questions:total"
+
 
 def parse_status(answer: object) -> ReviewStatus | None:
     text = as_text(answer)
@@ -455,12 +469,20 @@ class RedisRateLimiter:
         self._keys = keys
 
     async def acquire(self, client: str, windows: Sequence[RateWindow], now: datetime) -> RateWindow | None:
-        keys = [self._keys.window(window, client, now) for window in windows]
+        keys = self._window_keys(client, windows, now)
         args = [str(window.limit) for window in windows] + [str(window.seconds) for window in windows]
         answer = await self._runner.run(ACQUIRE_WINDOWS, keys, args)
         with reading(ACQUIRE_WINDOWS):
             exceeded = as_expected(as_int(answer), frozenset(range(len(windows) + 1)))
         return windows[exceeded - 1] if exceeded else None
+
+    async def release(self, client: str, windows: Sequence[RateWindow], now: datetime) -> None:
+        answer = await self._runner.run(RELEASE_WINDOWS, self._window_keys(client, windows, now), [])
+        with reading(RELEASE_WINDOWS):
+            as_expected(answer, CONFIRMED)
+
+    def _window_keys(self, client: str, windows: Sequence[RateWindow], now: datetime) -> list[str]:
+        return [self._keys.window(window, client, now) for window in windows]
 
 
 class RedisReplayGuard:
@@ -533,3 +555,19 @@ class RedisVisitCounter:
         )
         with reading(READ_VISIT_STATS):
             return parse_visit_counts(answer)
+
+
+class RedisQuestionCounter:
+    def __init__(self, runner: ScriptRunner, keys: RedisKeys) -> None:
+        self._runner = runner
+        self._keys = keys
+
+    async def add(self) -> None:
+        answer = await self._runner.run(COUNT_QUESTION, [self._keys.question_total()], [])
+        with reading(COUNT_QUESTION):
+            as_count(answer)
+
+    async def total(self) -> int:
+        answer = await self._runner.run(READ_QUESTION_COUNT, [self._keys.question_total()], [])
+        with reading(READ_QUESTION_COUNT):
+            return as_count(answer)

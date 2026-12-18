@@ -3,6 +3,7 @@ from neuroctivity.config import LogLevel
 from neuroctivity.domain.review import Language, ReviewStatus
 from neuroctivity.infrastructure.upstash import UpstashEvaluate
 from neuroctivity.transport.errors import FieldError
+from neuroctivity.transport.questions import QuestionStats
 from neuroctivity.transport.reviews import CreateReviewRequest, Review, ReviewListQuery
 from neuroctivity.transport.visits import VisitStats
 
@@ -32,3 +33,5 @@ ReviewListQuery.lang
 
 VisitStats.today
 VisitStats.total
+
+QuestionStats.total
