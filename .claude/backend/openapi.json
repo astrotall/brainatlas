@@ -1,6 +1,43 @@
 {
   "components": {
     "schemas": {
+      "CreateQuestionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional name, normalized like the name of a review and counted in code points after that. Omitted, null, or empty after normalization means an anonymous question, never an error. Links are rejected.",
+            "title": "Name"
+          },
+          "text": {
+            "description": "Counted in Unicode code points after normalization: trimmed, NFC, control and invisible format characters removed (the emoji joiner is kept). Links are rejected.",
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Text",
+            "type": "string"
+          },
+          "turnstileToken": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Turnstiletoken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "turnstileToken"
+        ],
+        "title": "CreateQuestionRequest",
+        "type": "object"
+      },
       "CreateReviewRequest": {
         "additionalProperties": false,
         "properties": {
@@ -153,6 +190,38 @@
         ],
         "title": "Language",
         "type": "string"
+      },
+      "QuestionAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "delivered",
+            "description": "Telegram has accepted the message",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "QuestionAccepted",
+        "type": "object"
+      },
+      "QuestionStats": {
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "description": "Questions delivered since the counter started",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "QuestionStats",
+        "type": "object"
       },
       "Review": {
         "additionalProperties": false,
@@ -319,6 +388,159 @@
         "summary": "Read Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/questions": {
+      "post": {
+        "operationId": "create_question",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "turnstile_failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "rate_limited",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the next request may be accepted",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "internal"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "service_unavailable"
+          }
+        },
+        "summary": "Create Question",
+        "tags": [
+          "questions"
+        ]
+      }
+    },
+    "/api/questions/stats": {
+      "get": {
+        "operationId": "read_question_stats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "308": {
+            "description": "permanent_redirect",
+            "headers": {
+              "Location": {
+                "description": "The same request in its one canonical path and query form",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "validation_failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "internal"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "service_unavailable"
+          }
+        },
+        "summary": "Read Question Stats",
+        "tags": [
+          "questions"
         ]
       }
     },

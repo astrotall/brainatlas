@@ -35,6 +35,10 @@ class ReviewLimits:
         )
 
 
+def question_window(global_per_hour: int) -> RateWindow:
+    return RateWindow("question-hour", WindowScope.GLOBAL, global_per_hour, SECONDS_PER_HOUR)
+
+
 def window_index(now: datetime, seconds: int) -> int:
     return math.floor(now.timestamp()) // seconds
 

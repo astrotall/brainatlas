@@ -3,6 +3,7 @@ from datetime import UTC
 from uuid import UUID
 
 from neuroctivity.application.ports import Notice, Verdict
+from neuroctivity.domain.question import Question
 from neuroctivity.domain.review import (
     MAX_RATING,
     MAX_TEXT_LENGTH,
@@ -22,6 +23,8 @@ REJECT_LABEL = "❌ Отклонить"
 NO_NAME = "не указано"
 NAME_LABEL = "Имя:"
 NAME_PREFIX = "│ "
+QUESTION_HEADER = "Вопрос психологу"
+ANONYMOUS_NAME = "Аноним"
 
 LANGUAGE_NAMES: Mapping[Language, str] = {Language.RU: "русский", Language.EN: "английский"}
 
@@ -81,6 +84,10 @@ def card_text(review: StoredReview) -> str:
         f"Получен: {received}"
     )
     return f"{header}\n\n{review.text}"
+
+
+def question_text(question: Question) -> str:
+    return f"{QUESTION_HEADER}\n{name_lines(question.name or ANONYMOUS_NAME)}\n\n{question.text}"
 
 
 def awaiting_text(review: StoredReview) -> str:

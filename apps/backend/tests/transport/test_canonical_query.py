@@ -13,16 +13,16 @@ from fastapi.testclient import TestClient
 from starlette.types import Message, Scope
 
 from neuroctivity.application.ports import ApprovedPage, VisitCounts
-from neuroctivity.config import Settings
 from neuroctivity.domain.review import ReviewPosition
-from neuroctivity.infrastructure.memory import MemoryReviewStore, MemoryVisitCounter
-from neuroctivity.main import create_app
+from neuroctivity.infrastructure.memory import MemoryQuestionCounter, MemoryReviewStore, MemoryVisitCounter
 from neuroctivity.transport.canonical_query import redirect_to_canonical
 from tests.fakes import BROWSER_AGENT, CLIENT_ADDRESS, Harness
 from tests.transport.openapi import assert_documented, assert_error, field_reasons
 
 REVIEWS = "/api/reviews"
 STATS = "/api/stats"
+QUESTION_STATS = "/api/questions/stats"
+STATS_URLS = [STATS, QUESTION_STATS]
 HEADERS = {"x-vercel-forwarded-for": CLIENT_ADDRESS, "user-agent": BROWSER_AGENT}
 REVIEWS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=604800"
 STATS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400"
@@ -69,21 +69,35 @@ class CountingVisitCounter(MemoryVisitCounter):
         return await super().counts(day)
 
 
+class CountingQuestionCounter(MemoryQuestionCounter):
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    async def total(self) -> int:
+        self.reads += 1
+        return await super().total()
+
+
 @pytest.fixture
 def harness() -> Harness:
-    return Harness(store=CountingStore(), visit_counter=CountingVisitCounter())
+    return Harness(
+        store=CountingStore(),
+        visit_counter=CountingVisitCounter(),
+        question_counter=CountingQuestionCounter(),
+    )
 
 
 @pytest.fixture
 def client(harness: Harness) -> TestClient:
-    app = create_app(Settings(), harness.endpoints(), visit_endpoints=harness.visits())
-    return TestClient(app, headers=HEADERS, follow_redirects=False)
+    return TestClient(harness.app(), headers=HEADERS, follow_redirects=False)
 
 
 def store_reads(harness: Harness) -> int:
     assert isinstance(harness.store, CountingStore)
     assert isinstance(harness.visit_counter, CountingVisitCounter)
-    return harness.store.reads + harness.visit_counter.reads
+    assert isinstance(harness.question_counter, CountingQuestionCounter)
+    return harness.store.reads + harness.visit_counter.reads + harness.question_counter.reads
 
 
 def assert_redirected(response: httpx2.Response, location: str) -> None:
@@ -190,7 +204,7 @@ def test_an_invalid_query_on_a_percent_encoded_path_stays_a_422_and_is_never_red
     assert store_reads(harness) == 0
 
 
-@pytest.mark.parametrize("location", ["/api/reviews?lang=ru", "/api/reviews?lang=en", "/api/stats"])
+@pytest.mark.parametrize("location", ["/api/reviews?lang=ru", "/api/reviews?lang=en", *STATS_URLS])
 def test_a_canonical_url_holds_no_percent_sign_so_it_can_never_redirect_to_itself(
     client: TestClient, location: str
 ) -> None:
@@ -258,29 +272,32 @@ def test_a_canonical_list_query_is_answered_and_cached(
     assert store_reads(harness) == 1
 
 
+@pytest.mark.parametrize("url", STATS_URLS)
 @pytest.mark.parametrize("method", ["get", "head"])
-def test_the_stats_without_a_query_are_answered_and_cached(client: TestClient, method: str) -> None:
-    response = client.request(method, STATS)
+def test_the_stats_without_a_query_are_answered_and_cached(client: TestClient, method: str, url: str) -> None:
+    response = client.request(method, url)
 
     assert response.status_code == HTTPStatus.OK
     assert response.headers["cache-control"] == STATS_CACHE
 
 
+@pytest.mark.parametrize("url", STATS_URLS)
 @pytest.mark.parametrize("query", ["&", "&&", "&&&"])
 def test_the_stats_redirect_an_empty_but_present_query(
-    client: TestClient, harness: Harness, query: str
+    client: TestClient, harness: Harness, query: str, url: str
 ) -> None:
-    get, head = client.get(f"{STATS}?{query}"), client.head(f"{STATS}?{query}")
+    get, head = client.get(f"{url}?{query}"), client.head(f"{url}?{query}")
 
-    assert_redirected(get, STATS)
-    assert_redirected(head, STATS)
-    assert_documented(get, STATS, "get")
+    assert_redirected(get, url)
+    assert_redirected(head, url)
+    assert_documented(get, url, "get")
     assert store_reads(harness) == 0
 
 
+@pytest.mark.parametrize("url", STATS_URLS)
 @pytest.mark.parametrize("query", ["x=1", "&x=1", "x=1&", "%61=1", "=", "today=5&today=5", "__path=x"])
-def test_any_stats_parameter_stays_a_422(client: TestClient, harness: Harness, query: str) -> None:
-    response = client.get(f"{STATS}?{query}")
+def test_any_stats_parameter_stays_a_422(client: TestClient, harness: Harness, query: str, url: str) -> None:
+    response = client.get(f"{url}?{query}")
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
     assert response.headers["cache-control"] == "no-store"
@@ -427,7 +444,11 @@ def former_rewrite_urls(name: str, query: str) -> list[str]:
     ]
 
 
-FORMER_REWRITE_BASES = {"reviews": ["lang=ru", "lang=en", "lang=r%75", "lang=ru&", ""], "stats": ["", "&"]}
+FORMER_REWRITE_BASES = {
+    "reviews": ["lang=ru", "lang=en", "lang=r%75", "lang=ru&", ""],
+    "stats": ["", "&"],
+    "questions/stats": ["", "&"],
+}
 
 
 def cacheable_urls(client: TestClient, name: str, queries: list[str]) -> set[str]:
@@ -447,10 +468,11 @@ def test_the_review_list_has_exactly_two_cache_keys(client: TestClient) -> None:
     assert cacheable_urls(client, "reviews", queries) == {f"{REVIEWS}?lang=ru", f"{REVIEWS}?lang=en"}
 
 
-def test_the_stats_have_exactly_one_cache_key(client: TestClient) -> None:
+@pytest.mark.parametrize("name", ["stats", "questions/stats"])
+def test_the_stats_have_exactly_one_cache_key(client: TestClient, name: str) -> None:
     queries = ["", *QUERIES, *FORMER_LIMIT_QUERIES, "today=1", "total=1", "&&"]
 
-    assert cacheable_urls(client, "stats", queries) == {STATS}
+    assert cacheable_urls(client, name, queries) == {f"/api/{name}"}
 
 
 def asgi_answer(
@@ -511,7 +533,7 @@ NOT_FOUND_PATHS = {
     "encoded-trailing-slash": b"/api/{name}%2F",
     "encoded-query-mark": b"/api/{name}%3Fx=1",
 }
-CACHED_QUERIES = {"reviews": b"?lang=ru", "stats": b""}
+CACHED_QUERIES = {"reviews": b"?lang=ru", "stats": b"", "questions/stats": b""}
 NOT_FOUND_TARGETS = [
     pytest.param(
         template.replace(b"{name}", name.encode()).replace(b"{Name}", name.capitalize().encode()) + query,
@@ -537,7 +559,10 @@ def test_a_path_variant_of_a_cached_endpoint_is_a_404_that_is_never_cached(
     assert store_reads(harness) == 0
 
 
-@pytest.mark.parametrize(("name", "query"), [("reviews", "lang=ru"), ("reviews", "lang=en"), ("stats", "")])
+@pytest.mark.parametrize(
+    ("name", "query"),
+    [("reviews", "lang=ru"), ("reviews", "lang=en"), ("stats", ""), ("questions/stats", "")],
+)
 def test_every_former_rewrite_shape_is_a_404_or_an_unknown_field_and_never_cached(
     client: TestClient, harness: Harness, name: str, query: str
 ) -> None:
@@ -588,6 +613,10 @@ RAW_PATH_REDIRECTS = [
     (b"/api%2Freviews?lang=ru", "/api/reviews?lang=ru"),
     (b"/api/stat%73", "/api/stats"),
     (b"/api/%73tats?&", "/api/stats"),
+    (b"/api/questions%2Fstats", "/api/questions/stats"),
+    (b"/api/questions%2fstats?&", "/api/questions/stats"),
+    (b"/api/%71uestions/stats", "/api/questions/stats"),
+    (b"/%61pi/questions/stat%73", "/api/questions/stats"),
 ]
 
 
@@ -606,7 +635,7 @@ def test_the_redirect_is_decided_on_the_raw_path_of_the_asgi_scope(
     assert store_reads(harness) == 0
 
 
-@pytest.mark.parametrize("target", [b"/api/reviews?lang=ru", b"/api/stats"])
+@pytest.mark.parametrize("target", [b"/api/reviews?lang=ru", b"/api/stats", b"/api/questions/stats"])
 def test_a_scope_without_a_raw_path_is_judged_by_its_query_alone(client: TestClient, target: bytes) -> None:
     app = client.app
     assert isinstance(app, FastAPI)
@@ -618,27 +647,37 @@ def test_a_scope_without_a_raw_path_is_judged_by_its_query_alone(client: TestCli
 
 
 def random_raw_target(generator: random.Random) -> tuple[bytes, str]:
-    name = generator.choice(["reviews", "stats"])
+    name = generator.choice(["reviews", "stats", "questions/stats"])
     positions = {
         index for index in range(len(name)) if generator.random() < generator.choice([0.0, 0.2, 0.6])
     }
     prefix = generator.choice(["/api/", "/api/", "/api%2F", "/api%2f", "/%61pi/"])
     path = f"{prefix}{encoded_at(name, positions, generator.choice('Xx'))}"
-    if name == "stats":
+    if name != "reviews":
         query = generator.choice(["", "", "&", "&&"])
-        return (f"{path}?{query}" if query else path).encode(), STATS
+        return (f"{path}?{query}" if query else path).encode(), f"/api/{name}"
     query, location = rendered_request(generator)
     return f"{path}?{query}".encode(), location
 
 
-RAW_TARGETS = sorted({random_raw_target(random.Random(seed)) for seed in range(600)})
+RAW_TARGETS = sorted(
+    {
+        (QUESTION_STATS.encode(), QUESTION_STATS),
+        *(random_raw_target(random.Random(seed)) for seed in range(900)),
+    }
+)
 
 
 def test_the_random_raw_targets_cover_canonical_and_encoded_paths() -> None:
     canonical = [target for target, location in RAW_TARGETS if target.decode() == location]
     encoded = [target for target, _ in RAW_TARGETS if b"%" in target.partition(b"?")[0]]
 
-    assert sorted(canonical) == [b"/api/reviews?lang=en", b"/api/reviews?lang=ru", b"/api/stats"]
+    assert sorted(canonical) == [
+        b"/api/questions/stats",
+        b"/api/reviews?lang=en",
+        b"/api/reviews?lang=ru",
+        b"/api/stats",
+    ]
     assert len(encoded) > 200
 
 
@@ -666,7 +705,7 @@ def test_no_raw_path_spelling_ever_loops_and_only_the_canonical_url_is_cacheable
     assert store_reads(harness) == (answered if method == "GET" else 0)
 
 
-@pytest.mark.parametrize("url", [f"{REVIEWS}?lang=ru", STATS])
+@pytest.mark.parametrize("url", [f"{REVIEWS}?lang=ru", *STATS_URLS])
 def test_a_cached_answer_does_not_vary_on_any_request_header(client: TestClient, url: str) -> None:
     plain = client.get(url)
     varied = client.get(

@@ -447,6 +447,8 @@ WRITING_SCRIPTS = {
     "list_approved",
     "list_approved_after",
     "acquire_windows",
+    "release_windows",
+    "count_question",
     "claim_token",
     "approve_review",
     "reject_review",

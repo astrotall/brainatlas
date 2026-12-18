@@ -94,6 +94,10 @@ def test_an_unknown_path_answers_the_not_found_envelope(client: TestClient, meth
         ("HEAD", "/api/visit", "POST"),
         ("POST", "/api/stats", "GET, HEAD"),
         ("POST", "/api/openapi.json", "GET, HEAD"),
+        ("GET", "/api/questions", "POST"),
+        ("HEAD", "/api/questions", "POST"),
+        ("OPTIONS", "/api/questions", "POST"),
+        ("POST", "/api/questions/stats", "GET, HEAD"),
         ("PROPFIND", "/api/health", "GET, HEAD"),
     ],
 )
@@ -117,6 +121,8 @@ def test_a_wrong_method_lists_every_allowed_method(
         "/api/reviews?lang=de",
         "/api/reviews?lang=r%75",
         "/api/stats?x=1",
+        "/api/questions/stats?x=1",
+        "/api/questions/stat%73",
         "/api/nope",
     ],
 )
@@ -131,7 +137,9 @@ def test_head_answers_like_get_without_a_body(client: TestClient, url: str) -> N
     assert head.headers["x-content-type-options"] == "nosniff"
 
 
-@pytest.mark.parametrize("url", ["/api/reviews?lang=ru", "/api/reviews?lang=en", "/api/stats"])
+@pytest.mark.parametrize(
+    "url", ["/api/reviews?lang=ru", "/api/reviews?lang=en", "/api/stats", "/api/questions/stats"]
+)
 def test_head_on_a_cached_answer_has_the_get_headers_without_a_length_and_no_body(
     client: TestClient, url: str
 ) -> None:
@@ -187,7 +195,7 @@ def test_head_on_a_broken_store_still_answers_a_bad_url_exactly_like_get(state: 
     assert head.headers == get.headers
 
 
-@pytest.mark.parametrize("url", ["/api/reviews?lang=ru", "/api/stats"])
+@pytest.mark.parametrize("url", ["/api/reviews?lang=ru", "/api/stats", "/api/questions/stats"])
 def test_an_oversized_head_on_a_cached_url_is_the_body_limit_422_not_a_200(
     client: TestClient, url: str
 ) -> None:

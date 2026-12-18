@@ -8,11 +8,12 @@ import pytest
 from upstash_redis.asyncio import Redis
 
 from neuroctivity.application.ports import RecordedVisit, VisitCounts, VisitOutcome
-from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.domain.rate_limit import ReviewLimits, question_window
 from neuroctivity.domain.review import Language, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_store import (
     RedisKeys,
+    RedisQuestionCounter,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
@@ -201,3 +202,31 @@ def test_a_cursor_walk_over_tied_reviews_returns_each_once_on_real_upstash() -> 
 
     newest_first = sorted(reviews, key=lambda review: (review.created_at, str(review.id)), reverse=True)
     assert walked == [review.id for review in newest_first]
+
+
+def test_the_question_total_and_a_released_slot_on_real_upstash() -> None:
+    prefix = f"dev:it-{uuid4().hex[:12]}"
+    now = datetime.now(UTC)
+    windows = (question_window(1),)
+
+    async def scenario() -> tuple[list[int], list[bool]]:
+        evaluate = UpstashEvaluate(URL, TOKEN)
+        runner = BoundedScriptRunner(evaluate, timeout_seconds=5)
+        counter = RedisQuestionCounter(runner, RedisKeys(prefix))
+        limiter = RedisRateLimiter(runner, RedisKeys(prefix))
+        try:
+            totals = [await counter.total()]
+            await counter.add()
+            totals.append(await counter.total())
+            taken = [await limiter.acquire("global", windows, now) is None for _ in range(2)]
+            await limiter.release("global", windows, now)
+            taken.append(await limiter.acquire("global", windows, now) is None)
+            return totals, taken
+        finally:
+            await evaluate.aclose()
+            await remove_keys(prefix)
+
+    totals, taken = asyncio.run(scenario())
+
+    assert totals == [0, 1]
+    assert taken == [True, False, True]

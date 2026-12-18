@@ -90,16 +90,24 @@ class MemoryRateLimiter:
         self.counters: dict[str, int] = {}
 
     async def acquire(self, client: str, windows: Sequence[RateWindow], now: datetime) -> RateWindow | None:
-        keys = [
-            f"{window.name}:{window_subject(window, client)}:{window_index(now, window.seconds)}"
-            for window in windows
-        ]
+        keys = self._window_keys(client, windows, now)
         for window, key in zip(windows, keys, strict=True):
             if self.counters.get(key, 0) >= window.limit:
                 return window
         for key in keys:
             self.counters[key] = self.counters.get(key, 0) + 1
         return None
+
+    async def release(self, client: str, windows: Sequence[RateWindow], now: datetime) -> None:
+        for key in self._window_keys(client, windows, now):
+            self.counters[key] = max(0, self.counters.get(key, 0) - 1)
+
+    @staticmethod
+    def _window_keys(client: str, windows: Sequence[RateWindow], now: datetime) -> list[str]:
+        return [
+            f"{window.name}:{window_subject(window, client)}:{window_index(now, window.seconds)}"
+            for window in windows
+        ]
 
 
 class MemoryReplayGuard:
@@ -157,3 +165,14 @@ class MemoryVisitCounter:
             return VisitCounts(today=0, total=0)
         count = len(self.days.get(self.open_day, set()))
         return VisitCounts(today=count if self.open_day >= day else 0, total=self.closed + count)
+
+
+class MemoryQuestionCounter:
+    def __init__(self) -> None:
+        self.delivered = 0
+
+    async def add(self) -> None:
+        self.delivered += 1
+
+    async def total(self) -> int:
+        return self.delivered

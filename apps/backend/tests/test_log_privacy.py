@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from upstash_redis.errors import UpstashError
 
+from neuroctivity.application.errors import StoreUnreachableError
 from neuroctivity.application.moderation import Decision, decision_token
 from neuroctivity.application.ports import MessageRef, PromptEntry
 from neuroctivity.config import Settings
@@ -25,8 +26,10 @@ from tests.fakes import (
     CLIENT_SECRET,
     MODERATOR_ID,
     VALID_TOKEN,
+    DownQuestionCounter,
     Harness,
     ModerationHarness,
+    RecordingSender,
 )
 from tests.infrastructure.test_published_reviews import with_value
 from tests.redis_runner import FakeRedisRunner
@@ -411,3 +414,43 @@ def test_a_named_review_through_moderation_never_logs_the_name(capsys: pytest.Ca
     assert [item["name"] for item in listed] == [AUTHOR_NAME]
     assert "review_approved" in events(output)
     assert_private(output, AUTHOR_NAME, "Секрет", "Private")
+
+
+QUESTION = {"text": "Как справиться с тревогой?", "turnstileToken": VALID_TOKEN, "name": "Анна"}
+UNCOUNTED = StoreUnreachableError("count_question", "ReadTimeout")
+
+
+@pytest.mark.parametrize(
+    ("harness", "status", "line"),
+    [
+        (
+            Harness(sender=RecordingSender(failures=1)),
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            {"event": "service_unavailable", "dependency": "telegram", "operation": "send_question"},
+        ),
+        (
+            Harness(question_counter=DownQuestionCounter(UNCOUNTED)),
+            HTTPStatus.ACCEPTED,
+            {"event": "question_not_counted", "operation": "count_question", "error": "ReadTimeout"},
+        ),
+        (
+            Harness(question_limit=0),
+            HTTPStatus.TOO_MANY_REQUESTS,
+            {"event": "question_rate_limited", "window": "question-hour"},
+        ),
+    ],
+    ids=["telegram-down", "not-counted", "over-the-cap"],
+)
+def test_a_troubled_question_writes_one_line_and_never_the_text_the_name_or_the_token(
+    capsys: pytest.CaptureFixture[str], harness: Harness, status: HTTPStatus, line: dict[str, str]
+) -> None:
+    client = TestClient(harness.app(), headers={"x-vercel-forwarded-for": CLIENT_ADDRESS})
+    configure_logging("warning")
+    written(capsys)
+
+    response = client.post("/api/questions", json=QUESTION)
+
+    output = written(capsys)
+    assert response.status_code == status
+    assert only_line(output) == {"level": "warning", **line}
+    assert_private(output, *QUESTION.values())

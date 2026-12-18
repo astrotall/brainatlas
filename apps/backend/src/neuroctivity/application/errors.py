@@ -7,6 +7,7 @@ class Dependency(StrEnum):
     HUMAN_CHECK = "human_check"
     CONFIGURATION = "configuration"
     CLIENT_ADDRESS = "client_address"
+    TELEGRAM = "telegram"
 
 
 class ApplicationError(Exception):

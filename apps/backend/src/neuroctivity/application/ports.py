@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
+from neuroctivity.domain.question import Question
 from neuroctivity.domain.rate_limit import RateWindow
 from neuroctivity.domain.review import Language, ReviewPosition, ReviewStatus, StoredReview
 from neuroctivity.domain.visit import VisitLimits
@@ -119,9 +120,21 @@ class RateLimiter(Protocol):
         self, client: str, windows: Sequence[RateWindow], now: datetime
     ) -> RateWindow | None: ...
 
+    async def release(self, client: str, windows: Sequence[RateWindow], now: datetime) -> None: ...
+
 
 class ModerationNotifier(Protocol):
     async def review_submitted(self, review: StoredReview) -> None: ...
+
+
+class QuestionSender(Protocol):
+    async def send_question(self, question: Question) -> None: ...
+
+
+class QuestionCounter(Protocol):
+    async def add(self) -> None: ...
+
+    async def total(self) -> int: ...
 
 
 class VisitOutcome(StrEnum):

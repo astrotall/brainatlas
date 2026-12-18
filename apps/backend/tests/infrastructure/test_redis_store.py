@@ -15,7 +15,7 @@ from neuroctivity.application.errors import (
 )
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit, VisitCounts, VisitOutcome
 from neuroctivity.config import MAX_VISIT_LIMIT_PER_HOUR
-from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.domain.rate_limit import ReviewLimits, question_window
 from neuroctivity.domain.review import Language, ReviewPosition, ReviewStatus, StoredReview, to_milliseconds
 from neuroctivity.domain.visit import VisitLimits
 from neuroctivity.infrastructure.redis_scripts import Script
@@ -23,6 +23,7 @@ from neuroctivity.infrastructure.redis_store import (
     VISITOR_UNIT,
     RedisKeys,
     RedisPromptBook,
+    RedisQuestionCounter,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
@@ -132,6 +133,53 @@ def test_only_the_first_increment_of_a_window_sets_its_ttl() -> None:
 
     assert runner.redis.get(hour_key) == b"2"
     assert 3600 < runner.redis.ttl(hour_key) <= 7200
+
+
+def test_a_release_keeps_the_ttl_of_a_live_window_and_leaves_no_key_behind_for_an_expired_one() -> None:
+    runner = FakeRedisRunner()
+    limiter = RedisRateLimiter(runner, KEYS)
+    windows = (question_window(60),)
+    key = KEYS.window(windows[0], "global", T0)
+    for _ in range(2):
+        asyncio.run(limiter.acquire("global", windows, T0))
+
+    asyncio.run(limiter.release("global", windows, T0))
+    assert key == f"prod:rl:question-hour:global:{int(T0.timestamp()) // 3600}"
+    assert runner.redis.get(key) == b"1"
+    assert 0 < runner.redis.ttl(key) <= 3600
+
+    runner.redis.delete(key)
+    asyncio.run(limiter.release("global", windows, T0))
+    assert runner.redis.exists(key) == 0
+
+
+def test_the_question_total_has_one_permanent_key_per_environment() -> None:
+    runner = FakeRedisRunner()
+    production = RedisQuestionCounter(runner, RedisKeys("prod"))
+    preview = RedisQuestionCounter(runner, RedisKeys("preview"))
+
+    for counter in (production, production, preview):
+        asyncio.run(counter.add())
+
+    assert [asyncio.run(counter.total()) for counter in (production, preview)] == [2, 1]
+    assert sorted(runner.redis.scan_iter("*")) == [b"preview:questions:total", b"prod:questions:total"]
+    assert runner.redis.ttl("prod:questions:total") == -1
+
+
+@pytest.mark.parametrize("stored", ["", "many", "-1", "1.5", b"\xff"])
+def test_a_damaged_question_total_fails_closed(stored: str | bytes) -> None:
+    runner = FakeRedisRunner()
+    runner.redis.set(KEYS.question_total(), stored)
+
+    with pytest.raises(DependencyUnavailableError) as raised:
+        asyncio.run(RedisQuestionCounter(runner, KEYS).total())
+
+    assert raised.value.log_fields == {"operation": "read_question_count", "error": "MalformedRecordError"}
+
+
+@pytest.mark.parametrize("answer", [7, "7", b"7"])
+def test_a_question_total_is_read_from_any_integer_form(answer: object) -> None:
+    assert asyncio.run(RedisQuestionCounter(CannedRunner(answer), KEYS).total()) == 7
 
 
 def test_a_claimed_token_expires_after_its_lifetime() -> None:
@@ -755,6 +803,17 @@ WRONG_ANSWERS: list[tuple[str, Call, object, str]] = [
         "MalformedRecordError",
     ),
     ("read_visit_stats", lambda r: RedisVisitCounter(r, KEYS).counts("2026-11-28"), [1], "ValueError"),
+    (
+        "release_windows",
+        lambda r: RedisRateLimiter(r, KEYS).release("c", WINDOWS, T0),
+        None,
+        "MalformedRecordError",
+    ),
+    ("count_question", lambda r: RedisQuestionCounter(r, KEYS).add(), None, "MalformedRecordError"),
+    ("count_question", lambda r: RedisQuestionCounter(r, KEYS).add(), -1, "MalformedRecordError"),
+    ("read_question_count", lambda r: RedisQuestionCounter(r, KEYS).total(), None, "MalformedRecordError"),
+    ("read_question_count", lambda r: RedisQuestionCounter(r, KEYS).total(), "--1", "ValueError"),
+    ("read_question_count", lambda r: RedisQuestionCounter(r, KEYS).total(), True, "MalformedRecordError"),
 ]
 
 

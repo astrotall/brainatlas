@@ -4,9 +4,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
-from neuroctivity.config import Settings
 from neuroctivity.infrastructure.logs import PACKAGE_LOGGER
-from neuroctivity.main import create_app
 from tests.fakes import CLIENT_ADDRESS, Harness
 
 SETTINGS_VARIABLES = (
@@ -30,6 +28,7 @@ SETTINGS_VARIABLES = (
     "REVIEW_GLOBAL_LIMIT_PER_DAY",
     "VISIT_REQUEST_LIMIT_PER_HOUR",
     "VISIT_VISITOR_LIMIT_PER_HOUR",
+    "QUESTION_GLOBAL_LIMIT_PER_HOUR",
     "TELEGRAM_BOT_TOKEN",
     "TELEGRAM_WEBHOOK_SECRET",
     "TELEGRAM_MODERATION_CHAT_ID",
@@ -61,5 +60,4 @@ def harness() -> Harness:
 
 @pytest.fixture
 def client(harness: Harness) -> TestClient:
-    app = create_app(Settings(), harness.endpoints(), visit_endpoints=harness.visits())
-    return TestClient(app, headers=CLIENT_HEADERS, follow_redirects=False)
+    return TestClient(harness.app(), headers=CLIENT_HEADERS, follow_redirects=False)

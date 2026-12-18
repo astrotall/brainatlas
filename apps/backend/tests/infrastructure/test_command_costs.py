@@ -7,11 +7,22 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
+from neuroctivity.application.errors import (
+    DependencyUnavailableError,
+    HumanCheckFailedError,
+    RateLimitedError,
+)
 from neuroctivity.application.ports import MessageRef, PromptEntry, RecordedVisit
+from neuroctivity.application.questions import (
+    QuestionEffects,
+    QuestionGuards,
+    ReadQuestionStats,
+    SubmitQuestion,
+)
 from neuroctivity.application.reviews import ListReviews
 from neuroctivity.application.visits import ReadVisitStats
 from neuroctivity.config import Settings
-from neuroctivity.domain.rate_limit import ReviewLimits
+from neuroctivity.domain.rate_limit import ReviewLimits, question_window
 from neuroctivity.domain.review import (
     REVIEW_PAGE_SIZE,
     Language,
@@ -26,6 +37,7 @@ from neuroctivity.infrastructure.redis_store import (
     TIE_ALLOWANCE,
     RedisKeys,
     RedisPromptBook,
+    RedisQuestionCounter,
     RedisRateLimiter,
     RedisReplayGuard,
     RedisReviewStore,
@@ -33,10 +45,11 @@ from neuroctivity.infrastructure.redis_store import (
     RedisVisitCounter,
 )
 from neuroctivity.main import create_app
+from neuroctivity.transport.questions import QUESTION_ENDPOINTS_STATE, QuestionEndpoints
 from neuroctivity.transport.review_cursor import ReviewCursors
 from neuroctivity.transport.reviews import ReviewEndpoints, ReviewListing, vercel_client_address
 from neuroctivity.transport.visits import VisitEndpoints
-from tests.fakes import CURSORS, T0
+from tests.fakes import CURSORS, T0, Clock, RecordingSender, StubHumanCheck
 from tests.legacy_scripts import (
     LEGACY_ACQUIRE_WINDOWS,
     LEGACY_APPROVE_REVIEW,
@@ -620,3 +633,99 @@ def test_a_forged_cursor_and_a_head_on_any_page_cost_no_command() -> None:
 
     assert client.get(f"/api/reviews?cursor={valid}&lang=en").status_code == 200
     assert runner.take() == [("list_approved_after", 2)]
+
+
+QUESTION = "Как справиться с тревогой?"
+
+
+def ask_with(
+    runner: CountingRedisRunner, sender: RecordingSender, limit: int = 60, outcome: str = "pass"
+) -> SubmitQuestion:
+    guards = QuestionGuards(
+        human_check=StubHumanCheck(outcome=outcome),
+        replay_guard=RedisReplayGuard(runner, KEYS, 300),
+        rate_limiter=RedisRateLimiter(runner, KEYS),
+        window=question_window(limit),
+    )
+    return SubmitQuestion(guards, QuestionEffects(sender, RedisQuestionCounter(runner, KEYS), Clock()))
+
+
+def test_a_delivered_question_costs_seven_and_one_more_for_the_first_of_the_hour() -> None:
+    runner = CountingRedisRunner()
+    submit = ask_with(runner, RecordingSender())
+
+    asyncio.run(submit(QUESTION, None, "one"))
+    assert runner.take() == [("claim_token", 2), ("acquire_windows", 4), ("count_question", 2)]
+
+    asyncio.run(submit(QUESTION, "Анна", "two"))
+    assert runner.take() == [("claim_token", 2), ("acquire_windows", 3), ("count_question", 2)]
+
+
+def test_a_failed_delivery_costs_seven_and_is_never_counted() -> None:
+    runner = CountingRedisRunner()
+    sender = RecordingSender()
+    submit = ask_with(runner, sender)
+    asyncio.run(submit(QUESTION, None, "one"))
+    runner.take()
+    sender.failures = 2
+
+    with pytest.raises(DependencyUnavailableError):
+        asyncio.run(submit(QUESTION, None, "two"))
+
+    assert runner.take() == [("claim_token", 2), ("acquire_windows", 3), ("release_windows", 2)]
+    assert runner.redis.get(KEYS.question_total()) == b"1"
+
+
+def test_releasing_an_expired_window_costs_one_more() -> None:
+    runner = CountingRedisRunner()
+
+    asyncio.run(RedisRateLimiter(runner, KEYS).release("global", (question_window(60),), T0))
+
+    assert runner.take() == [("release_windows", 3)]
+
+
+def test_a_question_over_the_cap_costs_four_and_a_reused_token_two() -> None:
+    runner = CountingRedisRunner()
+    submit = ask_with(runner, RecordingSender(), limit=1)
+    asyncio.run(submit(QUESTION, None, "one"))
+    runner.take()
+
+    with pytest.raises(RateLimitedError):
+        asyncio.run(submit(QUESTION, None, "two"))
+    assert runner.take() == [("claim_token", 2), ("acquire_windows", 2)]
+
+    with pytest.raises(HumanCheckFailedError):
+        asyncio.run(submit(QUESTION, None, "one"))
+    assert runner.take() == [("claim_token", 2)]
+
+
+def test_a_question_that_fails_the_human_check_costs_nothing() -> None:
+    runner = CountingRedisRunner()
+
+    with pytest.raises(HumanCheckFailedError):
+        asyncio.run(ask_with(runner, RecordingSender(), outcome="reject")(QUESTION, None, "one"))
+
+    assert runner.take() == []
+
+
+def test_the_question_stats_cost_two_for_a_get_and_nothing_for_a_head_a_bad_or_an_encoded_url() -> None:
+    runner = CountingRedisRunner()
+    app = create_app(Settings(), ReviewEndpoints(None, None, vercel_client_address))
+    stats = ReadQuestionStats(RedisQuestionCounter(runner, KEYS))
+    setattr(app.state, QUESTION_ENDPOINTS_STATE, QuestionEndpoints(submit=None, stats=stats))
+    client = TestClient(app, follow_redirects=False)
+
+    assert client.head("/api/questions/stats").status_code == 200
+    for method in ("GET", "HEAD"):
+        for url, status in (
+            ("/api/questions/stats?x=1", 422),
+            ("/api/questions/stats?&", 308),
+            ("/api/questions/stat%73", 308),
+            ("/api/questions%2Fstats", 308),
+        ):
+            assert client.request(method, url).status_code == status, url
+    assert runner.take() == []
+
+    for _ in range(2):
+        assert client.get("/api/questions/stats").json() == {"total": 0}
+    assert runner.take() == [("read_question_count", 2), ("read_question_count", 2)]

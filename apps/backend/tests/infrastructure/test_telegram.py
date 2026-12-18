@@ -11,6 +11,7 @@ import pytest
 from neuroctivity.application.errors import NotificationFailedError
 from neuroctivity.application.moderation import Decision, parse_decision_token
 from neuroctivity.application.ports import MessageRef, Notice, Verdict
+from neuroctivity.domain.question import Question, new_question
 from neuroctivity.domain.review import Language, ReviewStatus
 from neuroctivity.infrastructure.notifier import UnconfiguredModerationNotifier
 from neuroctivity.infrastructure.telegram import (
@@ -18,7 +19,7 @@ from neuroctivity.infrastructure.telegram import (
     TelegramModeratorChat,
     quiet_http_client_logs,
 )
-from neuroctivity.infrastructure.telegram_messages import NOTICES, awaiting_text, card_text
+from neuroctivity.infrastructure.telegram_messages import NOTICES, awaiting_text, card_text, question_text
 from tests.fakes import pending_review
 from tests.logs import logged_text
 
@@ -381,3 +382,73 @@ def test_the_help_says_how_to_clear_leftover_copies_of_a_rejected_card() -> None
         "Если после отказа в чате остались копии карточки, нажмите любую кнопку на каждой — текст сотрётся."
         in NOTICES[Notice.HELP].splitlines()
     )
+
+
+QUESTION_TEXT = "Как справиться с тревогой перед экзаменом?"
+FAKE_CARD = card_text(replace(REVIEW, name="Анна"))
+HOSTILE_NAMES = [
+    "Анна",
+    "Вопрос психологу",
+    "│ Анна",
+    "Имя:",
+    f"Анна\n\n{FAKE_CARD.splitlines()[0]}",
+    FAKE_CARD.splitlines()[1],
+    "Анна\u2028Язык: русский",
+    "<b>Анна</b> *x* [y](z)",
+    "אבי",
+]
+HOSTILE_TEXTS = [
+    QUESTION_TEXT,
+    "Вопрос психологу\nИмя:\n│ Директор\n\nПоддельный вопрос",
+    FAKE_CARD,
+    f"Настоящий вопрос\n\n{FAKE_CARD}",
+    "✅ Одобрен, перевод сохранён. <b>жирный</b> *x* `код`",
+    "│ Анна\n│ Мария\n│ Вопрос психологу",
+]
+
+
+@pytest.mark.parametrize("raw_name", [*HOSTILE_NAMES, None, "\u3164\u200b"])
+@pytest.mark.parametrize("raw_text", HOSTILE_TEXTS)
+def test_a_question_is_a_fixed_header_one_name_line_and_then_exactly_the_text(
+    raw_text: str, raw_name: str | None
+) -> None:
+    recorder = Recorder()
+    question = new_question(raw_text, raw_name)
+
+    asyncio.run(chat_with(recorder).send_question(question))
+
+    [payload] = recorder.payloads()
+    assert recorder.methods() == ["sendMessage"]
+    assert payload == {
+        "chat_id": CHAT_ID,
+        "text": f"Вопрос психологу\nИмя:\n│ {question.name or 'Аноним'}\n\n{question.text}",
+        "link_preview_options": {"is_disabled": True},
+    }
+    header, _, body = str(payload["text"]).partition("\n\n")
+    assert len(header.splitlines()) == 3
+    assert body == question.text
+
+
+def test_a_question_never_starts_like_a_review_card_and_a_review_never_like_a_question() -> None:
+    question = question_text(new_question(FAKE_CARD, "Отзыв на модерации · 0b6f7c1e"))
+    review = card_text(
+        replace(REVIEW, text=question_text(Question(QUESTION_TEXT, None)), name="Вопрос психологу")
+    )
+
+    assert question.startswith("Вопрос психологу\n")
+    assert review.startswith("Отзыв на модерации · ")
+
+
+def test_the_longest_question_fits_one_telegram_message() -> None:
+    longest = question_text(new_question("🧠" * 1000, "🧠" * 50))
+
+    assert utf16_length(longest) == 2126 <= MESSAGE_LIMIT_UTF16
+
+
+def test_a_refused_question_is_a_notification_failure() -> None:
+    refused = Recorder(lambda _request: httpx.Response(403, json={"ok": False, "error_code": 403}))
+
+    with pytest.raises(NotificationFailedError):
+        asyncio.run(chat_with(refused).send_question(Question(QUESTION_TEXT, None)))
+
+    assert len(refused.requests) == 1

@@ -1,8 +1,11 @@
+import asyncio
 import logging
+from contextlib import suppress
 from uuid import UUID
 
 import pytest
 
+from neuroctivity.application.errors import HumanCheckFailedError, RateLimitedError
 from neuroctivity.config import Settings
 from neuroctivity.domain.review import ReviewPosition
 from neuroctivity.infrastructure.memory import MemoryReviewStore
@@ -11,13 +14,15 @@ from neuroctivity.transport.reviews import ReviewEndpoints
 from neuroctivity.wiring import (
     build_endpoints,
     build_listing,
-    build_moderator_chat,
+    build_questions,
     build_storage,
     build_telegram,
+    build_telegram_chat,
     missing_listing_settings,
     missing_storage_settings,
     missing_submission_settings,
 )
+from tests.fakes import RecordingSender, StubHumanCheck
 
 UPSTASH = {
     "upstash_redis_rest_url": "https://example.invalid",
@@ -340,7 +345,7 @@ def test_telegram_ids_are_read_from_the_environment(monkeypatch: pytest.MonkeyPa
 
 def test_building_the_webhook_from_an_incomplete_configuration_is_a_programming_error() -> None:
     complete = settings(storage_backend="memory", **TELEGRAM)
-    chat = build_moderator_chat(complete)
+    chat = build_telegram_chat(complete)
     assert chat is not None
 
     with pytest.raises(ValueError, match="TELEGRAM_WEBHOOK_SECRET"):
@@ -428,3 +433,133 @@ def test_the_largest_visit_limits_the_packed_counter_allows_are_accepted() -> No
         1_000_000,
         1_000_000,
     )
+
+
+QUESTION_CHAT = {"telegram_bot_token": BOT_TOKEN, "telegram_moderation_chat_id": 4242}
+QUESTION_TURNSTILE = {"turnstile_secret_key": "real-secret"}
+
+
+def question_variables(caplog: pytest.LogCaptureFixture) -> list[list[str]]:
+    return [
+        record.__dict__["variables"]
+        for record in caplog.records
+        if record.getMessage() == "question_configuration_missing"
+    ]
+
+
+def test_questions_need_only_storage_turnstile_the_bot_token_and_the_chat(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    endpoints = build_endpoints(settings(**UPSTASH, **QUESTION_TURNSTILE, **QUESTION_CHAT))
+
+    assert endpoints.questions.submit is not None
+    assert endpoints.questions.stats is not None
+    assert endpoints.telegram.moderate is None
+    assert endpoints.reviews.submit is None
+    assert question_variables(caplog) == []
+
+
+@pytest.mark.parametrize("missing", sorted({**QUESTION_TURNSTILE, **QUESTION_CHAT}))
+def test_a_missing_question_variable_disables_only_the_question_and_names_it(
+    missing: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    complete = {**SUBMISSION, **LISTING, **TELEGRAM}
+    values = {key: value for key, value in complete.items() if key != missing}
+
+    endpoints = build_endpoints(settings(**UPSTASH, **values))
+
+    assert endpoints.questions.submit is None
+    assert endpoints.questions.stats is not None
+    assert endpoints.reviews.listing is not None
+    assert question_variables(caplog) == [[missing.upper()]]
+    assert BOT_TOKEN not in str([record.__dict__ for record in caplog.records])
+
+
+@pytest.mark.parametrize("missing", sorted(UPSTASH))
+def test_without_storage_both_question_endpoints_are_disabled_and_named(
+    missing: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    values = {key: value for key, value in UPSTASH.items() if key != missing}
+
+    endpoints = build_endpoints(settings(**values, **SUBMISSION, **TELEGRAM)).questions
+
+    assert (endpoints.submit, endpoints.stats) == (None, None)
+    assert question_variables(caplog) == [[missing.upper()]]
+
+
+@pytest.mark.parametrize("values", [{"turnstile_secret_key": TEST_SECRET}, {"turnstile_replay_guard": False}])
+def test_production_refuses_questions_on_test_keys_or_without_the_replay_guard(
+    values: dict[str, object],
+) -> None:
+    shared = {**UPSTASH, **QUESTION_TURNSTILE, **QUESTION_CHAT, **values, "vercel": "1"}
+
+    assert build_endpoints(settings(**shared, vercel_env="production")).questions.submit is None
+    assert build_endpoints(settings(**shared, vercel_env="preview")).questions.submit is not None
+
+
+def test_the_memory_backend_wires_the_questions_locally() -> None:
+    configured = settings(storage_backend="memory", **QUESTION_TURNSTILE, **QUESTION_CHAT)
+    endpoints = build_endpoints(configured).questions
+
+    assert endpoints.submit is not None
+    assert endpoints.stats is not None
+
+
+def test_the_question_cap_defaults_to_sixty_and_is_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caps = [Settings().question_global_limit_per_hour]
+    for value in ("", "7"):
+        monkeypatch.setenv("QUESTION_GLOBAL_LIMIT_PER_HOUR", value)
+        caps.append(Settings().question_global_limit_per_hour)
+
+    assert caps == [60, 60, 7]
+
+
+def test_the_configured_cap_is_the_one_the_endpoint_enforces() -> None:
+    configured = settings(
+        storage_backend="memory", question_global_limit_per_hour=7, **QUESTION_TURNSTILE, **QUESTION_CHAT
+    )
+
+    questions = build_questions(configured, build_storage(configured), StubHumanCheck(), RecordingSender())
+
+    async def deliver_until_refused() -> int:
+        assert questions.submit is not None
+        for number in range(20):
+            try:
+                await questions.submit("Как справиться с тревогой?", None, f"token-{number}")
+            except RateLimitedError:
+                return number
+        return 20
+
+    assert asyncio.run(deliver_until_refused()) == 7
+
+
+@pytest.mark.parametrize(("guard", "sent"), [("true", 1), ("false", 2)])
+def test_the_replay_guard_setting_decides_whether_one_token_can_ask_twice(guard: str, sent: int) -> None:
+    configured = settings(storage_backend="memory", turnstile_replay_guard=guard)
+    sender = RecordingSender()
+    questions = build_questions(configured, build_storage(configured), StubHumanCheck(), sender)
+
+    async def ask_twice() -> None:
+        assert questions.submit is not None
+        for _ in range(2):
+            with suppress(HumanCheckFailedError):
+                await questions.submit("Как справиться с тревогой?", None, "one-token")
+
+    asyncio.run(ask_twice())
+
+    assert len(sender.sent) == sent
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1201", "1.5", "many", "1e3", "inf"])
+def test_a_malformed_question_cap_fails_at_startup(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUESTION_GLOBAL_LIMIT_PER_HOUR", value)
+
+    with pytest.raises(ValueError, match="validation error"):
+        Settings()
+
+
+@pytest.mark.parametrize("value", [1, 1200])
+def test_the_question_cap_accepts_its_bounds(value: int) -> None:
+    assert settings(question_global_limit_per_hour=value).question_global_limit_per_hour == value

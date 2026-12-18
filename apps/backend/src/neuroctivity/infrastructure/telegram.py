@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool, StrictInt, Va
 from neuroctivity.application.errors import NotificationFailedError
 from neuroctivity.application.moderation import Decision, decision_token
 from neuroctivity.application.ports import MessageRef, Notice, Verdict
+from neuroctivity.domain.question import Question
 from neuroctivity.domain.review import StoredReview
 from neuroctivity.infrastructure.telegram_messages import (
     APPROVE_LABEL,
@@ -19,6 +20,7 @@ from neuroctivity.infrastructure.telegram_messages import (
     pending_report,
     prompt_placeholder,
     prompt_text,
+    question_text,
     verdict_text,
 )
 
@@ -123,6 +125,9 @@ class TelegramModeratorChat:
                 "reply_markup": decision_keyboard(review.id),
             }
         )
+
+    async def send_question(self, question: Question) -> None:
+        await self._send({"chat_id": self._chat_id, "text": question_text(question)})
 
     async def ask_translation(self, card: MessageRef, review: StoredReview) -> MessageRef:
         force_reply = {"force_reply": True, "input_field_placeholder": prompt_placeholder(review)}

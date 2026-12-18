@@ -129,6 +129,30 @@ return 0
 """,
 )
 
+RELEASE_WINDOWS = Script(
+    "release_windows",
+    """
+for i = 1, #KEYS do
+  if redis.call('DECR', KEYS[i]) < 0 then redis.call('DEL', KEYS[i]) end
+end
+return 1
+""",
+)
+
+COUNT_QUESTION = Script(
+    "count_question",
+    """
+return redis.call('INCR', KEYS[1])
+""",
+)
+
+READ_QUESTION_COUNT = Script(
+    "read_question_count",
+    """
+return redis.call('GET', KEYS[1]) or '0'
+""",
+)
+
 CLAIM_TOKEN = Script(
     "claim_token",
     """
