@@ -2,7 +2,8 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from neuroctivity.application.errors import HumanCheckFailedError, NotificationFailedError, RateLimitedError
+from neuroctivity.application.errors import NotificationFailedError, RateLimitedError
+from neuroctivity.application.human_check import verify_human
 from neuroctivity.application.ports import (
     Clock,
     HumanCheck,
@@ -54,7 +55,7 @@ class SubmitReview:
         now = self._effects.clock()
         review = new_pending_review(submission, self._effects.new_id(), now)
         client = client_key(client_address, self._guards.client_secret)
-        await self._verify_human(token)
+        await verify_human(self._guards.human_check, self._guards.replay_guard, token)
         windows = self._guards.limits.windows()
         exceeded = await self._guards.rate_limiter.acquire(client, windows, now)
         if exceeded is not None:
@@ -64,13 +65,6 @@ class SubmitReview:
         logger.info("review_submitted", extra={"review_id": str(review.id)})
         await self._notify(review)
         return review
-
-    async def _verify_human(self, token: str) -> None:
-        await self._guards.human_check.verify(token)
-        guard = self._guards.replay_guard
-        if guard is not None and not await guard.claim(token):
-            logger.info("turnstile_token_reused")
-            raise HumanCheckFailedError
 
     async def _notify(self, review: StoredReview) -> None:
         try:
