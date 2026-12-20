@@ -46,8 +46,8 @@ class SubmitQuestion:
         self._guards = guards
         self._effects = effects
 
-    async def __call__(self, text: str, name: str | None, token: str) -> None:
-        question = new_question(text, name)
+    async def __call__(self, text: str, name: str | None, token: str, contact: str | None = None) -> None:
+        question = new_question(text, name, contact)
         await verify_human(self._guards.human_check, self._guards.replay_guard, token)
         now = self._effects.clock()
         await self._reserve_slot(now)

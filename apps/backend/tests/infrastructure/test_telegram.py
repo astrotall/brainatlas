@@ -397,6 +397,7 @@ HOSTILE_NAMES = [
     "<b>Анна</b> *x* [y](z)",
     "אבי",
 ]
+CONTACT_LABEL = "Контакт:"
 HOSTILE_TEXTS = [
     QUESTION_TEXT,
     "Вопрос психологу\nИмя:\n│ Директор\n\nПоддельный вопрос",
@@ -429,6 +430,27 @@ def test_a_question_is_a_fixed_header_one_name_line_and_then_exactly_the_text(
     assert body == question.text
 
 
+@pytest.mark.parametrize(
+    ("name", "contact", "text"),
+    [
+        ("Анна", "@anna_k", f"Вопрос психологу\nИмя:\n│ Анна\n{CONTACT_LABEL}\n│ @anna_k\n\n{QUESTION_TEXT}"),
+        (None, "a@b.ru", f"Вопрос психологу\nИмя:\n│ Аноним\n{CONTACT_LABEL}\n│ a@b.ru\n\n{QUESTION_TEXT}"),
+        ("Анна", None, f"Вопрос психологу\nИмя:\n│ Анна\n\n{QUESTION_TEXT}"),
+        (None, " ", f"Вопрос психологу\nИмя:\n│ Аноним\n\n{QUESTION_TEXT}"),
+    ],
+)
+def test_a_contact_is_its_own_line_after_the_name_and_absent_without_one(
+    name: str | None, contact: str | None, text: str
+) -> None:
+    recorder = Recorder()
+
+    asyncio.run(chat_with(recorder).send_question(new_question(QUESTION_TEXT, name, contact)))
+
+    assert recorder.payloads() == [
+        {"chat_id": CHAT_ID, "text": text, "link_preview_options": {"is_disabled": True}}
+    ]
+
+
 def test_a_question_never_starts_like_a_review_card_and_a_review_never_like_a_question() -> None:
     question = question_text(new_question(FAKE_CARD, "Отзыв на модерации · 0b6f7c1e"))
     review = card_text(
@@ -443,6 +465,13 @@ def test_the_longest_question_fits_one_telegram_message() -> None:
     longest = question_text(new_question("🧠" * 1000, "🧠" * 50))
 
     assert utf16_length(longest) == 2126 <= MESSAGE_LIMIT_UTF16
+
+
+def test_the_longest_question_with_the_longest_contact_fits_one_telegram_message() -> None:
+    contact = f"{'a' * 64}@{'d' * 63}.{'d' * 63}.{'d' * 58}.ru"
+    longest = question_text(new_question("🧠" * 1000, "🧠" * 50, contact))
+
+    assert utf16_length(longest) == 2126 + 12 + 254 <= MESSAGE_LIMIT_UTF16
 
 
 def test_a_refused_question_is_a_notification_failure() -> None:

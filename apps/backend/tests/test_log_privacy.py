@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from http import HTTPStatus
 from uuid import UUID
@@ -12,12 +13,16 @@ from upstash_redis.errors import UpstashError
 from neuroctivity.application.errors import StoreUnreachableError
 from neuroctivity.application.moderation import Decision, decision_token
 from neuroctivity.application.ports import MessageRef, PromptEntry
+from neuroctivity.application.questions import QuestionEffects, QuestionGuards, SubmitQuestion
 from neuroctivity.config import Settings
+from neuroctivity.domain.rate_limit import question_window
 from neuroctivity.domain.review import ReviewStatus
 from neuroctivity.infrastructure.logs import LOGGED_FIELDS, configure_logging
 from neuroctivity.infrastructure.redis_store import RedisKeys, RedisReviewStore, parse_published
+from neuroctivity.infrastructure.telegram import TelegramBotApi, TelegramModeratorChat
 from neuroctivity.infrastructure.turnstile import TurnstileVerifier
 from neuroctivity.main import create_app
+from neuroctivity.transport.questions import QuestionEndpoints
 from neuroctivity.transport.telegram import TelegramEndpoints
 from tests.fakes import (
     BROWSER_AGENT,
@@ -30,8 +35,10 @@ from tests.fakes import (
     Harness,
     ModerationHarness,
     RecordingSender,
+    StubHumanCheck,
 )
 from tests.infrastructure.test_published_reviews import with_value
+from tests.logs import logged_text
 from tests.redis_runner import FakeRedisRunner
 from tests.transport.test_errors import PRIVATE_TEXT, failing_app
 from tests.transport.test_plan_limit import Upstash, client_over
@@ -454,3 +461,92 @@ def test_a_troubled_question_writes_one_line_and_never_the_text_the_name_or_the_
     assert response.status_code == status
     assert only_line(output) == {"level": "warning", **line}
     assert_private(output, *QUESTION.values())
+
+
+CONTACT_MARKER = "zvezdochet"
+CONTACTS = ["@Zvezdochet_77", "zvezdochet+tag@mail.ru"]
+
+
+CONTACT_SCENARIOS: dict[str, tuple[Callable[[], Harness], dict[str, object], HTTPStatus]] = {
+    "delivered": (Harness, {}, HTTPStatus.ACCEPTED),
+    "not-counted": (
+        lambda: Harness(question_counter=DownQuestionCounter(UNCOUNTED)),
+        {},
+        HTTPStatus.ACCEPTED,
+    ),
+    "telegram-down": (
+        lambda: Harness(sender=RecordingSender(failures=1)),
+        {},
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+    "turnstile-down": (
+        lambda: Harness(human_check=StubHumanCheck(outcome="unavailable")),
+        {},
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ),
+    "refused-token": (
+        lambda: Harness(human_check=StubHumanCheck(outcome="reject")),
+        {},
+        HTTPStatus.FORBIDDEN,
+    ),
+    "over-the-cap": (lambda: Harness(question_limit=0), {}, HTTPStatus.TOO_MANY_REQUESTS),
+    "bad-text": (Harness, {"text": "short"}, HTTPStatus.UNPROCESSABLE_ENTITY),
+    "path": (Harness, {"contact": "{contact}/path"}, HTTPStatus.UNPROCESSABLE_ENTITY),
+    "phrase": (Harness, {"contact": "{contact} phone"}, HTTPStatus.UNPROCESSABLE_ENTITY),
+    "too-long": (Harness, {"contact": "{contact}" * 20}, HTTPStatus.UNPROCESSABLE_ENTITY),
+    "list": (Harness, {"contact": ["{contact}"]}, HTTPStatus.UNPROCESSABLE_ENTITY),
+    "object": (Harness, {"contact": {"{contact}": 1}}, HTTPStatus.UNPROCESSABLE_ENTITY),
+}
+
+
+@pytest.mark.parametrize("contact", CONTACTS)
+@pytest.mark.parametrize("scenario", CONTACT_SCENARIOS)
+def test_a_contact_is_in_no_log_record_and_in_no_answer(
+    capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture, contact: str, scenario: str
+) -> None:
+    make_harness, changes, status = CONTACT_SCENARIOS[scenario]
+    client = TestClient(make_harness().app())
+    configure_logging("debug")
+    caplog.set_level(logging.DEBUG)
+    written(capsys)
+    body = json.dumps({**QUESTION, "contact": contact, **changes}).replace("{contact}", contact)
+
+    response = client.post("/api/questions", content=body, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == status
+    recorded = f"{written(capsys)}\n{logged_text(caplog)}\n{response.text}".lower()
+    assert contact.lower() not in recorded
+    assert CONTACT_MARKER not in recorded
+
+
+@pytest.mark.parametrize("contact", CONTACTS)
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout, httpx.ConnectError, None])
+def test_a_contact_telegram_echoes_or_times_out_on_is_never_logged(
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    contact: str,
+    failure: type[httpx.TransportError] | None,
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent = str(json.loads(request.content)["text"])
+        assert contact in sent
+        if failure is not None:
+            raise failure(sent)
+        return httpx.Response(400, json={"ok": False, "error_code": 400, "description": sent})
+
+    configure_logging("debug")
+    caplog.set_level(logging.DEBUG)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    chat = TelegramModeratorChat(TelegramBotApi(http, "1:x"), -100)
+    harness = Harness()
+    effects = QuestionEffects(chat, harness.question_counter, harness.clock)
+    guards = QuestionGuards(harness.human_check, None, harness.limiter, question_window(60))
+    endpoints = QuestionEndpoints(SubmitQuestion(guards, effects), None)
+    client = TestClient(harness.app(endpoints))
+
+    response = client.post("/api/questions", json={**QUESTION, "contact": contact})
+
+    recorded = f"{written(capsys)}\n{logged_text(caplog)}\n{response.text}".lower()
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert "telegram_call_failed" in recorded
+    assert CONTACT_MARKER not in recorded

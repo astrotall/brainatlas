@@ -4,9 +4,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic_core import PydanticCustomError
 
 from neuroctivity.application.errors import Dependency, DependencyUnavailableError
 from neuroctivity.application.questions import ReadQuestionStats, SubmitQuestion
+from neuroctivity.domain.question import MAX_CONTACT_LENGTH, contact_violation, normalize_contact
 from neuroctivity.domain.review import MAX_NAME_LENGTH, normalize_author_name
 from neuroctivity.transport.canonical_query import redirect_responses, refuse_query
 from neuroctivity.transport.errors import ErrorCode, error_responses
@@ -23,6 +25,12 @@ NAME_DESCRIPTION = (
     "Optional name, normalized like the name of a review and counted in code points after that. "
     "Omitted, null, or empty after normalization means an anonymous question, never an error. "
     "Links are rejected."
+)
+CONTACT_DESCRIPTION = (
+    "Optional way to reply: a Telegram handle (@ and 5 to 32 ASCII letters, digits or underscores) or "
+    f"an ASCII email address of at most {MAX_CONTACT_LENGTH} characters. Phone numbers and links are "
+    "rejected. Normalized like the name; omitted, null, or empty after normalization means no contact, "
+    "never an error. Sent to the team with the question, never stored or logged."
 )
 
 router = APIRouter(route_class=StrictJsonRoute)
@@ -45,6 +53,20 @@ def normalize_given_name(value: object) -> object:
 GivenName = Annotated[str, Field(max_length=MAX_NAME_LENGTH), AfterValidator(reject_links)]
 
 
+def normalize_given_contact(value: object) -> object:
+    return normalize_contact(value) if isinstance(value, str) else value
+
+
+def require_contact_format(value: str) -> str:
+    violation = contact_violation(value)
+    if violation is not None:
+        raise PydanticCustomError(violation.value, "Not a Telegram handle or an email address")
+    return value
+
+
+GivenContact = Annotated[str, Field(max_length=MAX_CONTACT_LENGTH), AfterValidator(require_contact_format)]
+
+
 class CreateQuestionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -52,6 +74,11 @@ class CreateQuestionRequest(BaseModel):
     turnstile_token: TurnstileToken
     name: Annotated[
         GivenName | None, BeforeValidator(normalize_given_name), Field(description=NAME_DESCRIPTION)
+    ] = None
+    contact: Annotated[
+        GivenContact | None,
+        BeforeValidator(normalize_given_contact),
+        Field(description=CONTACT_DESCRIPTION),
     ] = None
 
 
@@ -94,7 +121,7 @@ Endpoints = Annotated[QuestionEndpoints, Depends(question_endpoints)]
 async def create_question(body: CreateQuestionRequest, endpoints: Endpoints) -> QuestionAccepted:
     if endpoints.submit is None:
         raise DependencyUnavailableError(Dependency.CONFIGURATION)
-    await endpoints.submit(body.text, body.name, body.turnstile_token)
+    await endpoints.submit(body.text, body.name, body.turnstile_token, body.contact)
     return QuestionAccepted(status=DeliveryStatus.DELIVERED)
 
 

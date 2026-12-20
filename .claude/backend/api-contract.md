@@ -395,7 +395,12 @@ Forwards one question to the team's Telegram group (`TELEGRAM_MODERATION_CHAT_ID
 not stored and not moderated, and it never appears on the site.
 
 ```json
-{ "text": "Как справиться с тревогой?", "turnstileToken": "…", "name": "Анна" }
+{
+  "text": "Как справиться с тревогой?",
+  "turnstileToken": "…",
+  "name": "Анна",
+  "contact": "@anna_k"
+}
 ```
 
 | Field            | Rule                                                                                        |
@@ -403,6 +408,7 @@ not stored and not moderated, and it never appears on the site.
 | `text`           | required string, `10`–`1000` code points after the normalization of a review text; no links |
 | `turnstileToken` | required string, `1`–`2048` characters, from the Turnstile widget                           |
 | `name`           | **optional** (generated type `name?: string \| null`), at most `50` code points; no links   |
+| `contact`        | **optional** (generated type `contact?: string \| null`), a Telegram handle or an email     |
 
 - The body rules are the ones of `POST /api/reviews`: UTF-8 JSON without a byte order mark or a
   repeated key, at most 16 KiB, no unknown field, the same normalization and link check.
@@ -411,6 +417,40 @@ not stored and not moderated, and it never appears on the site.
   combining mark, 60 fillers). The reason `required` is never returned here. A visible name is
   normalized like an author name and reported as `too_long`, `links_not_allowed` or `invalid`.
   The schema has no `minLength`, because an empty name is accepted.
+- **`contact`** (BRA-62) is how the team can reply. Omitted, `null`, `""`, or with nothing visible after
+  the normalization of a name, it means no contact, never an error. Otherwise the normalized value must
+  be one of two formats, ASCII only, kept in the case it was typed:
+  - a **Telegram handle**: `@` and 5–32 of `[A-Za-z0-9_]`. Without the `@` it is refused. Telegram's
+    stricter rules (the first letter, a trailing underscore) are not checked: whether a handle exists
+    cannot be verified here.
+  - an **email address** of at most 254 characters: one `@`; before it 1–64 letters, digits or
+    `._%+-`, with no dot at either end or doubled; after it a domain with at least one dot, labels of
+    1–63 letters, digits or hyphens without a hyphen at either end, and a last label of 2–63 letters.
+    No quoted local part, comment, IP address, Unicode domain (`почта.рф`) or punycode last label
+    (`xn--p1ai`).
+
+  **A phone number is not accepted** (`invalid`): it is more private, hard to validate and not asked for.
+  **Any character outside ASCII left after normalization is `invalid`**, and no character is turned into
+  ASCII on the way: fullwidth (`＠anna_k`) and Cyrillic look-alikes, the long s `ſ` and the dotless `ı`
+  are refused. So are the three characters that Unicode's NFC would itself turn into ASCII, among them the
+  Kelvin sign U+212A (not accepted as `K`).
+
+  The reasons on `contact`, the first that applies:
+
+  | Reason              | When                                                                |
+  | ------------------- | ------------------------------------------------------------------- |
+  | `invalid`           | not a string or `null`                                              |
+  | `too_long`          | more than 254 code points, whatever the content                     |
+  | `invalid`           | a character outside ASCII, also in something that looks like a link |
+  | `links_not_allowed` | neither format, and the link check finds a link or a domain in it   |
+  | `invalid`           | anything else: `@abcd`, `anna_k`, a phone number, `a@b`             |
+
+  An address is checked as an email first, so `anna@mail.ru` is accepted although it is a link in a
+  `name` or a `text`. A **mistyped** address on a known domain (`anna..k@mail.ru`, `a@@b.ru`) is
+  therefore `links_not_allowed`, not `invalid`: word both messages as "enter @handle or an email".
+
+- **The contact is personal data.** It is sent to the team's Telegram group with the question and kept
+  nowhere else: not in Redis, not in a log, not in an error body.
 - `lang` and `rating` do not exist here; sending them is `unknown_field`.
 - Success is `202 {"status": "delivered"}`, sent only **after Telegram accepted the message**. An
   undelivered question is never `202`.
@@ -437,6 +477,18 @@ not stored and not moderated, and it never appears on the site.
 - **A `503` can, rarely, follow a delivered message**: when Telegram accepts it but its answer is
   lost or late. A retry then posts the question twice. Telegram has no idempotency key and the
   question is not stored, not even as a hash, so this is accepted.
+
+**The message in the group** is plain text. The `Контакт:` block appears only when a contact was given:
+
+```
+Вопрос психологу
+Имя:
+│ Анна
+Контакт:
+│ @anna_k
+
+Как справиться с тревогой?
+```
 
 ### `GET /api/questions/stats`
 
@@ -540,10 +592,10 @@ and private-use characters, as Python's `str.isprintable()` defines them. `limit
 | Field `reason`      | Meaning                                                                                  |
 | ------------------- | ---------------------------------------------------------------------------------------- |
 | `missing`           | the body, or a required field other than `name`, is absent                               |
-| `invalid`           | wrong type, value outside the enum or range                                              |
+| `invalid`           | wrong type, value outside the enum or range, a `contact` of neither format               |
 | `too_short`         | below the minimum length                                                                 |
 | `too_long`          | above the maximum length                                                                 |
-| `links_not_allowed` | the text contains a link                                                                 |
+| `links_not_allowed` | the text, name or contact contains a link                                                |
 | `unknown_field`     | a field the contract does not declare                                                    |
 | `required`          | the `name` of a review absent, `null` or blank after normalization; never for a question |
 

@@ -26,6 +26,7 @@ from neuroctivity.infrastructure.redis_store import (
 from neuroctivity.infrastructure.telegram import TelegramBotApi, TelegramModeratorChat
 from neuroctivity.main import create_app
 from neuroctivity.transport import questions
+from neuroctivity.transport.errors import FIELD_MESSAGES
 from neuroctivity.transport.middleware import MAX_BODY_BYTES
 from neuroctivity.transport.questions import QUESTION_ENDPOINTS_STATE, QuestionEndpoints
 from tests.fakes import T0, Clock, DownQuestionCounter, Harness, RecordingSender, StubHumanCheck
@@ -37,6 +38,8 @@ STATS = "/api/questions/stats"
 STATS_CACHE = "public, s-maxage=900, stale-while-revalidate=900, stale-if-error=86400"
 TEXT = "Как справиться с тревогой?"
 VALID: dict[str, object] = {"text": TEXT, "turnstileToken": "token", "name": "Анна"}
+HANDLE = "@Anna_Private"
+EMAIL = "anna.private+tag@mail.ru"
 JSON_HEADERS = {"Content-Type": "application/json"}
 HANGUL_FILLER = chr(0x3164)
 COMBINING_ACUTE = chr(0x0301)
@@ -192,6 +195,91 @@ def test_every_bad_field_is_reported_at_once_and_no_value_is_echoed(client: Test
     assert private not in response.text
 
 
+@pytest.mark.parametrize("contact", [None, "", "   ", "\n\t", chr(0x200B) + chr(0xFEFF), HANGUL_FILLER * 300])
+def test_a_blank_contact_is_no_contact_and_never_an_error(
+    client: TestClient, harness: Harness, contact: str | None
+) -> None:
+    assert_delivered(post(client, contact=contact))
+
+    assert harness.sender.sent == [Question(text=TEXT, name="Анна", contact=None)]
+
+
+@pytest.mark.parametrize("name", [None, "Анна"])
+@pytest.mark.parametrize(
+    "contact", [HANDLE, f" {HANDLE}\n", EMAIL, "A@B.ru", "@" + "a" * 32 + HANGUL_FILLER * 300]
+)
+def test_a_contact_is_delivered_normalized_with_or_without_a_name(
+    client: TestClient, harness: Harness, contact: str, name: str | None
+) -> None:
+    assert_delivered(post(client, name=name, contact=contact))
+
+    normalized = contact.strip(f" \n{HANGUL_FILLER}")
+    assert harness.sender.sent == [Question(text=TEXT, name=name, contact=normalized)]
+
+
+@pytest.mark.parametrize(
+    ("contact", "reason"),
+    [
+        ("@abcd", "invalid"),
+        ("anna_private", "invalid"),
+        ("+7 999 123-45-67", "invalid"),
+        (f"a@{'d' * 64}.ru", "links_not_allowed"),
+        ("x" * 255, "too_long"),
+        (f"https://x.ru/{'x' * 15000}", "too_long"),
+        ("t.me/anna_private", "links_not_allowed"),
+        ("https://x.ru", "links_not_allowed"),
+        ("user@x.ru/path", "links_not_allowed"),
+        (79991234567, "invalid"),
+        (0, "invalid"),
+        (False, "invalid"),
+        ([], "invalid"),
+        ([HANDLE], "invalid"),
+        ([EMAIL], "invalid"),
+        ({}, "invalid"),
+        ({"telegram": HANDLE}, "invalid"),
+    ],
+)
+def test_a_bad_contact_is_refused_before_anything_else_runs_and_never_echoed(
+    client: TestClient, harness: Harness, contact: object, reason: str
+) -> None:
+    response = post(client, contact=contact)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert field_reasons(response) == [("contact", reason)]
+    assert response.json()["error"]["fields"][0]["message"] in FIELD_MESSAGES.values()
+    if isinstance(contact, str):
+        assert contact not in response.text
+    assert "private" not in response.text.lower()
+    assert_untouched(harness)
+
+
+def test_an_email_is_a_contact_but_still_a_link_in_the_name(client: TestClient, harness: Harness) -> None:
+    assert field_reasons(post(client, name=EMAIL, contact=EMAIL)) == [("name", "links_not_allowed")]
+    assert_untouched(harness)
+
+
+def test_a_bad_contact_is_reported_together_with_the_other_bad_fields(client: TestClient) -> None:
+    response = post(client, text="short", name="site.com", contact="@abcd")
+
+    assert field_reasons(response) == [
+        ("text", "too_short"),
+        ("name", "links_not_allowed"),
+        ("contact", "invalid"),
+    ]
+
+
+def test_a_failed_delivery_with_a_contact_is_503_without_it_and_is_not_counted() -> None:
+    harness = Harness(sender=RecordingSender(failures=1))
+    client = TestClient(harness.app())
+
+    response = post(client, contact=HANDLE)
+
+    assert_error(response, HTTPStatus.SERVICE_UNAVAILABLE, "service_unavailable")
+    assert HANDLE not in response.text
+    assert (harness.sender.attempts, sum(harness.limiter.counters.values())) == (1, 0)
+    assert client.get(STATS).json() == {"total": 0}
+
+
 def test_a_link_in_the_name_is_reported_together_with_the_other_bad_fields(client: TestClient) -> None:
     response = post(client, text="short", name="site.com")
 
@@ -202,7 +290,9 @@ def test_an_empty_object_misses_the_text_and_the_token_but_never_the_name(client
     assert field_reasons(client.post(URL, json={})) == [("text", "missing"), ("turnstileToken", "missing")]
 
 
-@pytest.mark.parametrize("extra", ["rating", "lang", "Name", "turnstile_token", "email", "__proto__"])
+@pytest.mark.parametrize(
+    "extra", ["rating", "lang", "Name", "Contact", "turnstile_token", "email", "__proto__"]
+)
 def test_an_undeclared_field_is_refused(client: TestClient, harness: Harness, extra: str) -> None:
     assert field_reasons(post(client, **{extra: "x"})) == [(extra, "unknown_field")]
     assert_untouched(harness)
@@ -419,10 +509,11 @@ def test_every_telegram_failure_is_503_once_uncounted_and_leaves_the_cap_for_the
     assert site.client.get(STATS).json() == {"total": 1}
 
 
-def test_nothing_the_visitor_wrote_is_stored() -> None:
+@pytest.mark.parametrize("contact", [None, HANDLE])
+def test_nothing_the_visitor_wrote_is_stored(contact: str | None) -> None:
     site = Deployment(accepted)
 
-    assert_delivered(post(site.client))
+    assert_delivered(post(site.client, contact=contact))
 
     keys = sorted(key.decode() for key in site.runner.redis.scan_iter("*"))
     assert [key.rsplit(":", 1)[0] for key in keys] == [

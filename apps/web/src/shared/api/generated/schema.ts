@@ -114,6 +114,11 @@ export interface components {
         /** CreateQuestionRequest */
         CreateQuestionRequest: {
             /**
+             * Contact
+             * @description Optional way to reply: a Telegram handle (@ and 5 to 32 ASCII letters, digits or underscores) or an ASCII email address of at most 254 characters. Phone numbers and links are rejected. Normalized like the name; omitted, null, or empty after normalization means no contact, never an error. Sent to the team with the question, never stored or logged.
+             */
+            contact?: string | null;
+            /**
              * Name
              * @description Optional name, normalized like the name of a review and counted in code points after that. Omitted, null, or empty after normalization means an anonymous question, never an error. Links are rejected.
              */
