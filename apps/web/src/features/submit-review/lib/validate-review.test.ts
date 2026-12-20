@@ -4,13 +4,12 @@ import {
   REVIEW_TEXT_MAX_LENGTH,
   REVIEW_TEXT_MIN_LENGTH,
 } from '../config/review-limits';
+import { REVIEW_ERROR, validateReview } from './validate-review';
 import {
   countCodePoints,
-  normalizeAuthorName,
-  normalizeReviewText,
-  REVIEW_ERROR,
-  validateReview,
-} from './validate-review';
+  normalizeName as normalizeAuthorName,
+  normalizeText as normalizeReviewText,
+} from '@/shared/lib';
 
 const textOf = (length: number): string => 'a'.repeat(length);
 

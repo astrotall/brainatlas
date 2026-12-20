@@ -19,8 +19,10 @@ export interface SecurityHeadersOptions {
 
 export const ALL_PATHS = '/:path*';
 
-export const TURNSTILE_ROUTES: readonly string[] = LOCALES.map((locale) =>
-  localePath(ROUTE.ROOT, locale),
+const TURNSTILE_PAGES: readonly string[] = [ROUTE.ROOT, ROUTE.PSYCHOLOGIST];
+
+export const TURNSTILE_ROUTES: readonly string[] = TURNSTILE_PAGES.flatMap((page) =>
+  LOCALES.map((locale) => localePath(page, locale)),
 );
 
 const CSP_HEADER = 'Content-Security-Policy';

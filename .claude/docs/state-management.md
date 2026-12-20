@@ -157,6 +157,15 @@ Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppPr
   trimming and NFC, as the API does. The limits in `config/review-limits.ts` are tested against
   `.claude/backend/openapi.json`. The server stays the authority: it also rejects links and
   invisible characters the client does not check.
+- The Turnstile widget and its script loader are `TurnstileWidget` in `shared/ui`, shared by the
+  review and the question forms; every attempt renders a fresh widget (its `key` is the attempt
+  count), because a token is spent by the attempt that used it.
+- The question form (`AskQuestion` in `features/ask-question`, page `/psychologist`) follows the
+  same pattern: `useActionState`, a controlled draft (`text`, optional `name`), limits in
+  `config/question-limits.ts` tested against the contract, and a blank name sent as no name. Its
+  counter reads `GET /api/questions/stats` through `useQuestionStats` (`entities/question`,
+  `QUERY_KEY.stats.questions`). The answer can be about 30 minutes old, so after a `202` the
+  mutation adds one to the cached total (`countDeliveredQuestion`) instead of refetching.
 - A successful send changes no approved list, so nothing is invalidated. A future mutation that
   does change one invalidates the narrowest key that covers it.
 

@@ -1,3 +1,5 @@
+'use client';
+
 import { useEffect } from 'react';
 
 export const useErrorFocus = (fieldId: string | null, isSubmitting: boolean): void => {

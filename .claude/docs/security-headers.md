@@ -69,8 +69,9 @@ static. Without it, `next dev` and tests use Cloudflare's always-pass test key; 
 without a real key (or with a test key) shows "reviews are not accepted right now" instead of the
 form.
 
-The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): the home page in each
-language, `/` and `/en`, built from `localePath`. The
+The routes are listed in `TURNSTILE_ROUTES` (`security-headers.ts`): the home page (review form)
+and the question page (`/psychologist`) in each language, `/`, `/en`, `/psychologist` and
+`/en/psychologist`, built from `localePath`. The
 old home URLs `/index` and `/index.html` are redirects to `/` and never serve the page, so they do
 not need the policy.
 

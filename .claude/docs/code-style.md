@@ -206,7 +206,7 @@ Split it — logic into a hook in the slice's `model/`, UI pieces into their own
 - Site search (workbook, library) goes through `matchesQuery` from `shared/lib`: every word must be found, and a Russian word of five letters or more is matched without its last vowel or soft sign, so «память» finds «памяти». Every example in a search placeholder must return something. When nothing is found, `suggestQuery` looks for a word one letter away (missing, extra, wrong or two swapped) among the searched texts, and the screen offers it with `SearchSuggestion`; results are never corrected silently.
 - Every screen's `<main>` has `id={MAIN_CONTENT_ID}`, the target of the header's skip link. Choosing a workbook topic focuses the lesson region, checking a topic quiz focuses its result.
 - When a step replaces the control that had the focus (the quiz's next question, its result), the focus moves to the new heading (`useStepFocus` in `features/take-quiz`).
-- A form error is shown right under the field it names, linked to it with `aria-describedby`, and the focus moves to that field after the failed submit (`useErrorFocus` in `features/submit-review`). Only an error about no field stays above the submit button.
+- A form error is shown right under the field it names, linked to it with `aria-describedby`, and the focus moves to that field after the failed submit (`useErrorFocus` in `shared/lib`, used by the review and the question forms). Only an error about no field stays above the submit button.
 - All colours, font sizes, radii and widths come from the tokens in
   `src/app/styles/globals.css`. Never a raw hex value or a raw pixel number in a component;
   spacing uses Tailwind's 4px scale (`p-6`, `gap-2.5`).

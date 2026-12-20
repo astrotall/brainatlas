@@ -58,6 +58,13 @@ export class ApiError extends Error {
   }
 }
 
+const SECONDS_PER_MINUTE = 60;
+
+export const retryAfterMinutes = (error: ApiError): number | null =>
+  error.retryAfterSeconds === null
+    ? null
+    : Math.max(1, Math.ceil(error.retryAfterSeconds / SECONDS_PER_MINUTE));
+
 const parseRetryAfter = (value: string | null): number | null => {
   const trimmed = value?.trim() ?? '';
   return RETRY_AFTER_PATTERN.test(trimmed) ? Number(trimmed) : null;

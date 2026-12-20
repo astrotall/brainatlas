@@ -1,3 +1,4 @@
+import { countCodePoints, normalizeName, normalizeText } from '@/shared/lib';
 import {
   REVIEW_NAME_MAX_LENGTH,
   REVIEW_RATING_MAX,
@@ -23,15 +24,6 @@ export interface ReviewInput {
   text: string;
 }
 
-export const normalizeReviewText = (text: string): string => text.normalize('NFC').trim();
-
-const WHITESPACE_RUN = /\s+/u;
-
-export const normalizeAuthorName = (name: string): string =>
-  normalizeReviewText(name).split(WHITESPACE_RUN).filter(Boolean).join(' ');
-
-export const countCodePoints = (text: string): number => [...text].length;
-
 const isValidRating = (rating: number): boolean =>
   Number.isInteger(rating) && rating >= REVIEW_RATING_MIN && rating <= REVIEW_RATING_MAX;
 
@@ -39,14 +31,14 @@ export const validateReview = ({ rating, name, text }: ReviewInput): ReviewError
   if (!isValidRating(rating)) {
     return REVIEW_ERROR.RATING_MISSING;
   }
-  const nameLength = countCodePoints(normalizeAuthorName(name));
+  const nameLength = countCodePoints(normalizeName(name));
   if (nameLength === 0) {
     return REVIEW_ERROR.NAME_MISSING;
   }
   if (nameLength > REVIEW_NAME_MAX_LENGTH) {
     return REVIEW_ERROR.NAME_TOO_LONG;
   }
-  const length = countCodePoints(normalizeReviewText(text));
+  const length = countCodePoints(normalizeText(text));
   if (length < REVIEW_TEXT_MIN_LENGTH) {
     return REVIEW_ERROR.TEXT_TOO_SHORT;
   }

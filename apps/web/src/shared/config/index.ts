@@ -35,6 +35,7 @@ export {
   TURNSTILE_ROUTES,
 } from './security-headers';
 export type { HeaderRule, ResponseHeader, SecurityHeadersOptions } from './security-headers';
+export { PSYCHOLOGIST_SESSION_DATE } from './psychologist-session';
 export { STORAGE_KEY } from './storage-keys';
 export type { StorageKey } from './storage-keys';
 export { MAIN_CONTENT_ID, SECTION_ID, toSectionAnchor } from './sections';

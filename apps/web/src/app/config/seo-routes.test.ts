@@ -20,6 +20,7 @@ const PAGES: readonly string[] = [
   ROUTE.LICENSE_FREESURFER,
   ROUTE.LICENSE_ATLAS_DATA,
   ROUTE.PRIVACY,
+  ROUTE.PSYCHOLOGIST,
 ];
 
 describe('sitemap.xml', () => {

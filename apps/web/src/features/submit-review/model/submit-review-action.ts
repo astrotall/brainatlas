@@ -1,11 +1,7 @@
 import type { Locale } from '@/shared/config';
 import { toSubmitFailure } from '../lib/submit-failure';
-import {
-  normalizeAuthorName,
-  normalizeReviewText,
-  REVIEW_ERROR,
-  validateReview,
-} from '../lib/validate-review';
+import { normalizeName, normalizeText } from '@/shared/lib';
+import { REVIEW_ERROR, validateReview } from '../lib/validate-review';
 import type { ReviewInput } from '../lib/validate-review';
 import { INITIAL_SUBMIT_RESULT, SUBMIT_STATUS } from './review-draft';
 import type { SubmitResult, SubmitReviewHandler } from './review-draft';
@@ -41,8 +37,8 @@ const send = async (
   try {
     await onSubmit({
       rating: input.rating,
-      name: normalizeAuthorName(input.name),
-      text: normalizeReviewText(input.text),
+      name: normalizeName(input.name),
+      text: normalizeText(input.text),
       lang,
       turnstileToken: input.turnstileToken,
     });

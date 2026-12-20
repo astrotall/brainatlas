@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { onceVisible } from '@/shared/lib';
-import { loadTurnstile } from '../lib/turnstile-script';
+import { loadTurnstile } from './turnstile-script';
 
 const AUTO_THEME = 'auto';
 const LOAD_AHEAD_MARGIN = '200px';
