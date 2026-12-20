@@ -1,0 +1,1 @@
+export const PSYCHOLOGIST_SESSION_DATE = '2026-12-25';

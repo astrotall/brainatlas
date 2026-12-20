@@ -1,6 +1,6 @@
 (function () {
   var ENGLISH_PREFIX = '/en';
-  var LOCALIZED_ROUTES = ['/', '/workbook', '/kira', '/library', '/licenses', '/licenses/freesurfer', '/licenses/atlas-data', '/privacy'];
+  var LOCALIZED_ROUTES = ['/', '/workbook', '/kira', '/library', '/licenses', '/licenses/freesurfer', '/licenses/atlas-data', '/privacy', '/psychologist'];
   var CIS_LANGUAGES = ['ru', 'uk', 'be', 'kk', 'uz', 'ky', 'tg', 'tk', 'hy', 'az', 'ka', 'ro-md'];
   var CIS_TIME_ZONES = [
     'Europe/Moscow', 'Europe/Kaliningrad', 'Europe/Samara', 'Europe/Volgograd', 'Europe/Saratov',

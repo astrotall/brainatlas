@@ -5,7 +5,7 @@ export { SCROLL_DIRECTION, useScrollDirection } from './scroll/use-scroll-direct
 export type { ScrollDirection } from './scroll/use-scroll-direction';
 export { onceVisible } from './visibility/once-visible';
 export { formatCount } from './format/format-count';
-export { formatDate } from './format/format-date';
+export { formatDate, formatDayMonth } from './format/format-date';
 export { formatOrdinal } from './format/format-ordinal';
 export { byLocale, languageAlternates, pageMetadata, socialMetadata } from './seo/page-metadata';
 export type { PageMetadataInput } from './seo/page-metadata';

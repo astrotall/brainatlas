@@ -130,5 +130,11 @@
       "alexanderZhamkochyan": "Alexander Zhamkochyan",
       "margaritaFedina": "Margarita Fedina"
     }
+  },
+  "session": {
+    "eyebrow": "Free",
+    "title": "A session with a psychologist on {{date}}",
+    "text": "Ask your question in advance: the project team receives it and passes it to the psychologist for the session. You can leave your name out.",
+    "ask": "Ask the psychologist →"
   }
 }

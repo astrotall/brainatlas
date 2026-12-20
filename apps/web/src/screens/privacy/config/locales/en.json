@@ -20,9 +20,13 @@
       "title": "Reviews",
       "text": "If you leave a review, its rating, text, language, time and your name are stored. The review and the name go to the moderators in Telegram, and the review appears on the site only once approved, together with a translation into the other language; the name is shown with the review as written, without translation. Rejected reviews are deleted together with the name; only a record of the decision remains for 30 days. To limit spam, submissions are rate-limited by a hash of your address; the address itself is not stored. Please don’t put personal details in a review."
     },
+    "questions": {
+      "title": "Questions for the psychologist",
+      "text": "If you ask a question on the \"Ask the psychologist\" page, the question and the name or Telegram handle you gave, if any, are sent to the project team’s Telegram group so that the question reaches the psychologist for the session. The question is not stored or shown on the site; the site keeps only the total number of questions sent. Without a name the question is anonymous. Please do not write anything you would not share with the team."
+    },
     "turnstile": {
       "title": "Cloudflare Turnstile check",
-      "text": "The review form is protected by Cloudflare Turnstile. To tell people from bots, Cloudflare processes technical data from your browser under its own privacy policy. The Turnstile script loads only on the home page, and only once you scroll to the form: if you never reach it, Cloudflare receives nothing."
+      "text": "The review form and the question form are protected by Cloudflare Turnstile. To tell people from bots, Cloudflare processes technical data from your browser under its own privacy policy. The Turnstile script loads only on the home page and the question page, and only once you scroll to the form: if you never reach it, Cloudflare receives nothing."
     },
     "hosting": {
       "title": "Hosting",

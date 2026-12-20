@@ -4,6 +4,7 @@ const REVIEWS = 'reviews';
 const LIST = 'list';
 const STATS = 'stats';
 const VISITS = 'visits';
+const QUESTIONS = 'questions';
 
 export const QUERY_KEY = {
   reviews: {
@@ -12,5 +13,6 @@ export const QUERY_KEY = {
   },
   stats: {
     visits: [STATS, VISITS] as const,
+    questions: [STATS, QUESTIONS] as const,
   },
 } as const;

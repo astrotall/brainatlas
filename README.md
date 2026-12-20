@@ -12,6 +12,7 @@ The pages are Next.js routes in `apps/web`; the atlas and the licence texts are 
 - `/library` — every external source (atlases, articles, videos, scientific libraries) with search and a category filter; the home page shows three picks per category.
 - `/licenses` — the licences of the atlas data, each with its own page and full text (`/licenses/freesurfer`, `/licenses/atlas-data`).
 - `/privacy` — what the site stores, where and for how long.
+- `/psychologist` — a form to ask a question before the free session with a psychologist; the question goes to the team's Telegram group, and the page shows how many were asked.
 - `/atlas` (the file `mozg-3d-atlas-2.html`; its old addresses redirect here) — the interactive 3D brain atlas: 28 structures, 13 animated processes (memory, stress physiology, reward prediction error, sleep, vision, speech, movement, pain, attention, circadian rhythm, plasticity, hunger, breathing), 9 neurotransmitters, a "find the structure" trainer, search, and reference cards (what is real on the model, limits of the model, licences). Opens with `?mode=<id>` to start on a given topic, for example `?mode=p:memory` or `?mode=c:dopamine`.
 - `LICENSE-freesurfer.txt` — required licence for the modified surface data.
 - `LICENSE-atlas-data.txt` — notices for the other atlas data (MNI152 template, CBIG, three.js).
@@ -56,7 +57,7 @@ Project rules, architecture and the contribution workflow are in [CLAUDE.md](CLA
 
 ## What is public
 
-The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`, `/privacy`), each also under `/en`, and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts, `theme-init.js`, which applies the saved theme before the first paint, `locale-init.js`, which picks the language before the first paint, and the three animated team avatars (`team-avatar-*.json`, Lottie). `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
+The Next.js pages (`/`, `/workbook`, `/kira`, `/library`, `/licenses`, `/privacy`, `/psychologist`), each also under `/en`, and exactly the files in `apps/web/public/`, at the site root: the atlas, its preview image, the two licence texts, `theme-init.js`, which applies the saved theme before the first paint, `locale-init.js`, which picks the language before the first paint, and the three animated team avatars (`team-avatar-*.json`, Lottie). `/mozg-3d-atlas-2` is a rewrite to the atlas file. The old page URLs `/index`, `/index.html`, `/workbook.html` and `/kira.html` permanently redirect to the new pages, keeping their query strings. Everything else in the repository returns 404.
 
 ## Deploy
 

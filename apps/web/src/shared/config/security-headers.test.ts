@@ -102,6 +102,9 @@ const WIDGET_URLS: readonly string[] = [
   '/?lang=en',
   '/?utm_source=a#resources',
   '/en',
+  ROUTE.PSYCHOLOGIST,
+  `/en${ROUTE.PSYCHOLOGIST}`,
+  `${ROUTE.PSYCHOLOGIST}?ref=home`,
   '/en?utm_source=a#reviews',
 ];
 
@@ -309,8 +312,13 @@ describe('content security policy', () => {
 });
 
 describe('turnstile content security policy', () => {
-  it('is limited to the home pages that host the review form', () => {
-    expect(TURNSTILE_ROUTES).toEqual([ROUTE.ROOT, '/en']);
+  it('is limited to the pages that host the review or the question form', () => {
+    expect(TURNSTILE_ROUTES).toEqual([
+      ROUTE.ROOT,
+      '/en',
+      ROUTE.PSYCHOLOGIST,
+      `/en${ROUTE.PSYCHOLOGIST}`,
+    ]);
   });
 
   it.each(WIDGET_URLS)('sends %s the extended policy', async (url) => {

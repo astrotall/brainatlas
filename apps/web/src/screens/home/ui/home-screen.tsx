@@ -6,6 +6,7 @@ import { HomeHero } from './home-hero';
 import { LazyAtlasSection, LazyKnowledgeMapSection, LazyTeamSection } from './lazy-home-sections';
 import { LibrarySection } from './library-section';
 import { ReviewsSection } from './reviews-section';
+import { SessionAnnouncement } from './session-announcement';
 import { SiteJsonLd } from './site-json-ld';
 
 export const HomeScreen = (): ReactNode => (
@@ -14,6 +15,7 @@ export const HomeScreen = (): ReactNode => (
     <SiteHeader isHome />
     <main id={MAIN_CONTENT_ID} className="flex-1">
       <HomeHero />
+      <SessionAnnouncement />
       <LazyKnowledgeMapSection />
       <LazyAtlasSection />
       <LibrarySection />

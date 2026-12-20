@@ -1,9 +1,10 @@
-export const PRIVACY_UPDATED_AT = '2026-11-30';
+export const PRIVACY_UPDATED_AT = '2026-12-20';
 
 export const PRIVACY_SECTIONS = [
   'device',
   'visits',
   'reviews',
+  'questions',
   'turnstile',
   'hosting',
   'links',

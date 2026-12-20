@@ -1,0 +1,49 @@
+{
+  "meta": {
+    "title": "Ask the psychologist · Neuroctivity",
+    "description": "Ask a psychologist a question before the free session. You can stay anonymous: the name is optional."
+  },
+  "eyebrow": "A free session with a psychologist",
+  "title": "Ask the psychologist",
+  "lead": "The session takes place on {{date}}. Write your question in advance: the project team receives it and passes it to the psychologist.",
+  "counter": {
+    "label": "Questions asked so far",
+    "note": "The number updates about every half hour."
+  },
+  "form": {
+    "label": "Question for the psychologist",
+    "text": "Your question",
+    "placeholder": "What would you like to ask the psychologist",
+    "name": "Name or Telegram @handle",
+    "namePlaceholder": "Optional",
+    "nameHint": "The name is optional. Your question stays anonymous, but you can add your name or Telegram handle if you like.",
+    "submit": "Send the question",
+    "submitting": "Sending…",
+    "turnstileFailed": "The Cloudflare check could not load. Reload the page or try again later.",
+    "closed": "Questions are not being accepted right now. Please come back later."
+  },
+  "sent": {
+    "title": "Question sent",
+    "text": "Thank you! The project team has your question and will pass it to the psychologist.",
+    "again": "Ask another question"
+  },
+  "errors": {
+    "textTooShort_one": "Write at least {{count}} character.",
+    "textTooShort_other": "Write at least {{count}} characters.",
+    "textTooShortAfterCleanup_one": "Without extra spaces and symbols the question is shorter than {{count}} character.",
+    "textTooShortAfterCleanup_other": "Without extra spaces and symbols the question is shorter than {{count}} characters.",
+    "textTooLong_one": "Keep the question to {{count}} character.",
+    "textTooLong_other": "Keep the question to {{count}} characters.",
+    "nameTooLong_one": "A name can be at most {{count}} character.",
+    "nameTooLong_other": "A name can be at most {{count}} characters.",
+    "linksNotAllowed": "Remove links and website addresses from your question.",
+    "nameLinksNotAllowed": "Remove the link, web address or email from your name. Write a Telegram handle with @, for example @anna.",
+    "nameInvalid": "Your name contains characters that are not allowed.",
+    "turnstilePending": "Wait for the Cloudflare check to finish.",
+    "turnstileFailed": "The Cloudflare check failed. Complete it again and resend your question.",
+    "rateLimited_one": "Too many questions right now. Try again in {{count}} minute.",
+    "rateLimited_other": "Too many questions right now. Try again in {{count}} minutes.",
+    "rateLimitedLater": "Too many questions right now. Please try again later.",
+    "failed": "The question could not be sent. Please try again: your text is kept."
+  }
+}

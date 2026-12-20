@@ -10,6 +10,7 @@ export const ROUTE = {
   LICENSE_FREESURFER: '/licenses/freesurfer',
   LICENSE_ATLAS_DATA: '/licenses/atlas-data',
   PRIVACY: '/privacy',
+  PSYCHOLOGIST: '/psychologist',
 } as const;
 
 const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=11';
@@ -59,6 +60,8 @@ export const API_PATH = {
   REVIEWS: `${API_PREFIX}/reviews`,
   STATS: `${API_PREFIX}/stats`,
   VISIT: `${API_PREFIX}/visit`,
+  QUESTIONS: `${API_PREFIX}/questions`,
+  QUESTION_STATS: `${API_PREFIX}/questions/stats`,
 } as const;
 
 export const LOCAL_API_ORIGIN = 'http://127.0.0.1:8000';

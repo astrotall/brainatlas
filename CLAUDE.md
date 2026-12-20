@@ -7,7 +7,8 @@ guides in `.claude/docs/` and `.claude/backend/` before touching any code.
 
 Neuroctivity is a static, bilingual (`ru` / `en`) neuroscience learning site for secondary-school
 students and lifelong learners: a course page, a searchable workbook with quizzes and private
-local notes, and an interactive 3D brain atlas, with visitor reviews moderated through Telegram
+local notes, and an interactive 3D brain atlas, a page to send a question for a psychologist session to the team's
+Telegram group, with visitor reviews moderated through Telegram
 and translated on approval, questions for the psychologist forwarded to the team's Telegram group, and a
 privacy-preserving visit counter in the footer.
 
@@ -102,7 +103,7 @@ is reported as unverified until a preview confirms it.
 
 `public/` holds the atlas, its preview image, the two licence texts, `theme-init.js`, `locale-init.js` and the three animated team avatars (`team-avatar-*.json`, Lottie, played with `lottie-web`'s light SVG build only when the Team section nears the screen), each
 registered in `PUBLIC_FILE`; anything else in the repository is a 404. `/`, `/workbook`, `/kira`,
-`/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data` and `/privacy` are Next.js pages, in Russian; each has an
+`/library`, `/licenses`, `/licenses/freesurfer`, `/licenses/atlas-data`, `/privacy` and `/psychologist` are Next.js pages, in Russian; each has an
 English twin under `/en` (`/en`, `/en/workbook`, …), built statically from the same screens (`app/(ru)/` and `app/en/`, two root
 layouts). `locale-init.js` sends visitors who saved English, or who are outside the CIS with nothing saved, to the `/en` page
 before it paints (see the i18n guide). Unknown URLs get the global not-found page. The favicon (`/favicon.ico`, `/icon.svg`, `/apple-icon.png`) is the logo's five circles, served by Next from `app/`, not from `public/`. `/atlas` is a rewrite to the atlas file, one
