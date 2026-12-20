@@ -86,7 +86,7 @@ html.atlas-embed #loader,html.atlas-embed .hint,html.atlas-embed .atlas-back,htm
   -webkit-backdrop-filter:blur(11px);backdrop-filter:blur(11px);
   -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 48%,rgba(0,0,0,.45) 74%,transparent 100%);
   mask-image:linear-gradient(90deg,#000 0%,#000 48%,rgba(0,0,0,.45) 74%,transparent 100%)}
-.index{position:fixed;z-index:7;left:26px;top:160px;bottom:160px;width:340px;display:flex;flex-direction:column;gap:16px}
+.index{position:fixed;z-index:7;left:26px;top:160px;bottom:calc(var(--foot-h,96px) + 46px);width:340px;display:flex;flex-direction:column;gap:16px}
 .find{position:relative;flex:0 0 auto}
 .find-i{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--txt2);pointer-events:none}
 #findIn{width:100%;min-height:38px;border:1px solid var(--hair);border-radius:999px;background:rgba(255,255,255,.06);color:#fff;
@@ -235,6 +235,9 @@ html.atlas-embed #loader,html.atlas-embed .hint,html.atlas-embed .atlas-back,htm
 @media(pointer:coarse){ .h-mouse{display:none} .h-touch{display:inline} }
 
 /* ---------- узкие экраны ---------- */
+@media (max-width:1000px) and (min-width:721px) and (min-height:521px){
+  .report:not([data-closed="1"]) ~ .tools{visibility:hidden}
+}
 @media (max-width:1180px){
   .index{width:270px;top:150px}
   .veil{width:430px}
@@ -2841,6 +2844,8 @@ const INFO_SRC = {"science": "<div class=\"note-card\">\n        <h3>Что зд
       cardIntro();
       if (innerWidth > 720) openReport();
     }
+    const ft = $('.foot');
+    if (ft && 'ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--foot-h', ft.offsetHeight + 'px')).observe(ft);
     const ld = $('#loader'); if (ld) setTimeout(() => ld.classList.add('off'), BRAIN.started ? 150 : 0);
     const hint = $('#hint'), cv = $('#brain3d');
     if (hint) { const off = () => hint.classList.add('off'); if (cv) cv.addEventListener('pointerdown', off, { once: true }); setTimeout(off, 14000); }
