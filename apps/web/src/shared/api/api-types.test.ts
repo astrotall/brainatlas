@@ -41,11 +41,12 @@ describe('generated API types', () => {
     expectTypeOf<ApiSchemas['VisitStats']>().toEqualTypeOf<{ today: number; total: number }>();
   });
 
-  it('describes a question whose name may be left out or null', () => {
+  it('describes a question whose name and contact may be left out or null', () => {
     expectTypeOf<ApiSchemas['CreateQuestionRequest']>().toEqualTypeOf<{
       text: string;
       turnstileToken: string;
       name?: string | null;
+      contact?: string | null;
     }>();
     expectTypeOf<AskedBody>().toEqualTypeOf<{ status: 'delivered' }>();
   });

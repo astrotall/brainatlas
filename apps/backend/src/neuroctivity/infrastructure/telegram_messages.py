@@ -23,6 +23,7 @@ REJECT_LABEL = "❌ Отклонить"
 NO_NAME = "не указано"
 NAME_LABEL = "Имя:"
 NAME_PREFIX = "│ "
+CONTACT_LABEL = "Контакт:"
 QUESTION_HEADER = "Вопрос психологу"
 ANONYMOUS_NAME = "Аноним"
 
@@ -86,8 +87,15 @@ def card_text(review: StoredReview) -> str:
     return f"{header}\n\n{review.text}"
 
 
+def contact_lines(contact: str | None) -> str:
+    return f"\n{CONTACT_LABEL}\n{NAME_PREFIX}{contact}" if contact else ""
+
+
 def question_text(question: Question) -> str:
-    return f"{QUESTION_HEADER}\n{name_lines(question.name or ANONYMOUS_NAME)}\n\n{question.text}"
+    header = (
+        f"{QUESTION_HEADER}\n{name_lines(question.name or ANONYMOUS_NAME)}{contact_lines(question.contact)}"
+    )
+    return f"{header}\n\n{question.text}"
 
 
 def awaiting_text(review: StoredReview) -> str:

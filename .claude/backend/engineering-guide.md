@@ -428,6 +428,8 @@ would need the protection-bypass secret in the webhook URL; do not do it.
   could only run a weak membership test against today.
 - No cookies, no fingerprinting beyond the hash above, no third-party analytics.
 - Logs never contain a Turnstile token, a secret, a raw IP or a full review text.
+- The contact of a question (BRA-62) is personal data: it goes to the team's Telegram group and is never
+  stored or logged.
 
 ## Error handling
 
@@ -1271,7 +1273,7 @@ and nothing of it is stored. There is no moderation, no translation and no butto
 **Order.** Each step runs only if the one before it succeeded:
 
 1. The rules (`domain/question.py`): `validated_text` and `validated_name` of a review, except that a
-   name with nothing visible is `None`, an anonymous question.
+   name with nothing visible is `None`, an anonymous question, and the optional contact (BRA-62, below).
 2. `verify_human` (`application/human_check.py`, shared with reviews): Turnstile, then the single-use
    claim of the token.
 3. `acquire_windows` takes one slot of the hourly cap. Over it → `429` and one
@@ -1320,12 +1322,33 @@ https://core.telegram.org/bots/faq). What it leaves open:
 - **Emergency stop without a deploy:** a Vercel Firewall custom rule that denies Request Path _Equals_
   `/api/questions`. The stats keep working. Hobby has three custom rules, one of them already used.
 
-**The message** (`question_text`) is plain text with no `parse_mode`, no `reply_markup` and previews off:
+**The contact** (BRA-62, `optional_contact`) is a Telegram handle or an email address; the formats and
+reasons are in [`api-contract.md`](api-contract.md).
+
+- `contact_violation` holds the whole rule and the order is part of it: the 254 cap, the ASCII guard, the
+  two formats, the link check, `invalid`. The cap comes first so that no pattern ever sees a longer value. The
+  formats come before `contains_link`, which flags every email address. The transport calls the same
+  function, so the two layers cannot disagree.
+- The patterns are ASCII classes used with `fullmatch`, never `\w` or `$`, and no repeated group can
+  match the same characters in two ways, so they cannot backtrack catastrophically. Keep both
+  properties when changing them.
+- It reuses `normalize_author_name`. Do not add NFKC: it would turn look-alikes into a valid address that
+  the visitor did not type. NFC, which the shared rules apply, does this for three code points (the Kelvin
+  sign becomes `K`), so `normalize_contact` first replaces any such character with U+FFFD; the ASCII guard
+  then refuses the value. An `isascii()` check alone, run after normalization, would not see them.
+- **It is personal data and lives only in the request and in the Telegram message.** Never store it,
+  hash it, log it, count by it or put it in an exception; `ReviewRuleError` carries the field and the
+  reason only. `tests/test_log_privacy.py` fails if it reaches a log record or an answer.
+
+**The message** (`question_text`) is plain text with no `parse_mode`, no `reply_markup` and previews off.
+The two contact lines are there only when a contact was given:
 
 ```
 Вопрос психологу
 Имя:
 │ Анна
+Контакт:
+│ @anna_k
 
 Как справиться с тревогой?
 ```
@@ -1336,7 +1359,11 @@ https://core.telegram.org/bots/faq). What it leaves open:
 - The first line is always the header, and the text starts after the first blank line. The text may hold
   lines that look like a header or a review card; they are always below the real header, in one message
   without buttons. Prefixing every line was rejected: it makes a question hard to read and copy.
-- The longest message is 2,126 UTF-16 units of Telegram's 4,096.
+- The longest message is 2,392 UTF-16 units of Telegram's 4,096 (2,126 without a contact).
+- **Telegram finds mentions and emails in plain text by itself** and makes them tappable. For the contact
+  this is wanted and left alone: the format is validated strictly, so nothing but one handle or one
+  address can be there, and the team can reply with a tap. Auto-links in names and texts, which are
+  free text, are a separate question (BRA-56).
 
 **Configuration.** Questions need storage, `TURNSTILE_SECRET_KEY`, `TELEGRAM_BOT_TOKEN` and
 `TELEGRAM_MODERATION_CHAT_ID`; the webhook secret and the moderator list are not needed. Anything
@@ -1435,8 +1462,8 @@ Configured once, in `create_app`, before the wiring writes its startup warnings
   in the middleware for any other handler that prints messages.
 - **Never logged:** secrets and tokens (Turnstile, Telegram, Upstash, the webhook secret, the
   client hash secret), client hashes, IP addresses or address groups, `User-Agent`s, review text,
-  translations, moderator messages, Telegram error descriptions, Redis or provider replies and
-  exception messages. `tests/test_log_privacy.py` drives the real handler (outage on a visit, any
+  the text, name or contact of a question, translations, moderator messages, Telegram error
+  descriptions, Redis or provider replies and exception messages. `tests/test_log_privacy.py` drives the real handler (outage on a visit, any
   other Redis failure, a failed submit, a Turnstile outage, damaged records in a listing and on
   lookup, removed orphan ids, an unhandled error, moderation) and asserts none of them reaches
   stdout or stderr, raw or JSON-escaped.

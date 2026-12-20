@@ -4,6 +4,19 @@
       "CreateQuestionRequest": {
         "additionalProperties": false,
         "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional way to reply: a Telegram handle (@ and 5 to 32 ASCII letters, digits or underscores) or an ASCII email address of at most 254 characters. Phone numbers and links are rejected. Normalized like the name; omitted, null, or empty after normalization means no contact, never an error. Sent to the team with the question, never stored or logged.",
+            "title": "Contact"
+          },
           "name": {
             "anyOf": [
               {

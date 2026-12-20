@@ -51,6 +51,15 @@ def test_publishes_the_question_name_as_optional_nullable_and_without_a_default(
     assert "default" not in published
 
 
+def test_publishes_the_contact_as_optional_nullable_with_its_limit_and_its_formats() -> None:
+    published = node(*SCHEMAS, "CreateQuestionRequest", "properties", "contact")
+
+    assert published["anyOf"] == [{"maxLength": 254, "type": "string"}, {"type": "null"}]
+    assert "default" not in published
+    for part in ("Optional", "Telegram handle", "email", "Phone numbers", "never stored or logged"):
+        assert part in str(published["description"])
+
+
 def test_publishes_required_as_a_field_reason() -> None:
     assert node(*SCHEMAS, "FieldReason")["enum"] == [
         "missing",

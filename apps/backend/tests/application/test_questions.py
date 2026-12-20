@@ -56,6 +56,25 @@ def events(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.getMessage() for record in caplog.records if record.name.startswith("neuroctivity")]
 
 
+def test_a_contact_travels_to_telegram_with_the_question() -> None:
+    harness = Harness()
+
+    asyncio.run(harness.ask()(TEXT, NAME, VALID_TOKEN, " @anna_k "))
+
+    assert harness.sender.sent == [Question(text=TEXT, name=NAME, contact="@anna_k")]
+    assert (slots_taken(harness), harness.question_counter.delivered) == (1, 1)
+
+
+def test_an_invalid_contact_never_reaches_turnstile_the_cap_or_telegram() -> None:
+    harness = Harness()
+
+    with pytest.raises(ReviewRuleError):
+        asyncio.run(harness.ask()(TEXT, NAME, VALID_TOKEN, "+7 999 123-45-67"))
+
+    assert harness.human_check.tokens == []
+    assert (slots_taken(harness), harness.sender.sent, harness.question_counter.delivered) == (0, [], 0)
+
+
 @pytest.mark.parametrize("name", [NAME, None])
 def test_a_question_is_sent_then_counted_and_takes_one_slot(name: str | None) -> None:
     harness = Harness()

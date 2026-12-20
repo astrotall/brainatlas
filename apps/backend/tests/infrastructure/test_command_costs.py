@@ -650,18 +650,22 @@ def ask_with(
     return SubmitQuestion(guards, QuestionEffects(sender, RedisQuestionCounter(runner, KEYS), Clock()))
 
 
-def test_a_delivered_question_costs_seven_and_one_more_for_the_first_of_the_hour() -> None:
+@pytest.mark.parametrize("contact", [None, "@anna_k"])
+def test_a_delivered_question_costs_seven_and_one_more_for_the_first_of_the_hour(
+    contact: str | None,
+) -> None:
     runner = CountingRedisRunner()
     submit = ask_with(runner, RecordingSender())
 
-    asyncio.run(submit(QUESTION, None, "one"))
+    asyncio.run(submit(QUESTION, None, "one", contact))
     assert runner.take() == [("claim_token", 2), ("acquire_windows", 4), ("count_question", 2)]
 
-    asyncio.run(submit(QUESTION, "Анна", "two"))
+    asyncio.run(submit(QUESTION, "Анна", "two", contact))
     assert runner.take() == [("claim_token", 2), ("acquire_windows", 3), ("count_question", 2)]
 
 
-def test_a_failed_delivery_costs_seven_and_is_never_counted() -> None:
+@pytest.mark.parametrize("contact", [None, "@anna_k"])
+def test_a_failed_delivery_costs_seven_and_is_never_counted(contact: str | None) -> None:
     runner = CountingRedisRunner()
     sender = RecordingSender()
     submit = ask_with(runner, sender)
@@ -670,7 +674,7 @@ def test_a_failed_delivery_costs_seven_and_is_never_counted() -> None:
     sender.failures = 2
 
     with pytest.raises(DependencyUnavailableError):
-        asyncio.run(submit(QUESTION, None, "two"))
+        asyncio.run(submit(QUESTION, None, "two", contact))
 
     assert runner.take() == [("claim_token", 2), ("acquire_windows", 3), ("release_windows", 2)]
     assert runner.redis.get(KEYS.question_total()) == b"1"

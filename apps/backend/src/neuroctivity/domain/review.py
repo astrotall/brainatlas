@@ -56,6 +56,7 @@ class ReviewField(StrEnum):
     RATING = "rating"
     TEXT = "text"
     NAME = "name"
+    CONTACT = "contact"
 
 
 class RuleViolation(StrEnum):
