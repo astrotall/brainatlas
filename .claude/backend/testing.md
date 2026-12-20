@@ -683,9 +683,10 @@ Files: `tests/domain/test_question.py`, `tests/application/test_questions.py`,
   total is exactly what was delivered.
 - **Message:** the whole payload is compared, with names and texts that copy the header, the `│ `
   prefix or a full review card: three header lines, a blank line, then exactly the text; no
-  `parse_mode`, no `reply_markup`. The longest is 2,126 UTF-16 units.
-- **Stored:** after a delivery Redis holds three keys (the total, the hour's slots, the token claim), all
-  with the value `1`; nothing the visitor wrote.
+  `parse_mode`, no `reply_markup`. With a contact the header has two more lines, after the name. The
+  longest is 2,126 UTF-16 units, 2,392 with a contact.
+- **Stored:** after a delivery, with or without a contact, Redis holds three keys (the total, the hour's
+  slots, the token claim), all with the value `1`; nothing the visitor wrote.
 - **Stats:** the suites for canonical URLs, `HEAD`, cache keys and the plan limit run over
   `/api/questions/stats` too: one cache key, 2 commands for a `GET`, 0 for everything else.
 - **Mutation checks for BRA-58** (scripted on copies of the package; all 77 turned a test red). Rules:
@@ -702,6 +703,30 @@ Files: `tests/domain/test_question.py`, `tests/application/test_questions.py`,
   as a no-op, a bare `DECR`, a `DEL` or only the first window; unchecked answers. Stats: the query check,
   the cache header or the `HEAD` branch dropped or misplaced. Settings: the cap's bounds, default and
   use; the Telegram variables each flow needs; test keys in production; the replay guard not wired.
+- **Contact (BRA-62), rules:** omitted, `null`, and every blank name above → no contact. Handles of 4 / 5 /
+  32 / 33 characters, inner space, no `@`, fullwidth and Cyrillic letters, a non-ASCII digit. The Kelvin
+  sign, the long s and the dotless i in a handle, a local part, a domain and a last label are `invalid`;
+  every code point that NFC, NFKC or case mapping turns into ASCII is refused, and no non-ASCII code point
+  matches either pattern. Emails with
+  each part at its limit and one over (local 64 / 65, label 63 / 64, whole address 254 / 255), dots and
+  hyphens at the edges, two `@`, no dot, one-letter or numeric last label, IP address, punycode. Malformed
+  addresses are tested on `.zz` (`invalid`) and on `.ru` (`links_not_allowed`), because the link check
+  knows only real suffixes. 20,000 seeded hostile values are compared with the same rules written without
+  regular expressions (`expected_contact_verdict`); keep that oracle independent of the patterns.
+- **Contact, no stalling:** repeated units at the 254 limit, and 4,000 of them straight into the patterns.
+  A pattern that backtracks shows up as a test that **hangs**, not as a red one.
+- **Contact, privacy:** delivered, not counted, Telegram down or echoing the message in its error,
+  Turnstile down or refusing, over the cap, and every kind of `422`: the contact is in no log record of any
+  logger at `DEBUG`, not in stdout or stderr, and not in the answer. The marker is a word that cannot occur
+  in a file path, because a log record carries the path of its source file.
+- **Contact, unchanged costs:** the delivered and the failed question are counted with and without a
+  contact, with the same commands; Redis still holds the same three keys with the value `1`.
+- **Mutation checks for BRA-62** (scripted on copies of the package; 77 of 77 caught). Each limit moved by
+  one, each character class widened or narrowed, `fullmatch` loosened, the cap, a format or the link check
+  dropped or reordered, the ASCII guard removed or moved, NFC folding let through, NFKC added, the raw or lowercased value kept, the contact lost between the layers,
+  logged or echoed, and each part of the message changed. The backtracking pattern is caught by a hang, not
+  by a red test. The length limit dropped from the model is caught only by the comparison with the
+  committed schema, because the rule itself still answers `too_long`.
 - **Equivalent:** a `null` default on the request `name` changes nothing in the published schema, because
   FastAPI leaves `null` defaults out of it.
 
