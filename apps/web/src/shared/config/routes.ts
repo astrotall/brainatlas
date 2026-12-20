@@ -13,7 +13,7 @@ export const ROUTE = {
   PSYCHOLOGIST: '/psychologist',
 } as const;
 
-const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=11';
+const ATLAS_EMBED_QUERY = 'embed=1&mode=p:memory&v=12';
 
 export const ATLAS_EMBED_URL = `${ROUTE.ATLAS}?${ATLAS_EMBED_QUERY}`;
 
