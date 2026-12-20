@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toLocale } from '@/shared/config';
-import { Panel } from '@/shared/ui';
+import { Panel, TurnstileWidget } from '@/shared/ui';
 import { SUBMIT_STATUS } from '../model/review-draft';
 import type { SubmitReviewHandler } from '../model/review-draft';
 import { useReviewForm } from '../model/use-review-form';
@@ -11,7 +11,6 @@ import { reviewErrorField, reviewErrorMessage } from './error-message';
 import { ReviewForm } from './review-form';
 import type { ReviewFormLabels } from './review-form';
 import { ReviewSent } from './review-sent';
-import { TurnstileWidget } from './turnstile-widget';
 
 export interface SubmitReviewProps {
   onSubmit: SubmitReviewHandler;

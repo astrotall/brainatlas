@@ -20,6 +20,9 @@ export type {
 } from './numbered-list/numbered-list';
 export { SearchSuggestion } from './search-suggestion/search-suggestion';
 export type { SearchSuggestionProps } from './search-suggestion/search-suggestion';
+export { TurnstileWidget } from './turnstile/turnstile-widget';
+export type { TurnstileWidgetProps } from './turnstile/turnstile-widget';
+export type { TurnstileApi, TurnstileRenderOptions } from './turnstile/turnstile-script';
 export { Stat } from './stat/stat';
 export type { StatProps } from './stat/stat';
 export { Panel } from './panel/panel';

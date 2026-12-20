@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
+import { useErrorFocus } from '@/shared/lib';
 import { Button, Panel, StarRatingInput, TextArea, TextField } from '@/shared/ui';
-import { useErrorFocus } from '../model/use-error-focus';
 import { REVIEW_FIELD } from './error-message';
 import type { ReviewField } from './error-message';
 

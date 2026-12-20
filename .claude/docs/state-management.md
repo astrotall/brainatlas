@@ -157,6 +157,9 @@ Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppPr
   trimming and NFC, as the API does. The limits in `config/review-limits.ts` are tested against
   `.claude/backend/openapi.json`. The server stays the authority: it also rejects links and
   invisible characters the client does not check.
+- The Turnstile widget and its script loader are `TurnstileWidget` in `shared/ui`, shared by the
+  review and the question forms; every attempt renders a fresh widget (its `key` is the attempt
+  count), because a token is spent by the attempt that used it.
 - A successful send changes no approved list, so nothing is invalidated. A future mutation that
   does change one invalidates the narrowest key that covers it.
 

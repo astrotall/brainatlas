@@ -1,4 +1,4 @@
-import { API_ERROR_CODE, ApiError } from '@/shared/api';
+import { API_ERROR_CODE, ApiError, retryAfterMinutes } from '@/shared/api';
 
 export const SUBMIT_FAILURE = {
   LINKS: 'links',
@@ -21,7 +21,6 @@ export interface SubmitFailure {
 
 const TEXT_FIELD = 'text';
 const NAME_FIELD = 'name';
-const SECONDS_PER_MINUTE = 60;
 
 const TEXT_REASON_FAILURE: ReadonlyMap<string, SubmitFailureKind> = new Map([
   ['links_not_allowed', SUBMIT_FAILURE.LINKS],
@@ -36,9 +35,6 @@ const failure = (
   kind,
   retryAfterMinutes,
 });
-
-const toMinutes = (seconds: number | null): number | null =>
-  seconds === null ? null : Math.max(1, Math.ceil(seconds / SECONDS_PER_MINUTE));
 
 const NAME_REASON_FAILURE: ReadonlyMap<string, SubmitFailureKind> = new Map([
   ['required', SUBMIT_FAILURE.NAME_MISSING],
@@ -69,7 +65,7 @@ export const toSubmitFailure = (error: unknown): SubmitFailure => {
     return failure(SUBMIT_FAILURE.TURNSTILE);
   }
   if (error.code === API_ERROR_CODE.RATE_LIMITED) {
-    return failure(SUBMIT_FAILURE.RATE_LIMITED, toMinutes(error.retryAfterSeconds));
+    return failure(SUBMIT_FAILURE.RATE_LIMITED, retryAfterMinutes(error));
   }
   return failure(SUBMIT_FAILURE.UNAVAILABLE);
 };

@@ -9,6 +9,8 @@ export { formatDate } from './format/format-date';
 export { formatOrdinal } from './format/format-ordinal';
 export { byLocale, languageAlternates, pageMetadata, socialMetadata } from './seo/page-metadata';
 export type { PageMetadataInput } from './seo/page-metadata';
+export { countCodePoints, normalizeName, normalizeText } from './text/normalize-text';
+export { useErrorFocus } from './form/use-error-focus';
 export { matchesQuery } from './search/matches-query';
 export { suggestQuery } from './search/suggest-query';
 export { shuffle } from './random/shuffle';
