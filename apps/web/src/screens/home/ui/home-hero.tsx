@@ -19,9 +19,6 @@ export const HomeHero = (): ReactNode => {
         <PageHeading eyebrow={t('hero.eyebrow')} title={t('hero.title')} lead={t('hero.lead')} />
         <div className="flex animate-rise-in flex-wrap items-center gap-x-6 gap-y-3 motion-reduce:animate-none">
           <ButtonLink href={toSectionAnchor(SECTION_ID.COURSE)}>{t('hero.start')}</ButtonLink>
-          <ButtonLink href={ROUTE.ATLAS} variant={BUTTON_VARIANT.GHOST}>
-            {t('hero.openAtlas')}
-          </ButtonLink>
           <ButtonLink href={localePath(ROUTE.WORKBOOK, locale)} variant={BUTTON_VARIANT.GHOST}>
             {t('hero.openBook')}
           </ButtonLink>
