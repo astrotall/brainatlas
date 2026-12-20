@@ -6,13 +6,17 @@ import { createAskQuestionAction, QUESTION_INTENT } from './ask-question-action'
 import { INITIAL_QUESTION_RESULT, QUESTION_STATUS } from './question-draft';
 import type { AskQuestionHandler } from './question-draft';
 
-const submit = (text: string, name: string, turnstileToken: string | null = 'token') =>
-  ({ kind: QUESTION_INTENT.SUBMIT, input: { text, name, turnstileToken } }) as const;
+const submit = (
+  text: string,
+  name: string,
+  turnstileToken: string | null = 'token',
+  contact = '',
+) => ({ kind: QUESTION_INTENT.SUBMIT, input: { text, name, contact, turnstileToken } }) as const;
 
 const TEXT = 'Как справиться с тревогой?';
 
 describe('createAskQuestionAction', () => {
-  it('sends the trimmed text, an anonymous blank name and the token', async () => {
+  it('sends the trimmed text, an anonymous blank name, no contact and the token', async () => {
     const onSubmit = vi.fn<AskQuestionHandler>().mockResolvedValue();
 
     const result = await createAskQuestionAction(onSubmit)(
@@ -23,6 +27,7 @@ describe('createAskQuestionAction', () => {
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
       text: TEXT,
       name: null,
+      contact: null,
       turnstileToken: 'token',
     });
     expect(result).toEqual({
@@ -38,6 +43,17 @@ describe('createAskQuestionAction', () => {
     await createAskQuestionAction(onSubmit)(INITIAL_QUESTION_RESULT, submit(TEXT, ' Анна  @anna '));
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Анна @anna' }));
+  });
+
+  it('sends a trimmed contact', async () => {
+    const onSubmit = vi.fn<AskQuestionHandler>().mockResolvedValue();
+
+    await createAskQuestionAction(onSubmit)(
+      INITIAL_QUESTION_RESULT,
+      submit(TEXT, '', 'token', '  @anna_k \n'),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ contact: '@anna_k' }));
   });
 
   it('sends nothing for a short text or before the check, and keeps the attempt count', async () => {

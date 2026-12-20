@@ -161,8 +161,11 @@ Set once in `createQueryClient` (`src/app/config/query-client.ts`), which `AppPr
   review and the question forms; every attempt renders a fresh widget (its `key` is the attempt
   count), because a token is spent by the attempt that used it.
 - The question form (`AskQuestion` in `features/ask-question`, page `/psychologist`) follows the
-  same pattern: `useActionState`, a controlled draft (`text`, optional `name`), limits in
-  `config/question-limits.ts` tested against the contract, and a blank name sent as no name. Its
+  same pattern: `useActionState`, a controlled draft (`text`, optional `name` and `contact`),
+  limits in `config/question-limits.ts` tested against the contract, and a blank name or contact
+  left out of the request. The contact format check (Telegram `@handle` or ASCII email) mirrors
+  `contact_violation` in the backend so the form never refuses what the API accepts; the API's
+  `invalid` and `links_not_allowed` for `contact` show one message. Its
   counter reads `GET /api/questions/stats` through `useQuestionStats` (`entities/question`,
   `QUERY_KEY.stats.questions`). The answer can be about 30 minutes old, so after a `202` the
   mutation adds one to the cached total (`countDeliveredQuestion`) instead of refetching.

@@ -3,3 +3,5 @@ export const QUESTION_TEXT_MIN_LENGTH = 10;
 export const QUESTION_TEXT_MAX_LENGTH = 1000;
 
 export const QUESTION_NAME_MAX_LENGTH = 50;
+
+export const QUESTION_CONTACT_MAX_LENGTH = 254;

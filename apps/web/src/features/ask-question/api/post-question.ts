@@ -8,8 +8,17 @@ const deliveredSchema = z.object({ status: z.literal('delivered') });
 
 export type CreateQuestionRequest = ApiSchemas['CreateQuestionRequest'];
 
-const toRequest = ({ text, name, turnstileToken }: QuestionDraft): CreateQuestionRequest =>
-  name === null ? { text, turnstileToken } : { text, name, turnstileToken };
+const toRequest = ({
+  text,
+  name,
+  contact,
+  turnstileToken,
+}: QuestionDraft): CreateQuestionRequest => ({
+  text,
+  turnstileToken,
+  ...(name === null ? {} : { name }),
+  ...(contact === null ? {} : { contact }),
+});
 
 export const postQuestion = async (draft: QuestionDraft): Promise<void> => {
   await requestJson({

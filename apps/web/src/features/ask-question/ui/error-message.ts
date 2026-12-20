@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import {
+  QUESTION_CONTACT_MAX_LENGTH,
   QUESTION_NAME_MAX_LENGTH,
   QUESTION_TEXT_MAX_LENGTH,
   QUESTION_TEXT_MIN_LENGTH,
@@ -14,6 +15,7 @@ type QuestionT = TFunction<'question'>;
 export const QUESTION_FIELD = {
   TEXT: 'text',
   NAME: 'name',
+  CONTACT: 'contact',
 } as const;
 
 export type QuestionField = (typeof QUESTION_FIELD)[keyof typeof QUESTION_FIELD];
@@ -26,12 +28,24 @@ const validationMessage = (t: QuestionT, error: QuestionError): string => {
       return t('errors.textTooLong', { count: QUESTION_TEXT_MAX_LENGTH });
     case QUESTION_ERROR.NAME_TOO_LONG:
       return t('errors.nameTooLong', { count: QUESTION_NAME_MAX_LENGTH });
+    case QUESTION_ERROR.CONTACT_TOO_LONG:
+      return t('errors.contactTooLong', { count: QUESTION_CONTACT_MAX_LENGTH });
+    case QUESTION_ERROR.CONTACT_INVALID:
+      return t('errors.contactInvalid');
     case QUESTION_ERROR.TURNSTILE_PENDING:
       return t('errors.turnstilePending');
   }
 };
 
+const QUESTION_ERRORS: readonly string[] = Object.values(QUESTION_ERROR);
+
+const isQuestionError = (kind: QuestionFailureKind): kind is QuestionFailureKind & QuestionError =>
+  QUESTION_ERRORS.includes(kind);
+
 const failureMessage = (t: QuestionT, failure: QuestionFailure): string => {
+  if (isQuestionError(failure.kind)) {
+    return validationMessage(t, failure.kind);
+  }
   switch (failure.kind) {
     case QUESTION_FAILURE.LINKS:
       return t('errors.linksNotAllowed');
@@ -41,8 +55,6 @@ const failureMessage = (t: QuestionT, failure: QuestionFailure): string => {
       return t('errors.textTooLong', { count: QUESTION_TEXT_MAX_LENGTH });
     case QUESTION_FAILURE.NAME_LINKS:
       return t('errors.nameLinksNotAllowed');
-    case QUESTION_FAILURE.NAME_TOO_LONG:
-      return t('errors.nameTooLong', { count: QUESTION_NAME_MAX_LENGTH });
     case QUESTION_FAILURE.NAME_INVALID:
       return t('errors.nameInvalid');
     case QUESTION_FAILURE.TURNSTILE:
@@ -74,6 +86,13 @@ const NAME_REASONS: readonly (QuestionError | QuestionFailureKind)[] = [
   QUESTION_FAILURE.NAME_INVALID,
 ];
 
+const CONTACT_REASONS: readonly (QuestionError | QuestionFailureKind)[] = [
+  QUESTION_ERROR.CONTACT_TOO_LONG,
+  QUESTION_ERROR.CONTACT_INVALID,
+  QUESTION_FAILURE.CONTACT_INVALID,
+  QUESTION_FAILURE.CONTACT_TOO_LONG,
+];
+
 const TEXT_REASONS: readonly (QuestionError | QuestionFailureKind)[] = [
   QUESTION_ERROR.TEXT_TOO_SHORT,
   QUESTION_ERROR.TEXT_TOO_LONG,
@@ -92,6 +111,9 @@ export const questionErrorField = (
   }
   if (NAME_REASONS.includes(reason)) {
     return QUESTION_FIELD.NAME;
+  }
+  if (CONTACT_REASONS.includes(reason)) {
+    return QUESTION_FIELD.CONTACT;
   }
   return TEXT_REASONS.includes(reason) ? QUESTION_FIELD.TEXT : null;
 };

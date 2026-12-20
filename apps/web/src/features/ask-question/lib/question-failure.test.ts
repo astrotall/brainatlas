@@ -20,6 +20,13 @@ describe('toQuestionFailure', () => {
     ['a link in the name', invalid('name', 'links_not_allowed'), QUESTION_FAILURE.NAME_LINKS],
     ['a name too long', invalid('name', 'too_long'), QUESTION_FAILURE.NAME_TOO_LONG],
     ['an invalid name', invalid('name', 'invalid'), QUESTION_FAILURE.NAME_INVALID],
+    ['an invalid contact', invalid('contact', 'invalid'), QUESTION_FAILURE.CONTACT_INVALID],
+    [
+      'a contact refused as a link',
+      invalid('contact', 'links_not_allowed'),
+      QUESTION_FAILURE.CONTACT_INVALID,
+    ],
+    ['a contact too long', invalid('contact', 'too_long'), QUESTION_FAILURE.CONTACT_TOO_LONG],
     ['an unknown reason', invalid('text', 'whatever'), QUESTION_FAILURE.UNAVAILABLE],
   ])('maps %s', (_case, error, kind) => {
     expect(toQuestionFailure(error).kind).toBe(kind);

@@ -59,6 +59,7 @@ describe('AskQuestion', () => {
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
       text: TEXT,
       name: null,
+      contact: null,
       turnstileToken: 'token-1',
     });
     expect(await screen.findByText(t('sent.title'))).toBeInTheDocument();
@@ -133,5 +134,58 @@ describe('AskQuestion', () => {
 
     expect(screen.getByText(t('form.closed'))).toBeInTheDocument();
     expect(screen.queryByRole('form')).toBeNull();
+  });
+});
+
+describe('AskQuestion contact', () => {
+  it('describes the optional contact with its hint and sends an email', async () => {
+    const onSubmit = vi.fn<AskQuestionHandler>().mockResolvedValue();
+    renderForm(onSubmit);
+
+    const contact = screen.getByLabelText(t('form.contact'));
+    expect(contact).toHaveAccessibleDescription(t('form.contactHint'));
+    await type(TEXT);
+    await userEvent.type(contact, ' anna@mail.ru ');
+    await send();
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ contact: 'anna@mail.ru' }));
+  });
+
+  it('keeps a phone number back with the error under the contact and the focus in it', async () => {
+    const onSubmit = vi.fn<AskQuestionHandler>();
+    renderForm(onSubmit);
+
+    await type(TEXT);
+    const contact = screen.getByLabelText(t('form.contact'));
+    await userEvent.type(contact, '+79991234567');
+    await send();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('errors.contactInvalid'));
+    await waitFor(() => {
+      expect(contact).toHaveFocus();
+    });
+    expect(contact).toHaveAttribute('aria-invalid', 'true');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('points a contact the API refuses at the contact field and keeps it', async () => {
+    renderForm(
+      vi
+        .fn<AskQuestionHandler>()
+        .mockRejectedValue(
+          new ApiError(422, API_ERROR_CODE.VALIDATION_FAILED, [
+            { field: 'contact', reason: 'links_not_allowed' },
+          ]),
+        ),
+    );
+
+    await type(TEXT);
+    const contact = screen.getByLabelText(t('form.contact'));
+    await userEvent.type(contact, '@anna_k');
+    await send();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('errors.contactInvalid'));
+    expect(contact).toHaveAttribute('aria-invalid', 'true');
+    expect(contact).toHaveValue('@anna_k');
   });
 });

@@ -37,6 +37,7 @@ const send = async (
     await onSubmit({
       text: normalizeText(input.text),
       name: toOptionalName(input.name),
+      contact: toOptionalName(input.contact),
       turnstileToken: input.turnstileToken,
     });
     return { status: QUESTION_STATUS.SENT, error: null, failure: null, attempts };
