@@ -22,7 +22,7 @@
     },
     "questions": {
       "title": "Questions for the psychologist",
-      "text": "If you ask a question on the \"Ask the psychologist\" page, the question and the name or Telegram handle you gave, if any, are sent to the project team’s Telegram group so that the question reaches the psychologist for the session. The question is not stored or shown on the site; the site keeps only the total number of questions sent. Without a name the question is anonymous. Please do not write anything you would not share with the team."
+      "text": "If you ask a question on the \"Ask the psychologist\" page, the question, and the name and contact (Telegram handle or email) you gave, if any, are sent to the project team’s Telegram group so that the question reaches the psychologist for the session and, if you left a contact, the team can reply to you. The question, name and contact are not stored, logged or shown on the site; the site keeps only the total number of questions sent. Without a name and a contact the question is anonymous. Please do not write anything you would not share with the team."
     },
     "turnstile": {
       "title": "Cloudflare Turnstile check",

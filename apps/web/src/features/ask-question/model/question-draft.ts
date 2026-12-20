@@ -4,6 +4,7 @@ import type { QuestionError } from '../lib/validate-question';
 export interface QuestionDraft {
   text: string;
   name: string | null;
+  contact: string | null;
   turnstileToken: string;
 }
 

@@ -7,6 +7,8 @@ export const QUESTION_FAILURE = {
   NAME_LINKS: 'nameLinks',
   NAME_TOO_LONG: 'nameTooLong',
   NAME_INVALID: 'nameInvalid',
+  CONTACT_INVALID: 'contactInvalid',
+  CONTACT_TOO_LONG: 'contactTooLong',
   TURNSTILE: 'turnstile',
   RATE_LIMITED: 'rateLimited',
   UNAVAILABLE: 'unavailable',
@@ -37,6 +39,14 @@ const FIELD_REASON_FAILURE: ReadonlyMap<string, ReadonlyMap<string, QuestionFail
         ['links_not_allowed', QUESTION_FAILURE.NAME_LINKS],
         ['too_long', QUESTION_FAILURE.NAME_TOO_LONG],
         ['invalid', QUESTION_FAILURE.NAME_INVALID],
+      ]),
+    ],
+    [
+      'contact',
+      new Map<string, QuestionFailureKind>([
+        ['links_not_allowed', QUESTION_FAILURE.CONTACT_INVALID],
+        ['invalid', QUESTION_FAILURE.CONTACT_INVALID],
+        ['too_long', QUESTION_FAILURE.CONTACT_TOO_LONG],
       ]),
     ],
   ],

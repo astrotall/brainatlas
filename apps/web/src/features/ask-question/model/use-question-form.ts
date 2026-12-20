@@ -13,6 +13,7 @@ interface IssuedToken {
 export interface QuestionFormState {
   text: string;
   name: string;
+  contact: string;
   error: QuestionError | null;
   failure: QuestionFailure | null;
   status: QuestionStatus;
@@ -21,6 +22,7 @@ export interface QuestionFormState {
   turnstileRound: number;
   changeText: (text: string) => void;
   changeName: (name: string) => void;
+  changeContact: (contact: string) => void;
   changeToken: (token: string | null) => void;
   submit: () => void;
   reset: () => void;
@@ -29,6 +31,7 @@ export interface QuestionFormState {
 export const useQuestionForm = (onSubmit: AskQuestionHandler): QuestionFormState => {
   const [text, setText] = useState('');
   const [name, setName] = useState('');
+  const [contact, setContact] = useState('');
   const [token, setToken] = useState<IssuedToken | null>(null);
   const [isEditedSinceSubmit, setIsEditedSinceSubmit] = useState(false);
   const [result, dispatch, isPending] = useActionState(
@@ -40,6 +43,7 @@ export const useQuestionForm = (onSubmit: AskQuestionHandler): QuestionFormState
   return {
     text,
     name,
+    contact,
     error: isEditedSinceSubmit ? null : result.error,
     failure: isEditedSinceSubmit ? null : result.failure,
     status: result.status,
@@ -54,6 +58,10 @@ export const useQuestionForm = (onSubmit: AskQuestionHandler): QuestionFormState
       setName(value);
       setIsEditedSinceSubmit(true);
     },
+    changeContact: (value) => {
+      setContact(value);
+      setIsEditedSinceSubmit(true);
+    },
     changeToken: (value) => {
       setToken(value === null ? null : { value, attempt: result.attempts });
     },
@@ -61,12 +69,13 @@ export const useQuestionForm = (onSubmit: AskQuestionHandler): QuestionFormState
       setIsEditedSinceSubmit(false);
       dispatch({
         kind: QUESTION_INTENT.SUBMIT,
-        input: { text, name, turnstileToken: currentToken },
+        input: { text, name, contact, turnstileToken: currentToken },
       });
     },
     reset: () => {
       setText('');
       setName('');
+      setContact('');
       setIsEditedSinceSubmit(false);
       startTransition(() => {
         dispatch({ kind: QUESTION_INTENT.RESET });

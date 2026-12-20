@@ -50,10 +50,14 @@ export const AskQuestion = ({ onSubmit, siteKey }: AskQuestionProps): ReactNode 
         name: t('form.name'),
         namePlaceholder: t('form.namePlaceholder'),
         nameHint: t('form.nameHint'),
+        contact: t('form.contact'),
+        contactPlaceholder: t('form.contactPlaceholder'),
+        contactHint: t('form.contactHint'),
         submit: form.isPending ? t('form.submitting') : t('form.submit'),
       }}
       text={form.text}
       name={form.name}
+      contact={form.contact}
       errorMessage={questionErrorMessage(t, form.error, form.failure)}
       errorField={questionErrorField(form.error, form.failure)}
       isSubmitting={form.isPending}
@@ -69,6 +73,7 @@ export const AskQuestion = ({ onSubmit, siteKey }: AskQuestionProps): ReactNode 
       }
       onTextChange={form.changeText}
       onNameChange={form.changeName}
+      onContactChange={form.changeContact}
       onSubmit={form.submit}
     />
   );
