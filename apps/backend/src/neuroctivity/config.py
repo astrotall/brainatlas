@@ -17,6 +17,8 @@ DEFAULT_VISITORS_PER_HOUR = 120
 MAX_VISIT_LIMIT_PER_HOUR = 1_000_000
 DEFAULT_GLOBAL_QUESTIONS_PER_HOUR = 60
 MAX_GLOBAL_QUESTIONS_PER_HOUR = 1_200
+MAX_VISITS_TOTAL_OFFSET = 10_000_000
+ASCII_DIGITS_PATTERN = re.compile(r"[0-9]+")
 BOT_TOKEN_PATTERN = re.compile(r"[0-9]{1,20}:[A-Za-z0-9_-]{30,100}")
 WEBHOOK_SECRET_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,256}")
 
@@ -45,6 +47,13 @@ def lowercase(value: object) -> object:
 def comma_separated(value: object) -> object:
     if isinstance(value, str):
         return [item.strip() for item in value.split(",") if item.strip()]
+    return value
+
+
+def ascii_digits(value: object) -> object:
+    if isinstance(value, str) and not ASCII_DIGITS_PATTERN.fullmatch(value.strip()):
+        message = "must be written with the digits 0-9 only"
+        raise ValueError(message)
     return value
 
 
@@ -96,6 +105,10 @@ class Settings(BaseSettings):
     visit_visitor_limit_per_hour: Annotated[int, Field(ge=1, le=MAX_VISIT_LIMIT_PER_HOUR)] = (
         DEFAULT_VISITORS_PER_HOUR
     )
+
+    visits_total_offset: Annotated[
+        int, Field(ge=0, le=MAX_VISITS_TOTAL_OFFSET), BeforeValidator(ascii_digits)
+    ] = 0
 
     question_global_limit_per_hour: Annotated[int, Field(ge=1, le=MAX_GLOBAL_QUESTIONS_PER_HOUR)] = (
         DEFAULT_GLOBAL_QUESTIONS_PER_HOUR

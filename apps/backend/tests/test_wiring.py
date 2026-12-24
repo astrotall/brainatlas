@@ -9,6 +9,7 @@ from neuroctivity.application.errors import HumanCheckFailedError, RateLimitedEr
 from neuroctivity.config import Settings
 from neuroctivity.domain.review import ReviewPosition
 from neuroctivity.infrastructure.memory import MemoryReviewStore
+from neuroctivity.main import create_app
 from neuroctivity.transport.review_cursor import ReviewCursors
 from neuroctivity.transport.reviews import ReviewEndpoints
 from neuroctivity.wiring import (
@@ -23,6 +24,7 @@ from neuroctivity.wiring import (
     missing_submission_settings,
 )
 from tests.fakes import RecordingSender, StubHumanCheck
+from tests.logs import logged_text
 
 UPSTASH = {
     "upstash_redis_rest_url": "https://example.invalid",
@@ -563,3 +565,102 @@ def test_a_malformed_question_cap_fails_at_startup(value: str, monkeypatch: pyte
 @pytest.mark.parametrize("value", [1, 1200])
 def test_the_question_cap_accepts_its_bounds(value: int) -> None:
     assert settings(question_global_limit_per_hour=value).question_global_limit_per_hour == value
+
+
+@pytest.mark.parametrize(
+    ("value", "offset"),
+    [
+        ("0", 0),
+        ("432", 432),
+        (" 432 ", 432),
+        ("\t432\n", 432),
+        ("000432", 432),
+        ("10000000", 10_000_000),
+    ],
+)
+def test_the_visits_total_offset_is_read_from_the_environment(
+    value: str, offset: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISITS_TOTAL_OFFSET", value)
+
+    assert Settings().visits_total_offset == offset
+
+
+def test_an_unset_visits_total_offset_is_zero() -> None:
+    assert Settings().visits_total_offset == 0
+
+
+def test_an_empty_visits_total_offset_counts_as_unset_and_is_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VISITS_TOTAL_OFFSET", "")
+
+    assert Settings().visits_total_offset == 0
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "10000001",
+        "-1",
+        "-0",
+        " ",
+        "\t\n",
+        "abc",
+        "1.5",
+        "1.0",
+        "432.",
+        "1e3",
+        "0x10",
+        "+5",
+        "1_000",
+        "1,000",
+        "4 32",
+        "\u0664\u0663\u0662",
+        "\uff14\uff13\uff12",
+        "4\u0663",
+        "\u00b2",
+        "\ufeff432",
+        "432\u200b",
+        "true",
+        "9" * 30,
+        "9" * 5000,
+    ],
+)
+def test_a_malformed_visits_total_offset_fails_at_startup(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISITS_TOTAL_OFFSET", value)
+
+    with pytest.raises(ValueError, match="validation error for Settings\nvisits_total_offset\n"):
+        Settings()
+
+
+@pytest.mark.parametrize("value", ["10000001", "-7654321", "7654321.5", "7_654_321"])
+def test_a_refused_visits_total_offset_is_not_repeated_in_the_error(
+    value: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("VISITS_TOTAL_OFFSET", value)
+
+    with pytest.raises(ValueError, match="visits_total_offset") as failure:
+        create_app()
+
+    assert value not in str(failure.value)
+    assert value not in repr(failure.value)
+    assert value not in logged_text(caplog)
+
+
+@pytest.mark.parametrize(
+    "value", [" ", "1.0", "+5", "1_000", "-0", "\u0664\u0663\u0662", "\uff14\uff13\uff12"]
+)
+def test_the_visits_total_offset_is_refused_by_its_digit_rule(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VISITS_TOTAL_OFFSET", value)
+
+    with pytest.raises(ValueError, match="must be written with the digits 0-9 only"):
+        Settings()
+
+
+@pytest.mark.parametrize("value", [-1, 10_000_001])
+def test_the_visits_total_offset_is_bounded_even_when_passed_as_a_number(value: int) -> None:
+    with pytest.raises(ValueError, match="validation error"):
+        settings(visits_total_offset=value)

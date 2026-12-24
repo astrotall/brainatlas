@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from http import HTTPStatus
 
@@ -5,10 +6,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from neuroctivity.application.ports import VisitCounts
+from neuroctivity.application.visits import ReadVisitStats
 from neuroctivity.config import Settings
-from neuroctivity.domain.visit import VisitLimits
+from neuroctivity.domain.visit import VisitLimits, visit_day
+from neuroctivity.infrastructure.memory import MemoryVisitCounter
 from neuroctivity.main import create_app
 from neuroctivity.transport import visits
+from neuroctivity.transport.reviews import vercel_client_address
 from neuroctivity.transport.visits import VisitEndpoints
 from tests.application.test_visits import DownCounter
 from tests.fakes import BROWSER_AGENT, CLIENT_ADDRESS, Harness
@@ -304,3 +309,119 @@ def test_a_client_sent_routing_parameter_cannot_create_a_new_cache_entry(
 
     assert field_reasons(response) == reasons
     assert_documented(response, "/api/stats", "get")
+
+
+OFFSET = 7_654_321
+TIMING_ATTRIBUTES = frozenset({"created", "msecs", "relativeCreated", "thread", "process"})
+
+
+class FixedCounter(MemoryVisitCounter):
+    def __init__(self, fixed: VisitCounts) -> None:
+        super().__init__()
+        self.fixed = fixed
+
+    async def counts(self, day: str) -> VisitCounts:
+        del day
+        return self.fixed
+
+
+def configured_app(monkeypatch: pytest.MonkeyPatch, offset: int) -> TestClient:
+    monkeypatch.setenv("STORAGE_BACKEND", "memory")
+    monkeypatch.setenv("CLIENT_HASH_SECRET", "h" * 32)
+    monkeypatch.setenv("VISITS_TOTAL_OFFSET", str(offset))
+    return TestClient(create_app(), headers=BROWSER, follow_redirects=False)
+
+
+def offset_client(harness: Harness, stats_reader: ReadVisitStats | None) -> TestClient:
+    endpoints = VisitEndpoints(
+        record=harness.record_visit(),
+        stats=stats_reader,
+        read_client_address=vercel_client_address,
+        total_offset=OFFSET,
+    )
+    return client_for(harness, endpoints)
+
+
+def test_the_configured_offset_is_added_once_to_the_total_and_never_to_today(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = configured_app(monkeypatch, 432)
+
+    assert stats(client) == {"today": 0, "total": 432}
+    assert client.post("/api/visit").status_code == HTTPStatus.NO_CONTENT
+    assert stats(client) == {"today": 1, "total": 433}
+    assert stats(client) == {"today": 1, "total": 433}
+
+
+def test_the_offset_never_reaches_the_counter() -> None:
+    harness = Harness()
+    client = offset_client(harness, ReadVisitStats(harness.visit_counter, harness.clock))
+
+    client.post("/api/visit")
+    shown = [stats(client), stats(client)]
+    stored = asyncio.run(harness.visit_counter.counts(visit_day(harness.clock())))
+
+    assert shown == [{"today": 1, "total": OFFSET + 1}] * 2
+    assert stored == VisitCounts(today=1, total=1)
+
+
+def test_a_large_real_total_plus_the_offset_stays_an_exact_json_integer() -> None:
+    harness = Harness()
+    counter = FixedCounter(VisitCounts(today=5, total=10**15))
+
+    response = offset_client(harness, ReadVisitStats(counter, harness.clock)).get("/api/stats")
+
+    assert response.text == f'{{"today":5,"total":{10**15 + OFFSET}}}'
+    assert_documented(response, "/api/stats", "get")
+
+
+@pytest.mark.parametrize("method", ["get", "head"])
+def test_the_offset_does_not_change_how_a_store_failure_answers(method: str) -> None:
+    harness = Harness()
+    down = ReadVisitStats(DownCounter(), harness.clock)
+    plain = VisitEndpoints(record=None, stats=down, read_client_address=vercel_client_address)
+
+    response = offset_client(harness, down).request(method, "/api/stats")
+    expected = client_for(harness, plain).request(method, "/api/stats")
+
+    assert (response.status_code, response.content) == (expected.status_code, expected.content)
+    assert response.headers["cache-control"] == expected.headers["cache-control"]
+    assert str(OFFSET) not in response.text + str(response.headers)
+    if method == "get":
+        assert_error(response, HTTPStatus.SERVICE_UNAVAILABLE, "service_unavailable")
+
+
+def test_the_offset_shows_up_nowhere_but_in_the_total(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    client = configured_app(monkeypatch, OFFSET)
+
+    others = [
+        client.post("/api/visit"),
+        client.get("/api/health"),
+        client.get("/api/openapi.json"),
+        client.get("/api/reviews?lang=ru"),
+        client.get("/api/questions/stats"),
+        client.post("/api/questions", json={}),
+        client.post("/api/reviews", json={}),
+        client.post("/api/telegram/webhook", json={}),
+        client.get("/api/stats?x=1"),
+        client.get("/api/stats?&"),
+        client.head("/api/stats"),
+        client.delete("/api/stats"),
+        client.get("/api/unknown"),
+    ]
+    shown = client.get("/api/stats")
+
+    assert shown.json() == {"today": 1, "total": OFFSET + 1}
+    assert str(OFFSET) not in str(shown.headers)
+    for response in others:
+        assert str(OFFSET) not in response.text + str(response.headers)
+    logged = [
+        f"{record.getMessage()} "
+        f"{ {key: value for key, value in record.__dict__.items() if key not in TIMING_ATTRIBUTES} }"
+        for record in caplog.records
+    ]
+    assert logged
+    assert not [line for line in logged if str(OFFSET) in line or str(OFFSET + 1) in line]

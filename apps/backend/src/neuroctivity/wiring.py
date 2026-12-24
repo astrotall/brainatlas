@@ -313,7 +313,10 @@ def build_visits(settings: Settings, storage: Storage | None) -> VisitEndpoints:
         else RecordVisit(storage.visits, VisitPolicy(limits, secret.get_secret_value().encode()), utc_now)
     )
     return VisitEndpoints(
-        record=record, stats=ReadVisitStats(storage.visits, utc_now), read_client_address=reader
+        record=record,
+        stats=ReadVisitStats(storage.visits, utc_now),
+        read_client_address=reader,
+        total_offset=settings.visits_total_offset,
     )
 
 
