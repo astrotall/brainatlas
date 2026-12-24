@@ -28,6 +28,7 @@ class VisitEndpoints:
     record: RecordVisit | None
     stats: ReadVisitStats | None
     read_client_address: ClientAddressReader
+    total_offset: int = 0
 
 
 class VisitStats(BaseModel):
@@ -90,4 +91,4 @@ async def read_stats(endpoints: Endpoints, request: Request, response: Response)
         return head_answer(STATS_CACHE_CONTROL)
     counts = await endpoints.stats()
     response.headers["Cache-Control"] = STATS_CACHE_CONTROL
-    return VisitStats(today=counts.today, total=counts.total)
+    return VisitStats(today=counts.today, total=counts.total + endpoints.total_offset)
